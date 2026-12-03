@@ -462,10 +462,9 @@ else{
   if(email!==PERMITIDO){await client.auth.signOut().catch(()=>{});pedirLogin(`A conta ${email} não tem acesso a este sistema.`)}
   else{
     gmsg.textContent='Carregando seus dados…';
-    // schema "diztudo" (antes as tabelas ficavam em public; enquanto não estiverem lá, usa o public)
-    let banco=typeof client.schema==='function'?client.schema('diztudo'):client;
+    // dados no schema "diztudo" (o único exposto na Data API deste projeto)
+    const banco=typeof client.schema==='function'?client.schema('diztudo'):client;
     let r=await banco.from('estado').select('dados,provas').limit(1);
-    if(r.error&&banco!==client){banco=client;r=await banco.from('estado').select('dados,provas').limit(1)}
     if(!r.error&&(!r.data||!r.data.length))r=await banco.from('estado').insert({}).select('dados,provas');
     if(r.error||!r.data||!r.data.length){gmsg.textContent='Sem acesso aos dados. Tente sair e entrar de novo.'}
     else{
