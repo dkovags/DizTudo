@@ -440,8 +440,8 @@ $('extrair').addEventListener('click',async()=>{const txt=$('bruto').value.trim(
 };
 </script>
 <script type="module">
-// Acesso: login Google (Neon Auth). Os dados ficam no Postgres do projeto Neon "diztudo",
-// protegidos por RLS: só a conta autorizada (tabela public.autorizados) lê e grava.
+// Acesso: login Google (Neon Auth). Os dados ficam no Postgres do projeto Neon "diztudo", schema "diztudo",
+// protegidos por RLS: só a conta autorizada (tabela diztudo.autorizados) lê e grava.
 const DB='https://ep-little-poetry-b6g84hgd.c-2.sa-east-1.aws.neon.tech/neondb';
 const PERMITIDO='kovags@gmail.com';
 const $=id=>document.getElementById(id);
@@ -462,15 +462,18 @@ else{
   if(email!==PERMITIDO){await client.auth.signOut().catch(()=>{});pedirLogin(`A conta ${email} não tem acesso a este sistema.`)}
   else{
     gmsg.textContent='Carregando seus dados…';
-    let r=await client.from('estado').select('dados,provas').limit(1);
-    if(!r.error&&(!r.data||!r.data.length))r=await client.from('estado').insert({}).select('dados,provas');
+    // schema "diztudo" (antes as tabelas ficavam em public; enquanto não estiverem lá, usa o public)
+    let banco=typeof client.schema==='function'?client.schema('diztudo'):client;
+    let r=await banco.from('estado').select('dados,provas').limit(1);
+    if(r.error&&banco!==client){banco=client;r=await banco.from('estado').select('dados,provas').limit(1)}
+    if(!r.error&&(!r.data||!r.data.length))r=await banco.from('estado').insert({}).select('dados,provas');
     if(r.error||!r.data||!r.data.length){gmsg.textContent='Sem acesso aos dados. Tente sair e entrar de novo.'}
     else{
       const pend={};let tm=null,salvando=Promise.resolve();
       const st=t=>{$('salvo').textContent=t};
       async function enviar(){const body={...pend};for(const k in pend)delete pend[k];if(!Object.keys(body).length)return;
         body.atualizado_em=new Date().toISOString();st('salvando…');
-        const u=await client.from('estado').update(JSON.parse(JSON.stringify(body))).not('user_id','is',null);
+        const u=await banco.from('estado').update(JSON.parse(JSON.stringify(body))).not('user_id','is',null);
         if(u.error){for(const k in body)if(k!=='atualizado_em'&&!(k in pend))pend[k]=body[k];st('falha ao salvar, tentando de novo');clearTimeout(tm);tm=setTimeout(flush,5000)}else st('salvo')}
       function flush(){clearTimeout(tm);return salvando=salvando.then(enviar,enviar)}
       window.REMOTO={dados:r.data[0].dados,provas:r.data[0].provas,email,flush,salvar(k,v){pend[k]=v;st('alterado');clearTimeout(tm);tm=setTimeout(flush,1500)}};
