@@ -99,7 +99,7 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   <label for="prog">Conteúdo programático – uma disciplina por linha: <span class="mute">Disciplina | nº de questões: tópico; tópico*; …</span> (asterisco = alta incidência na banca)</label>
   <textarea id="prog" spellcheck="false" placeholder="Língua Portuguesa | 20: Interpretação de textos*; Concordância; Crase&#10;Direito Constitucional | 15: Direitos fundamentais*; Organização do Estado"></textarea>
   <p class="note">Use o edital do seu concurso: cole o conteúdo, envie o PDF abaixo ou preencha com um exemplo para conhecer o sistema.</p>
-  <div class="row"><button class="btn" id="aplicar" type="button">Aplicar edital</button><button class="btn alt" id="exemplo" type="button">Preencher com um exemplo</button><span id="editalMsg" class="small mute"></span></div>
+  <div class="row"><button class="btn" id="aplicar" type="button">Aplicar edital</button><button class="btn alt" id="exemplo" type="button">Preencher com um exemplo</button><button class="btn alt" id="irPerfil" type="button" hidden>Próximo: seu perfil</button><span id="editalMsg" class="small mute" role="status"></span></div>
   <h3>Carregar o edital</h3>
   <div class="grid">
     <div><label for="link">Link do edital (opcional)</label><input id="link" type="url" placeholder="https://"></div>
@@ -303,18 +303,21 @@ function abrir(t){aba=t;document.querySelectorAll('nav button').forEach(b=>b.set
 $('banca').innerHTML=Object.entries(BANCAS).map(([k,b])=>`<option value="${k}">${b.nome}</option>`).join('');
 $('cargo').value=S.cargo;$('banca').value=S.banca;$('prova').value=S.prova;$('prog').value=S.prog;
 ['cargo','banca','prova'].forEach(id=>$(id).addEventListener('change',()=>{S[id]=$(id).value;salvar();render()}));
-$('aplicar').addEventListener('click',()=>{const d=parse($('prog').value);if(!d.length){$('editalMsg').textContent='Nenhuma linha no formato esperado.';return}
-  S.prog=$('prog').value;S.cargo=$('cargo').value.trim();S.banca=$('banca').value;S.prova=$('prova').value;S.disc=d;salvar();$('editalMsg').textContent=`${d.length} disciplinas, ${d.reduce((a,x)=>a+x.top.length,0)} tópicos.`;render()});
+function estadoAplicar(){const mud=$('prog').value.trim()!==String(S.prog||'').trim();$('aplicar').disabled=!mud;$('aplicar').textContent=mud?'Aplicar edital':(S.disc.length?'Edital aplicado':'Aplicar edital');$('irPerfil').hidden=mud||!S.disc.length}
+$('prog').addEventListener('input',()=>{estadoAplicar();if(!$('aplicar').disabled)$('editalMsg').textContent='Há alterações no conteúdo. Clique em Aplicar edital para usá-las.'});
+$('irPerfil').addEventListener('click',()=>{abrir('perfil');window.scrollTo({top:0,behavior:'smooth'})});
+$('aplicar').addEventListener('click',()=>{const d=parse($('prog').value);if(!d.length){$('editalMsg').textContent='Nenhuma linha no formato esperado (Disciplina | nº de questões: tópico; tópico). Confira o texto.';return}
+  S.prog=$('prog').value;S.cargo=$('cargo').value.trim();S.banca=$('banca').value;S.prova=$('prova').value;S.disc=d;salvar();$('editalMsg').textContent=`Edital aplicado: ${d.length} disciplinas, ${d.reduce((a,x)=>a+x.top.length,0)} tópicos. O plano, as questões e a linha de disciplinas já usam este edital.`;render();estadoAplicar()});
 if(!S.disc.length&&S.prog){S.disc=parse(S.prog);salvar()}
-$('exemplo').addEventListener('click',()=>{$('prog').value=EXEMPLO;if(!$('cargo').value)$('cargo').value='Analista Judiciário – Área Judiciária (exemplo)';$('editalMsg').textContent='Exemplo preenchido. Clique em Aplicar edital.'});
+$('exemplo').addEventListener('click',()=>{$('prog').value=EXEMPLO;if(!$('cargo').value)$('cargo').value='Analista Judiciário – Área Judiciária (exemplo)';$('editalMsg').textContent='Exemplo preenchido. Clique em Aplicar edital.';estadoAplicar()});
 // busca no catálogo de editais já estruturados
 const nrm=x=>String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 function rBusca(){const q=nrm($('buscaEd').value).trim(),r=EDITAIS.filter(e=>!q||q.split(/\s+/).every(w=>nrm(e.orgao+' '+e.cargo+' '+BANCAS[e.banca].nome).includes(w)));
   $('buscaRes').innerHTML=r.length?r.map(e=>`<div class="blk" style="grid-template-columns:1fr auto"><span><b>${esc(e.orgao)}</b> – ${esc(e.cargo)}<br><span class="k">${esc(BANCAS[e.banca].nome)} · prova em ${e.prova.split('-').reverse().join('/')} · ${esc(e.situacao)} · <a href="${e.fonte}" target="_blank" rel="noopener">edital oficial</a></span></span><button class="btn" type="button" data-ed="${e.id}">Usar</button></div>`).join(''):'<p class="small mute">Nenhum edital com esses termos no catálogo.</p>'}
-$('buscaEd').addEventListener('input',rBusca);rBusca();
+$('buscaEd').addEventListener('input',rBusca);rBusca();estadoAplicar();
 $('buscaRes').addEventListener('click',ev=>{const b=ev.target.closest('[data-ed]');if(!b)return;const e=EDITAIS.find(x=>x.id===b.dataset.ed);if(!e)return;
   $('cargo').value=S.cargo=e.orgao+' – '+e.cargo;$('banca').value=S.banca=e.banca;$('prova').value=S.prova=e.prova;$('prog').value=S.prog=e.prog;S.disc=parse(e.prog);salvar();
-  $('editalMsg').textContent=`Edital aplicado: ${S.disc.length} disciplinas, ${S.disc.reduce((a,x)=>a+x.top.length,0)} tópicos. Confira e ajuste se precisar.`;render()});
+  $('editalMsg').textContent=`Edital aplicado: ${S.disc.length} disciplinas, ${S.disc.reduce((a,x)=>a+x.top.length,0)} tópicos. Confira e ajuste se precisar.`;render();estadoAplicar()});
 
 // perfil
 function rPerfil(){
@@ -518,7 +521,7 @@ $('extrair').addEventListener('click',async()=>{const txt=$('bruto').value.trim(
     const ds2=(r&&r.disciplinas)||[];if(!ds2.length)throw 0;
     $('prog').value=ds2.map(d=>`${String(d.nome).replace(/[|:]/g,' ')} | ${parseInt(d.questoes)||10}: ${(d.topicos||[]).map(t=>String(t).replace(/;/g,',')).join('; ')}`).join('\n');
     if(r.cargo)$('cargo').value=S.cargo=String(r.cargo);if(BANCAS[r.banca])$('banca').value=S.banca=r.banca;if(/^\d{4}-\d\d-\d\d$/.test(r.dataProva||''))$('prova').value=S.prova=r.dataProva;
-    salvar();$('extrMsg').textContent='Pronto. Confira o campo acima e clique em Aplicar edital.'}
+    salvar();$('extrMsg').textContent='Pronto. Confira o campo acima e clique em Aplicar edital.';estadoAplicar()}
   catch(e){$('extrMsg').textContent='Não consegui extrair. Tente colar só o anexo de conteúdos.'}$('extrair').disabled=false});
 };
 </script>
