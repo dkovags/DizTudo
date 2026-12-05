@@ -6,6 +6,7 @@ namespace DizTudo\Application;
 use DizTudo\Domain\RegrasAcervo;
 use DizTudo\Infra\Armazenamento\ClienteS3;
 use DizTudo\Infra\Cebraspe\ClienteCebraspe;
+use DizTudo\Infra\Fgv\ClienteFgv;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Repository\AcervoRepository;
 
@@ -21,8 +22,10 @@ final class AcervoService
         private readonly ClienteCebraspe $banca,
         private readonly AcervoRepository $acervo,
         private readonly ExtratorPdf $pdf,
-        private readonly ?ClienteS3 $armazenamento = null,
-        private readonly int $limiteBytes = 4_700_000_000,   // o plano gratuito do Neon guarda até 5 GB de objetos
+        /** @var array<string,ClienteS3> armazenamento por banca (cada projeto do Neon guarda até 5 GB no plano gratuito) */
+        private readonly array $armazenamentos = [],
+        private readonly ?ClienteFgv $fgv = null,
+        private readonly int $limiteBytes = 4_700_000_000,
     ) {
     }
 
@@ -33,7 +36,7 @@ final class AcervoService
         $eventos = 0;
         $arquivos = 0;
         $falhas = [];
-        $recentes = $retomar ? $this->acervo->atualizadosDesde(20) : [];
+        $recentes = $retomar ? $this->acervo->atualizadosDesde(20, 'cebraspe') : [];
         foreach (self::FASES as $fase) {
             foreach ($this->banca->listar($fase) as $resumo) {
                 if (time() - $inicio > $limiteSegundos) { $falhas[] = 'tempo esgotado'; break 2; }
@@ -71,6 +74,36 @@ final class AcervoService
         return ['eventos' => $eventos, 'arquivos' => $arquivos, 'falhas' => $falhas];
     }
 
+    /** Catálogo da FGV: concursos do portal, PDFs de cada página do concurso e dos seus editais. */
+    public function sincronizarFgv(callable $log, int $limiteSegundos = 3000, bool $retomar = true): array
+    {
+        if (!$this->fgv) return ['eventos' => 0, 'arquivos' => 0, 'falhas' => []];
+        $inicio = time();
+        $r = ['eventos' => 0, 'arquivos' => 0, 'falhas' => []];
+        $recentes = $retomar ? $this->acervo->atualizadosDesde(20, 'fgv') : [];
+        foreach ($this->fgv->listar() as $codigo) {
+            if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
+            if (isset($recentes[$codigo])) continue;
+            try {
+                $d = $this->fgv->detalhar($codigo);
+                $lista = [];
+                foreach ($d['arquivos'] as $a) {
+                    $tipo = RegrasAcervo::tipoFgv($a['rotulo'], $a['contexto']);
+                    $lista[] = ['nome_arquivo' => $a['nome_arquivo'], 'descricao' => $a['descricao'], 'tipo' => $tipo, 'data_arquivo' => null,
+                        'url' => $a['url']] + RegrasAcervo::statusInicial($tipo);
+                }
+                $this->acervo->gravarEvento(['codigo' => $codigo, 'id_evento' => null, 'nome' => $d['nome'], 'nome_abreviado' => null,
+                    'ano' => RegrasAcervo::anoFgv($codigo), 'fase' => $d['situacao'], 'cargos' => null], $lista, 'fgv');
+                $r['eventos']++;
+                $r['arquivos'] += count($lista);
+            } catch (\Throwable $e) {
+                $r['falhas'][] = "$codigo: " . $e->getMessage();
+                $log("falha em fgv/$codigo: " . $e->getMessage());
+            }
+        }
+        return $r;
+    }
+
     /**
      * Processa até $n arquivos da fila: guarda o PDF no armazenamento (todos os tipos) e extrai o texto
      * (provas objetivas e gabaritos). Baixa cada arquivo uma vez. @return array{pdfs:int, textos:int, falhas:int}
@@ -79,16 +112,18 @@ final class AcervoService
     {
         $inicio = time();
         $r = ['pdfs' => 0, 'textos' => 0, 'falhas' => 0];
-        $comPdf = $this->armazenamento !== null;
-        $usados = $comPdf ? $this->acervo->bytesGuardados() : 0;
-        foreach ($this->acervo->pendentes($n, $comPdf, $this->pdf->disponivel()) as $a) {
+        $usados = [];
+        foreach (array_keys($this->armazenamentos) as $b) $usados[$b] = $this->acervo->bytesGuardados($b);
+        foreach ($this->acervo->pendentes($n, array_keys($this->armazenamentos), $this->pdf->disponivel()) as $a) {
             if (time() - $inicio > $limiteSegundos) break;
             $id = (string)$a['id'];
-            $querPdf = $comPdf && $a['pdf_status'] === 'pendente';
+            $banca = (string)$a['banca'];
+            $s3 = $this->armazenamentos[$banca] ?? null;
+            $querPdf = $s3 !== null && $a['pdf_status'] === 'pendente';
             $querTexto = $a['status'] === 'pendente' && $this->pdf->disponivel();
             if (!$querPdf && !$querTexto) continue;
             try {
-                $b = $this->banca->baixar($a['url'])['bytes'];
+                $b = ($banca === 'fgv' && $this->fgv ? $this->fgv->baixar($a['url']) : $this->banca->baixar($a['url']))['bytes'];
                 if (!str_starts_with($b, '%PDF')) throw new \RuntimeException('o arquivo não é um PDF');
             } catch (\Throwable $e) {
                 if ($querTexto) $this->acervo->registrarFalha($id, $e->getMessage());
@@ -99,14 +134,14 @@ final class AcervoService
             }
             $sha = hash('sha256', $b);
             if ($querPdf) {
-                if ($usados + strlen($b) > $this->limiteBytes) {
+                if ($usados[$banca] + strlen($b) > $this->limiteBytes) {
                     $this->acervo->falhaPdf($id, 'limite de armazenamento atingido', true);
                 } else {
                     try {
-                        $objeto = 'cebraspe/' . $a['evento'] . '/' . $a['nome_arquivo'];
-                        $this->armazenamento->guardar($objeto, $b);
+                        $objeto = $banca . '/' . $a['evento'] . '/' . $a['nome_arquivo'];
+                        $s3->guardar($objeto, $b);
                         $this->acervo->gravarPdf($id, $objeto, strlen($b), $sha);
-                        $usados += strlen($b);
+                        $usados[$banca] += strlen($b);
                         $r['pdfs']++;
                     } catch (\Throwable $e) {
                         $this->acervo->falhaPdf($id, $e->getMessage());

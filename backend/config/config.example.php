@@ -33,6 +33,13 @@ return [
         'chave'    => 'nak_live_...',                    // token_id da credencial (storage:read e storage:write)
         'segredo'  => 'nsk_live_...',
     ],
+    'armazenamento_fgv' => [                              // PDFs da FGV, num segundo projeto (outros 5 GB gratuitos)
+        'endpoint' => 'https://br-divine-fire-bcf11wse.storage.c-16.us-east-1.aws.neon.tech',
+        'regiao'   => 'us-east-1',
+        'bucket'   => 'provas',
+        'chave'    => 'nak_live_...',
+        'segredo'  => 'nsk_live_...',
+    ],
     'sessao' => [
         'cookie' => 'diztudo_sessao',
         'dias'   => 30,

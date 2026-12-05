@@ -117,6 +117,20 @@ foreach ([
 igual(RegrasAcervo::statusInicial('edital_outro'), ['status' => 'ignorado', 'pdf_status' => 'ignorado'], 'resultados e convocações ficam só no catálogo');
 igual(RegrasAcervo::statusInicial('edital_abertura'), ['status' => 'pendente', 'pdf_status' => 'pendente'], 'edital de abertura: PDF e texto');
 igual(RegrasAcervo::statusInicial('discursiva'), ['status' => 'ignorado', 'pdf_status' => 'pendente'], 'discursiva: só o PDF');
+foreach ([
+    ['Tipo 1', 'Prova Objetiva', 'prova_objetiva'],
+    ['Tipo 3', 'Prova Objetiva', 'prova_outro_tipo'],
+    ['Tipo 1', 'Prova Discursiva', 'discursiva'],
+    ['Gabarito Oficial Definitivo da Prova Objetiva', '', 'gabarito_definitivo'],
+    ['Gabarito Oficial Preliminar da Prova Objetiva', '', 'gabarito_preliminar'],
+    ['Espelhos das Questões Discursivas', '', 'padrao_resposta'],
+    ['Resultado Final de Aprovados', '', 'edital_outro'],
+    ['Edital (retificado em 02/04/2024)', '', 'edital_abertura'],
+    ['Retificação 1', '', 'edital_retificacao'],
+    ['Edital de convocação para a avaliação de títulos', '', 'edital_outro'],
+] as [$r, $c, $t]) igual(RegrasAcervo::tipoFgv($r, $c), $t, "tipo FGV: $c $r");
+igual([RegrasAcervo::anoFgv('tjrn2023'), RegrasAcervo::anoFgv('prefeiturademacae24'), RegrasAcervo::anoFgv('trf1')], [2023, 2024, null], 'ano pelo código da FGV');
+confere(RegrasAcervo::urlPermitida('https://conhecimento.fgv.br/sites/default/files/concursos/a.pdf') && !RegrasAcervo::urlPermitida('https://conhecimento.fgv.br/user/login'), 'FGV: só arquivos públicos do portal');
 igual(RegrasAcervo::url('TST_23', '918_TST_SERVIDOR_CB1_01.PDF'), 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/918_TST_SERVIDOR_CB1_01.PDF', 'endereço oficial do arquivo');
 igual(RegrasAcervo::data('19/02/2024 15:10'), '2024-02-19 15:10:00-03', 'data do arquivo');
 igual(RegrasAcervo::data('ontem'), null, 'data inválida');

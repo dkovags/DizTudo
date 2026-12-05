@@ -14,6 +14,7 @@ use DizTudo\Application\AcervoService;
 use DizTudo\Application\Config;
 use DizTudo\Infra\Armazenamento\ClienteS3;
 use DizTudo\Infra\Cebraspe\ClienteCebraspe;
+use DizTudo\Infra\Fgv\ClienteFgv;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Repository\AcervoRepository;
 
@@ -24,42 +25,53 @@ if (!flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); 
 
 $config = Config::carregar(__DIR__ . '/../config/config.php');
 $db = App::conectar($config);
-$s3 = $config->get('armazenamento.endpoint')
-    ? new ClienteS3((string)$config->get('armazenamento.endpoint'), (string)$config->get('armazenamento.regiao'),
-        (string)$config->exigir('armazenamento.chave'), (string)$config->exigir('armazenamento.segredo'), (string)$config->get('armazenamento.bucket', 'provas'))
-    : null;
+// armazenamento por banca: 'armazenamento' (Cebraspe) e 'armazenamento_fgv' (FGV), cada um num projeto do Neon
+$armazenamentos = [];
+foreach (['cebraspe' => 'armazenamento', 'fgv' => 'armazenamento_fgv'] as $banca => $chave) {
+    if ($config->get("$chave.endpoint")) {
+        $armazenamentos[$banca] = new ClienteS3((string)$config->get("$chave.endpoint"), (string)$config->get("$chave.regiao"),
+            (string)$config->exigir("$chave.chave"), (string)$config->exigir("$chave.segredo"), (string)$config->get("$chave.bucket", 'provas'));
+    }
+}
+$s3 = $armazenamentos['cebraspe'] ?? null;
 $repo = new AcervoRepository($db);
 $pdf = ExtratorPdf::doServidor();
-$servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $s3);
+$servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv());
 $marca = __DIR__ . '/../acervo_catalogo.txt';
 
 switch ($cmd) {
     case 'sondar':
         $log('extrator: ' . $pdf->descricao() . '; proc_open: ' . (function_exists('proc_open') ? 'sim' : 'não')
-            . '; armazenamento: ' . ($s3 ? 'configurado' : 'não'));
-        if ($s3) {
-            try { $s3->guardar('sonda/ok.txt', 'ok ' . date('c'), 'text/plain'); $log('armazenamento: gravação ok, leitura ' . ($s3->existe('sonda/ok.txt') ? 'ok' : 'falhou')); }
-            catch (\Throwable $e) { $log('armazenamento: ' . $e->getMessage()); }
+            . '; armazenamento: ' . (implode(', ', array_keys($armazenamentos)) ?: 'não'));
+        foreach ($armazenamentos as $banca => $s) {
+            try { $s->guardar('sonda/ok.txt', 'ok ' . date('c'), 'text/plain'); $log("armazenamento $banca: gravação ok, leitura " . ($s->existe('sonda/ok.txt') ? 'ok' : 'falhou')); }
+            catch (\Throwable $e) { $log("armazenamento $banca: " . $e->getMessage()); }
         }
         $log('concursos encerrados na banca: ' . count((new ClienteCebraspe())->listar('encerrado')));
         $log('banco: ' . json_encode($repo->resumo(), JSON_UNESCAPED_UNICODE));
         break;
     case 'catalogo':
         $r = $servico->sincronizarCatalogo($log, 3000, false);
-        file_put_contents($marca, 'catalogo-v2 ' . date('c'));
-        $log('catálogo: ' . json_encode($r, JSON_UNESCAPED_UNICODE));
+        $log('catálogo cebraspe: ' . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas'])]));
+        $r = $servico->sincronizarFgv($log, 3000, false);
+        $log('catálogo fgv: ' . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas'])]));
+        file_put_contents($marca, 'catalogo-v3 ' . date('c'));
         break;
     case 'extrair':
         $log('processamento: ' . json_encode($servico->processar((int)($argv[2] ?? 40), $log), JSON_UNESCAPED_UNICODE));
         break;
     case 'trabalhar':
         // A versão do catálogo muda quando ele passa a trazer coisas novas (v2: editais); aí ele é refeito por inteiro.
-        $versao = 'catalogo-v2';
+        // Versões do catálogo: v2 trouxe os editais da Cebraspe; v3, a FGV. Uma versão nova refaz o catálogo.
+        $versao = 'catalogo-v3';
         $atual = is_file($marca) ? (string)file_get_contents($marca) : '';
         if (!str_contains($atual, $versao) || filemtime($marca) < time() - 86400) {
-            $r = $servico->sincronizarCatalogo($log, 600, str_contains($atual, $versao));
-            if (!in_array('tempo esgotado', $r['falhas'], true)) file_put_contents($marca, $versao . ' ' . date('c'));
-            $log('catálogo: ' . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas'])]));
+            $retomar = str_contains($atual, $versao) || str_contains($atual, 'parcial');
+            $r1 = $servico->sincronizarCatalogo($log, 300, $retomar);
+            $r2 = $servico->sincronizarFgv($log, 280, $retomar);
+            $completo = !in_array('tempo esgotado', $r1['falhas'], true) && !in_array('tempo esgotado', $r2['falhas'], true);
+            file_put_contents($marca, ($completo ? $versao : 'parcial') . ' ' . date('c'));
+            $log('catálogo: ' . json_encode(['cebraspe' => [$r1['eventos'], $r1['arquivos'], count($r1['falhas'])], 'fgv' => [$r2['eventos'], $r2['arquivos'], count($r2['falhas'])], 'completo' => $completo]));
         }
         $log('processamento: ' . json_encode($servico->processar(300, $log, 520)));
         break;

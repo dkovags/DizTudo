@@ -8,7 +8,7 @@ final class RegrasAcervo
 {
     public const TIPOS_EXTRAIR = ['prova_objetiva', 'gabarito_definitivo', 'gabarito_preliminar', 'edital_abertura', 'edital_retificacao'];
     /** Editais que não interessam ao estudo e costumam trazer dados pessoais de candidatos: só ficam no catálogo. */
-    public const TIPOS_SO_CATALOGO = ['edital_outro'];
+    public const TIPOS_SO_CATALOGO = ['edital_outro', 'prova_outro_tipo'];   // outros tipos (2, 3, 4...) da FGV repetem a prova do tipo 1
 
     public static function tipo(string $descricao): string
     {
@@ -51,10 +51,39 @@ final class RegrasAcervo
         return sprintf('%s-%s-%s %s:%s:00-03', $m[3], $m[2], $m[1], $m[4] ?? '00', $m[5] ?? '00');
     }
 
-    /** Só aceita baixar do domínio oficial de arquivos da banca. */
+    /** Só aceita baixar dos domínios oficiais de arquivos das bancas. */
     public static function urlPermitida(string $url): bool
     {
         $u = parse_url($url);
-        return ($u['scheme'] ?? '') === 'https' && ($u['host'] ?? '') === 'cdn.cebraspe.org.br';
+        if (($u['scheme'] ?? '') !== 'https') return false;
+        return ($u['host'] ?? '') === 'cdn.cebraspe.org.br'
+            || (($u['host'] ?? '') === 'conhecimento.fgv.br' && str_starts_with($u['path'] ?? '', '/sites/default/files/'));
+    }
+
+    /** Tipo de um PDF do portal da FGV, pelo texto do link e pelo parágrafo em que ele aparece. */
+    public static function tipoFgv(string $rotulo, string $contexto): string
+    {
+        $r = mb_strtoupper($rotulo);
+        $c = mb_strtoupper($contexto);
+        $tudo = $c . ' ' . $r;
+        if (preg_match('/^TIPO\s*(\d+)/u', $r, $m)) {
+            if (str_contains($c, 'DISCURSIVA')) return 'discursiva';
+            return (int)$m[1] === 1 ? 'prova_objetiva' : 'prova_outro_tipo';
+        }
+        if (str_contains($tudo, 'GABARITO')) return str_contains($tudo, 'DEFINITIV') ? 'gabarito_definitivo' : 'gabarito_preliminar';
+        if (preg_match('/ESPELHO|PADR[ÃA]O DE RESPOSTA/u', $tudo)) return 'padrao_resposta';
+        if (preg_match('/RESULTADO|LISTAGEM|CONVOCA|RELA[ÇC][ÃA]O|HOMOLOGA|CLASSIFICA|APROVADOS|INSCRI|LOCAL DE PROVA/u', $tudo)) return 'edital_outro';
+        if (preg_match('/^(RETIFICA|ERRATA)/u', $r)) return 'edital_retificacao';
+        if (preg_match('/^EDITAL\b/u', $r)) return 'edital_abertura';
+        if (preg_match('/^PROVA (OBJETIVA|DISCURSIVA)/u', $r)) return str_contains($r, 'DISCURSIVA') ? 'discursiva' : 'prova_objetiva';
+        return 'edital_outro';
+    }
+
+    /** Ano do concurso pelo código da FGV (tjrn2023 → 2023, macae24 → 2024). */
+    public static function anoFgv(string $codigo): ?int
+    {
+        if (preg_match('/(20\d{2})(?!\d)/', $codigo, $m)) return (int)$m[1];
+        if (preg_match('/(?<!\d)(1[5-9]|2\d)$/', $codigo, $m)) return 2000 + (int)$m[1];
+        return null;
     }
 }

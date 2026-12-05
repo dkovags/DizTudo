@@ -13,48 +13,50 @@ final class AcervoRepository
     }
 
     /** Grava o concurso e seus arquivos de uma vez (uma consulta por concurso). Arquivos já extraídos não mudam. */
-    public function gravarEvento(array $evento, array $arquivos): void
+    public function gravarEvento(array $evento, array $arquivos, string $banca = 'cebraspe'): void
     {
         $this->db->execute(
             "insert into diztudo.acervo_eventos (banca, codigo, id_evento, nome, nome_abreviado, ano, fase, cargos, atualizado_em)
-             values ('cebraspe', ?, ?, ?, ?, ?, ?, ?::jsonb, now())
+             values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, now())
              on conflict (banca, codigo) do update set id_evento = excluded.id_evento, nome = excluded.nome,
                nome_abreviado = excluded.nome_abreviado, ano = excluded.ano, fase = excluded.fase, cargos = excluded.cargos, atualizado_em = now()",
-            [$evento['codigo'], $evento['id_evento'], $evento['nome'], $evento['nome_abreviado'], $evento['ano'], $evento['fase'],
+            [$banca, $evento['codigo'], $evento['id_evento'], $evento['nome'], $evento['nome_abreviado'], $evento['ano'], $evento['fase'],
                 Json::codificar($evento['cargos'])]);
         if (!$arquivos) return;
         $this->db->execute(
             "insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, descricao, tipo, data_arquivo, url, status, pdf_status)
-             select 'cebraspe', ?, a.nome_arquivo, a.descricao, a.tipo, a.data_arquivo::timestamptz, a.url, a.status, a.pdf_status
+             select ?, ?, a.nome_arquivo, a.descricao, a.tipo, a.data_arquivo::timestamptz, a.url, a.status, a.pdf_status
              from jsonb_to_recordset(?::jsonb) as a(nome_arquivo text, descricao text, tipo text, data_arquivo text, url text, status text, pdf_status text)
              on conflict (banca, evento, nome_arquivo) do update set descricao = excluded.descricao, tipo = excluded.tipo,
                data_arquivo = excluded.data_arquivo, url = excluded.url
              where diztudo.acervo_arquivos.status <> 'extraido'",
-            [$evento['codigo'], Json::codificar($arquivos)]);
+            [$banca, $evento['codigo'], Json::codificar($arquivos)]);
     }
 
     /** Concursos já atualizados nas últimas $horas horas (para retomar o catálogo de onde parou). @return array<string,true> */
-    public function atualizadosDesde(int $horas): array
+    public function atualizadosDesde(int $horas, string $banca = 'cebraspe'): array
     {
         $r = [];
-        foreach ($this->db->query("select codigo from diztudo.acervo_eventos where atualizado_em > now() - (? || ' hours')::interval", [(string)$horas]) as $l) $r[$l['codigo']] = true;
+        foreach ($this->db->query("select codigo from diztudo.acervo_eventos where banca = ? and atualizado_em > now() - (? || ' hours')::interval", [$banca, (string)$horas]) as $l) $r[$l['codigo']] = true;
         return $r;
     }
 
     /**
      * Fila: arquivos com texto a extrair ou PDF a guardar. Provas objetivas e gabaritos primeiro, mais recentes antes.
-     * @return list<array{id:string,url:string,evento:string,nome_arquivo:string,status:string,pdf_status:string}>
+     * @param list<string> $bancasComPdf bancas com armazenamento configurado
+     * @return list<array{id:string,banca:string,url:string,evento:string,nome_arquivo:string,status:string,pdf_status:string}>
      */
-    public function pendentes(int $n, bool $comPdf, bool $comTexto = true): array
+    public function pendentes(int $n, array $bancasComPdf, bool $comTexto = true): array
     {
         return $this->db->query(
-            "select id, url, evento, nome_arquivo, status, pdf_status from diztudo.acervo_arquivos
-             where (? and status = 'pendente' and tentativas < 3) or (? and pdf_status = 'pendente' and pdf_tentativas < 3)
+            "select id, banca, url, evento, nome_arquivo, status, pdf_status from diztudo.acervo_arquivos
+             where (? and status = 'pendente' and tentativas < 3)
+                or (banca = any(string_to_array(?, ',')) and pdf_status = 'pendente' and pdf_tentativas < 3)
              order by case tipo when 'prova_objetiva' then 0 when 'edital_abertura' then 1 when 'gabarito_definitivo' then 2
                                 when 'edital_retificacao' then 3 when 'gabarito_preliminar' then 4 when 'discursiva' then 5
                                 when 'padrao_resposta' then 6 else 7 end,
                       data_arquivo desc nulls last, id
-             limit ?", [$comTexto, $comPdf, $n]);
+             limit ?", [$comTexto, implode(',', $bancasComPdf), $n]);
     }
 
     public function gravarTexto(string $id, string $texto, int $paginas, int $bytes, string $sha256): void
@@ -87,9 +89,9 @@ final class AcervoRepository
             [mb_substr($erro, 0, 500), $semEspaco, $id]);
     }
 
-    public function bytesGuardados(): int
+    public function bytesGuardados(string $banca): int
     {
-        return (int)($this->db->one("select coalesce(sum(bytes), 0) as b from diztudo.acervo_arquivos where pdf_status = 'guardado'")['b'] ?? 0);
+        return (int)($this->db->one("select coalesce(sum(bytes), 0) as b from diztudo.acervo_arquivos where banca = ? and pdf_status = 'guardado'", [$banca])['b'] ?? 0);
     }
 
     public function resumo(): array
@@ -97,8 +99,8 @@ final class AcervoRepository
         return [
             'eventos' => (int)($this->db->one('select count(*) as n from diztudo.acervo_eventos')['n'] ?? 0),
             'arquivos' => $this->db->query(
-                'select tipo, status, pdf_status, count(*) as n, coalesce(sum(length(texto)), 0) as caracteres, coalesce(sum(bytes), 0) as bytes
-                 from diztudo.acervo_arquivos group by tipo, status, pdf_status order by tipo, status, pdf_status'),
+                'select banca, tipo, status, pdf_status, count(*) as n, coalesce(sum(length(texto)), 0) as caracteres, coalesce(sum(bytes), 0) as bytes
+                 from diztudo.acervo_arquivos group by banca, tipo, status, pdf_status order by banca, tipo, status, pdf_status'),
         ];
     }
 }
