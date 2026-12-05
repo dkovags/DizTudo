@@ -141,13 +141,13 @@ final class AcervoService
      * Processa até $n arquivos da fila: guarda o PDF no armazenamento (todos os tipos) e extrai o texto
      * (provas objetivas e gabaritos). Baixa cada arquivo uma vez. @return array{pdfs:int, textos:int, falhas:int}
      */
-    public function processar(int $n, callable $log, int $limiteSegundos = 240): array
+    public function processar(int $n, callable $log, int $limiteSegundos = 240, ?string $soBanca = null): array
     {
         $inicio = time();
         $r = ['pdfs' => 0, 'textos' => 0, 'falhas' => 0];
         $usados = [];
         foreach (array_keys($this->armazenamentos) as $b) $usados[$b] = $this->acervo->bytesGuardados($b);
-        foreach ($this->acervo->pendentes($n, array_keys($this->armazenamentos), $this->pdf->disponivel()) as $a) {
+        foreach ($this->acervo->pendentes($n, array_keys($this->armazenamentos), $this->pdf->disponivel(), $soBanca) as $a) {
             if (time() - $inicio > $limiteSegundos) break;
             $id = (string)$a['id'];
             $banca = (string)$a['banca'];

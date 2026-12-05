@@ -5,7 +5,9 @@ declare(strict_types=1);
 //   php bin/acervo.php sondar            – confere o ambiente (pdftotext, acesso à banca e ao banco)
 //   php bin/acervo.php catalogo          – copia o catálogo oficial de concursos e arquivos
 //   php bin/acervo.php extrair [N]       – guarda o PDF e extrai o texto de até N arquivos pendentes (padrão 40)
-//   php bin/acervo.php trabalhar         – catálogo uma vez por dia e extração do que couber
+//   php bin/acervo.php trabalhar [banca] – catálogo uma vez por dia e extração do que couber; com a banca
+//                                          (cebraspe, fgv ou fcc), só ela, com trava própria: uma tarefa agendada
+//                                          por banca roda as três em paralelo
 //   php bin/acervo.php resumo
 require __DIR__ . '/../src/bootstrap.php';
 
@@ -21,7 +23,9 @@ use DizTudo\Repository\AcervoRepository;
 
 $cmd = $argv[1] ?? 'resumo';
 $log = fn(string $m) => print(date('Y-m-d H:i:s') . " $m\n");
-$trava = fopen(sys_get_temp_dir() . '/diztudo_acervo.lock', 'c');
+$soBanca = ($cmd === 'trabalhar' && isset($argv[2])) ? $argv[2] : null;
+if ($soBanca !== null && !in_array($soBanca, ['cebraspe', 'fgv', 'fcc'], true)) { $log("banca desconhecida: $soBanca"); exit(1); }
+$trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . ($soBanca ? "_$soBanca" : '') . '.lock', 'c');
 if (!flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); exit(0); }
 
 $config = Config::carregar(__DIR__ . '/../config/config.php');
@@ -64,7 +68,24 @@ switch ($cmd) {
         $log('processamento: ' . json_encode($servico->processar((int)($argv[2] ?? 40), $log), JSON_UNESCAPED_UNICODE));
         break;
     case 'trabalhar':
-        // A versão do catálogo muda quando ele passa a trazer coisas novas (v2: editais); aí ele é refeito por inteiro.
+        if ($soBanca !== null) {
+            // Uma banca só: catálogo dela uma vez por dia (retomando de onde parou) e a fila só dela.
+            $marcaBanca = __DIR__ . "/../acervo_catalogo_$soBanca.txt";
+            $atual = is_file($marcaBanca) ? (string)file_get_contents($marcaBanca) : '';
+            if (!str_starts_with($atual, 'completo') || filemtime($marcaBanca) < time() - 86400) {
+                $retomar = $atual !== '';
+                $r = match ($soBanca) {
+                    'cebraspe' => $servico->sincronizarCatalogo($log, 240, $retomar),
+                    'fgv' => $servico->sincronizarFgv($log, 240, $retomar),
+                    'fcc' => $servico->sincronizarAgregador('fcc', $log, 240, $retomar),
+                };
+                $completo = !in_array('tempo esgotado', $r['falhas'], true);
+                file_put_contents($marcaBanca, ($completo ? 'completo' : 'parcial') . ' ' . date('c'));
+                $log("catálogo $soBanca: " . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas']), 'completo' => $completo]));
+            }
+            $log("processamento $soBanca: " . json_encode($servico->processar(300, $log, 540, $soBanca)));
+            break;
+        }
         // Versões do catálogo: v2 trouxe os editais da Cebraspe; v3, a FGV; v4, a FCC pelo Estude Grátis.
         $versao = 'catalogo-v4';
         $atual = is_file($marca) ? (string)file_get_contents($marca) : '';

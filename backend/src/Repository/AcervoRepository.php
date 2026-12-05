@@ -46,7 +46,7 @@ final class AcervoRepository
      * @param list<string> $bancasComPdf bancas com armazenamento configurado
      * @return list<array{id:string,banca:string,url:string,evento:string,nome_arquivo:string,status:string,pdf_status:string}>
      */
-    public function pendentes(int $n, array $bancasComPdf, bool $comTexto = true): array
+    public function pendentes(int $n, array $bancasComPdf, bool $comTexto = true, ?string $soBanca = null): array
     {
         // Revezamento entre bancas: numera a fila de cada banca pela prioridade e intercala (1º de cada, 2º de cada...),
         // para todas avançarem juntas em vez de uma esperar a outra terminar.
@@ -59,11 +59,12 @@ final class AcervoRepository
                                   when 'padrao_resposta' then 6 else 7 end,
                         data_arquivo desc nulls last, id) as ordem
                from diztudo.acervo_arquivos
-               where (? and status = 'pendente' and tentativas < 3)
-                  or (banca = any(string_to_array(?, ',')) and pdf_status = 'pendente' and pdf_tentativas < 3)
+               where ((? and status = 'pendente' and tentativas < 3)
+                  or (banca = any(string_to_array(?, ',')) and pdf_status = 'pendente' and pdf_tentativas < 3))
+                 and (?::text is null or banca = ?::text)
              ) f
              order by ordem, banca
-             limit ?", [$comTexto, implode(',', $bancasComPdf), $n]);
+             limit ?", [$comTexto, implode(',', $bancasComPdf), $soBanca, $soBanca, $n]);
     }
 
     public function gravarTexto(string $id, string $texto, int $paginas, int $bytes, string $sha256): void
