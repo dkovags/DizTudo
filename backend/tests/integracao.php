@@ -205,6 +205,13 @@ $id2 = $dono->one("select id from diztudo.acervo_arquivos where evento = 'p2'")[
 $acervo->reaproveitar((string)$id2, 'https://www.estudegratis.com.br/images/provas/edital.pdf');
 $r2 = $dono->one("select status, pdf_status, objeto, texto from diztudo.acervo_arquivos where evento = 'p2'");
 confere($r2['pdf_status'] === 'guardado' && $r2['objeto'] === 'fcc/p1/edital.pdf' && $r2['texto'] === 'Edital' && $r2['status'] === 'extraido', 'edital repetido no agregador é aproveitado sem baixar de novo');
+$dono->execute("insert into diztudo.acervo_eventos (banca, codigo) values ('fcc', 'p3')");
+$dono->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, tipo, url, status, pdf_status) values
+  ('fcc', 'p3', 'a.pdf', 'prova_objetiva', 'https://www.estudegratis.com.br/images/provas/a.pdf', 'pendente', 'pendente'),
+  ('fcc', 'p3', 'b.pdf', 'prova_objetiva', 'https://www.estudegratis.com.br/images/provas/b.pdf', 'pendente', 'pendente')");
+$fila = array_column($acervo->pendentes(10, ['cebraspe', 'fcc']), 'banca');
+confere(count(array_unique(array_slice($fila, 0, 2))) === 2, 'fila reveza entre as bancas');
+$dono->execute("delete from diztudo.acervo_eventos where codigo = 'p3'");
 confere($acervo->bytesGuardados('cebraspe') === 1234 && count($acervo->pendentes(10, ['cebraspe'])) === 2 && count($acervo->pendentes(10, ['fgv'])) === 0, 'PDF guardado sai da fila e conta no espaço usado (por banca)');
 
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";

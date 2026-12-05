@@ -48,14 +48,21 @@ final class AcervoRepository
      */
     public function pendentes(int $n, array $bancasComPdf, bool $comTexto = true): array
     {
+        // Revezamento entre bancas: numera a fila de cada banca pela prioridade e intercala (1º de cada, 2º de cada...),
+        // para todas avançarem juntas em vez de uma esperar a outra terminar.
         return $this->db->query(
-            "select id, banca, url, evento, nome_arquivo, status, pdf_status from diztudo.acervo_arquivos
-             where (? and status = 'pendente' and tentativas < 3)
-                or (banca = any(string_to_array(?, ',')) and pdf_status = 'pendente' and pdf_tentativas < 3)
-             order by case tipo when 'prova_objetiva' then 0 when 'edital_abertura' then 1 when 'gabarito_definitivo' then 2 when 'gabarito' then 2
-                                when 'edital_retificacao' then 3 when 'gabarito_preliminar' then 4 when 'discursiva' then 5
-                                when 'padrao_resposta' then 6 else 7 end,
-                      data_arquivo desc nulls last, id
+            "select id, banca, url, evento, nome_arquivo, status, pdf_status from (
+               select id, banca, url, evento, nome_arquivo, status, pdf_status,
+                      row_number() over (partition by banca order by
+                        case tipo when 'prova_objetiva' then 0 when 'edital_abertura' then 1 when 'gabarito_definitivo' then 2 when 'gabarito' then 2
+                                  when 'edital_retificacao' then 3 when 'gabarito_preliminar' then 4 when 'discursiva' then 5
+                                  when 'padrao_resposta' then 6 else 7 end,
+                        data_arquivo desc nulls last, id) as ordem
+               from diztudo.acervo_arquivos
+               where (? and status = 'pendente' and tentativas < 3)
+                  or (banca = any(string_to_array(?, ',')) and pdf_status = 'pendente' and pdf_tentativas < 3)
+             ) f
+             order by ordem, banca
              limit ?", [$comTexto, implode(',', $bancasComPdf), $n]);
     }
 
