@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseEdital, buscarEditais, tid } from '../js/dominio/edital.js';
 import { listarTopicos, dominioInicial, calcularPrioridade } from '../js/dominio/prioridade.js';
-import { gerarPlano, TIPOS } from '../js/dominio/plano.js';
+import { gerarPlano, TIPOS, congelar, listarAtrasados, redistribuirAtrasados, descartarAtrasados, liberarFuturo } from '../js/dominio/plano.js';
 import { registrarResposta, listarLacunas } from '../js/dominio/proficiencia.js';
 import { lerIndice, sugerirTopicos, proxAula } from '../js/dominio/material.js';
 import { parseGabarito, ehGabarito, incidencia, parear, itensReais } from '../js/dominio/provas.js';
@@ -130,4 +130,83 @@ test('estado: completa campos e remove o exemplo como ponto de partida', () => {
   assert.equal(S.cargo, '');
   assert.deepEqual(S.horasDia, {});
   assert.deepEqual(S.horas, [1, 1, 1, 1, 1, 1, 1]);
+});
+
+// ---- semana fixa e atrasados ----
+function planoFixo(S, h0) {
+  const P = gerarPlano(S, listarTopicos(S, null), h0, { atrasados: S.fila });
+  congelar(S, P, h0);
+  return P;
+}
+
+test('semana fixa: os próximos 7 dias não mudam quando o domínio muda', () => {
+  const S = estado({ prova: ds(somarDias(H0, 30)) });
+  const antes = planoFixo(S, H0).dias.slice(0, 7).map(d => d.blocos.map(b => b.t.id).join());
+  S.disc[0].auto = 5; // muda prioridades
+  S.prof[tid(S.disc[1], S.disc[1].top[0])] = { p: 0.95, n: 5, ok: 5, erros: {} };
+  const P = planoFixo(S, H0);
+  assert.deepEqual(P.dias.slice(0, 7).map(d => d.blocos.map(b => b.t.id).join()), antes);
+  assert.ok(P.dias[7].previsao && !P.dias[6].previsao);
+});
+
+test('atrasados: blocos não feitos de ontem aparecem; feitos não', () => {
+  const S = estado({ prova: ds(somarDias(H0, 30)) });
+  planoFixo(S, H0);
+  const ontem = S.agenda[ds(H0)].blocos;
+  S.done[ontem[0].id] = 1;
+  const amanha = somarDias(H0, 1);
+  const pend = listarAtrasados(S, listarTopicos(S, null), amanha);
+  assert.equal(pend.length, ontem.length - 1);
+  assert.ok(pend.every(b => b.data === ds(H0)));
+});
+
+test('atrasados: redistribuir encaixa a partir de hoje, até metade do dia, e some da lista', () => {
+  const S = estado({ prova: ds(somarDias(H0, 30)), horas: [4, 4, 4, 4, 4, 4, 4] });
+  planoFixo(S, H0);
+  const amanha = somarDias(H0, 1);
+  const tops = listarTopicos(S, null);
+  const n = listarAtrasados(S, tops, amanha).length;
+  assert.ok(n > 0);
+  assert.equal(redistribuirAtrasados(S, tops, amanha), n);
+  assert.equal(listarAtrasados(S, tops, amanha).length, 0);
+  const P = planoFixo(S, amanha);
+  const hoje = P.dias[0].blocos;
+  const atr = hoje.filter(b => b.de === ds(H0));
+  assert.ok(atr.length > 0);
+  assert.ok(atr.reduce((a, b) => a + b.dur, 0) <= 120);
+  const total = P.dias.slice(0, 7).reduce((a, d) => a + d.blocos.filter(b => b.de).length, 0) + S.fila.length;
+  assert.equal(total, n);
+});
+
+test('atrasados: descartar tira da lista sem mexer no plano', () => {
+  const S = estado({ prova: ds(somarDias(H0, 30)) });
+  planoFixo(S, H0);
+  const amanha = somarDias(H0, 1), tops = listarTopicos(S, null);
+  const fixoAmanha = JSON.stringify(S.agenda[ds(amanha)]);
+  assert.ok(descartarAtrasados(S, tops, amanha) > 0);
+  assert.equal(listarAtrasados(S, tops, amanha).length, 0);
+  assert.equal(JSON.stringify(S.agenda[ds(amanha)]), fixoAmanha);
+});
+
+test('replanejar: mantém o que já foi feito hoje e refaz o resto', () => {
+  const S = estado({ prova: ds(somarDias(H0, 30)), horas: [3, 3, 3, 3, 3, 3, 3] });
+  planoFixo(S, H0);
+  const feito = S.agenda[ds(H0)].blocos[0];
+  S.done[feito.id] = 1;
+  S.horas = [1, 1, 1, 1, 1, 1, 1];
+  liberarFuturo(S, H0);
+  const P = planoFixo(S, H0);
+  assert.equal(P.dias[0].blocos[0].id, feito.id);
+  assert.ok(P.dias[1].blocos.reduce((a, b) => a + b.dur, 0) <= 60);
+});
+
+test('atrasados: bloco que não cabe inteiro é dividido e o resto entra depois', () => {
+  const S = estado({ prova: ds(somarDias(H0, 30)), horas: [2, 2, 2, 2, 2, 2, 2] });
+  S.fila = [{ id: 'x', top: tid(S.disc[0], S.disc[0].top[1]), tipo: TIPOS.teoria, dur: 60, de: ds(somarDias(H0, -1)) },
+            { id: 'y', top: tid(S.disc[1], S.disc[1].top[2]), tipo: TIPOS.teoria, dur: 60, de: ds(somarDias(H0, -1)) }];
+  const P = planoFixo(S, H0);
+  const atr = P.dias.slice(0, 7).flatMap(d => d.blocos.filter(b => b.de));
+  assert.equal(atr.reduce((a, b) => a + b.dur, 0), 120);
+  assert.ok(P.dias.every(d => d.blocos.filter(b => b.de).reduce((a, b) => a + b.dur, 0) <= 60));
+  assert.equal(S.fila.length, 0);
 });

@@ -8,6 +8,9 @@ export function estadoPadrao() {
     horasDia: {},                    // exceções por data "AAAA-MM-DD" -> horas
     prof: {}, done: {}, estudos: {},
     materiais: [], aulaFeita: {},
+    agenda: {},                      // dias fixos do plano: "AAAA-MM-DD" -> { blocos, parcial? }
+    remanejados: {},                 // blocos atrasados já redistribuídos ou descartados
+    fila: [],                        // atrasados esperando encaixe
     foco: 'fraco', link: '', cargoAlvo: '',
   };
 }

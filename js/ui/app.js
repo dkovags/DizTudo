@@ -4,7 +4,8 @@ import { normalizarEstado } from '../dados/estado.js';
 import { listarTopicos } from '../dominio/prioridade.js';
 import { incidencia } from '../dominio/provas.js';
 import { BANCAS } from '../dominio/bancas.js';
-import { isoParaBR } from '../dominio/datas.js';
+import { isoParaBR, hoje } from '../dominio/datas.js';
+import { liberarFuturo } from '../dominio/plano.js';
 import * as linha from './linha.js';
 import * as edital from './edital.js';
 import * as perfil from './perfil.js';
@@ -30,6 +31,8 @@ export function iniciarApp({ repo, modo, dados, provas: listaProvas }) {
   ctx.topicos = () => listarTopicos(ctx.S, ctx.incid());
   ctx.achar = id => ctx.topicos().find(t => t.id === id);
   ctx.desenhar = () => linha.desenhar(ctx);
+  // Mudou edital, horas, foco ou autoavaliação: refaz os dias fixos (mantém o que já foi feito hoje).
+  ctx.replanejar = () => { liberarFuturo(ctx.S, hoje()); ctx.salvar(); };
 
   ctx.abrir = aba => {
     ctx.aba = aba;

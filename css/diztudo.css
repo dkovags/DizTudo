@@ -73,3 +73,6 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:600px){table{font-size:13px}}
 @media(prefers-reduced-motion:no-preference){.q{animation:in .3s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
 .day.vespera{border-top-color:var(--laranja)}
+.atrasos{border-left:5px solid var(--laranja);background:var(--card);padding:12px 16px;border-radius:10px;margin:12px 0}.atrasos[hidden]{display:none}.atrasos p{margin:0 0 8px}.atrasos .row{margin:8px 0 0}
+.day.previsao{opacity:.82}.day .hoje{display:inline-block;background:var(--roxo2);color:#fff;border-radius:999px;font-size:12px;padding:1px 8px;margin-left:6px;vertical-align:2px}
+.blk .atr{color:var(--laranja2);font-weight:700}

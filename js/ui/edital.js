@@ -39,7 +39,7 @@ export function montar(ctx) {
   $('link').value = S().link || ''; $('cargoAlvo').value = S().cargoAlvo || '';
   if (!S().disc.length && S().prog) { S().disc = parseEdital(S().prog); ctx.salvar(); }
 
-  ['cargo', 'banca', 'prova'].forEach(id => $(id).addEventListener('change', () => { S()[id] = $(id).value; ctx.salvar(); ctx.render(); }));
+  ['cargo', 'banca', 'prova'].forEach(id => $(id).addEventListener('change', () => { S()[id] = $(id).value; if (id === 'prova') ctx.replanejar(); ctx.salvar(); ctx.render(); }));
 
   $('prog').addEventListener('input', () => {
     estadoAplicar(ctx);
@@ -51,7 +51,7 @@ export function montar(ctx) {
     const d = parseEdital($('prog').value, S().disc);
     if (!d.length) { $('editalMsg').textContent = 'Nenhuma linha no formato esperado (Disciplina | nº de questões: tópico; tópico). Confira o texto.'; return; }
     Object.assign(S(), { prog: $('prog').value, cargo: $('cargo').value.trim(), banca: $('banca').value, prova: $('prova').value, disc: d });
-    ctx.salvar();
+    ctx.replanejar();
     $('editalMsg').textContent = `Edital aplicado: ${resumo(d)}. O plano, as questões e a linha de disciplinas já usam este edital.`;
     ctx.render(); estadoAplicar(ctx);
   });
@@ -71,7 +71,7 @@ export function montar(ctx) {
     Object.assign(S(), { cargo: e.orgao + ' – ' + e.cargo, banca: e.banca, prova: e.prova, prog: e.prog });
     S().disc = parseEdital(e.prog, S().disc);
     $('cargo').value = S().cargo; $('banca').value = e.banca; $('prova').value = e.prova; $('prog').value = e.prog;
-    ctx.salvar();
+    ctx.replanejar();
     $('editalMsg').textContent = `Edital aplicado: ${resumo(S().disc)}. Confira e ajuste se precisar.`;
     ctx.render(); estadoAplicar(ctx);
   });

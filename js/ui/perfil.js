@@ -45,7 +45,7 @@ export function montar(ctx) {
     const i = e.target.dataset.d;
     if (i == null) return;
     S().horas[i] = Math.max(0, +e.target.value || 0);
-    ctx.salvar();
+    ctx.replanejar();
   });
 
   $('excAdd').addEventListener('click', () => {
@@ -53,7 +53,7 @@ export function montar(ctx) {
     if (!k || v === '') { $('excMsg').textContent = 'Informe a data e as horas.'; return; }
     if (k < ds(hoje())) { $('excMsg').textContent = 'Escolha uma data a partir de hoje.'; return; }
     S().horasDia[k] = Math.max(0, Math.min(16, +v || 0));
-    ctx.salvar();
+    ctx.replanejar();
     $('excData').value = ''; $('excH').value = '';
     $('excMsg').textContent = 'Data adicionada. O plano já considera esse horário.';
     rExcecoes(S());
@@ -62,14 +62,14 @@ export function montar(ctx) {
     const b = e.target.closest('[data-exc]');
     if (!b) return;
     delete S().horasDia[b.dataset.exc];
-    ctx.salvar(); rExcecoes(S());
+    ctx.replanejar(); rExcecoes(S());
   });
 
   $('autoBody').addEventListener('change', e => {
     const a = e.target.dataset.a, m = e.target.dataset.m;
     if (a != null) S().disc[a].auto = +e.target.value;
     if (m != null) S().disc[m].material = e.target.checked;
-    ctx.salvar(); ctx.desenhar();
+    ctx.replanejar(); ctx.desenhar();
   });
 
   $('matAdd').addEventListener('click', () => {
