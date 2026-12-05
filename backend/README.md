@@ -47,7 +47,9 @@ o servidor guarda o documento e garante que ele tem a forma esperada.
 
 `bin/acervo.php` copia o catálogo oficial da Cebraspe (concursos e arquivos, pela API pública do site) para
 `diztudo.acervo_eventos` e `diztudo.acervo_arquivos`, e extrai aos poucos o texto dos cadernos de prova objetiva e dos
-gabaritos (`pdftotext`). Os PDFs continuam no site oficial (`url`); só se baixa de `cdn.cebraspe.org.br`.
+gabaritos (`pdftotext`). Todos os PDFs também são copiados para o armazenamento de objetos do Neon (projeto
+`diztudo-arquivos`, região us-east-1, bucket `provas`, chave `cebraspe/<concurso>/<arquivo>`; até 4,7 GB, o limite
+gratuito é 5 GB). Só se baixa de `cdn.cebraspe.org.br`.
 Roda pelo cron do cPanel: `php bin/acervo.php trabalhar` (catálogo uma vez por dia; extração do que couber).
 Outros comandos: `sondar`, `catalogo`, `extrair N`, `resumo`.
 

@@ -60,6 +60,9 @@ confere($rc === 0, 'migração 003_papel_api.sql');
 passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
     escapeshellarg(__DIR__ . '/../migrations/004_acervo.sql')), $rc);
 confere($rc === 0, 'migração 004_acervo.sql');
+passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
+    escapeshellarg(__DIR__ . '/../migrations/005_acervo_pdfs.sql')), $rc);
+confere($rc === 0, 'migração 005_acervo_pdfs.sql');
 
 $urlApi = preg_replace('#//[^@]+@#', '//diztudo_api:api@', $urlDono);
 $api = new PdoDatabase($urlApi);
@@ -183,7 +186,7 @@ $arqs = [
     ['nome_arquivo' => 'E1.PDF', 'descricao' => 'Edital', 'tipo' => 'outro', 'data_arquivo' => null, 'url' => 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/E1.PDF', 'status' => 'ignorado'],
 ];
 $acervo->gravarEvento($ev, $arqs);
-$p = $acervo->pendentes(10);
+$p = $acervo->pendentes(10, false);
 confere(count($p) === 2 && $p[0]['nome_arquivo'] === 'P1.PDF', 'fila de extração começa pelas provas objetivas');
 $acervo->gravarTexto((string)$p[0]['id'], 'Texto da prova', 3, 1234, str_repeat('a', 64));
 $acervo->gravarEvento($ev, $arqs);
@@ -192,6 +195,9 @@ confere($r['status'] === 'extraido' && $r['texto'] === 'Texto da prova', 'atuali
 confere(isset($acervo->atualizadosDesde(1)['TST_23']), 'catálogo retoma de onde parou');
 $acervo->registrarFalha((string)$p[1]['id'], 'x'); $acervo->registrarFalha((string)$p[1]['id'], 'x'); $acervo->registrarFalha((string)$p[1]['id'], 'x');
 confere(($dono->one("select status from diztudo.acervo_arquivos where nome_arquivo = 'G1.PDF'")['status'] ?? '') === 'falhou', 'três falhas tiram o arquivo da fila');
+confere(count($acervo->pendentes(10, true)) === 3, 'com armazenamento, todos os PDFs (inclusive editais) entram na fila');
+$acervo->gravarPdf((string)$p[0]['id'], 'cebraspe/TST_23/P1.PDF', 1234, str_repeat('a', 64));
+confere($acervo->bytesGuardados() === 1234 && count($acervo->pendentes(10, true)) === 2, 'PDF guardado sai da fila e conta no espaço usado');
 
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

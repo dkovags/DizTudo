@@ -26,6 +26,13 @@ return [
         'max_tokens'    => 8000,
         'limite_diario' => 300,                           // pedidos por usuário por dia (controle de custo e da cota gratuita)
     ],
+    'armazenamento' => [                                  // PDFs do acervo (Neon Object Storage, S3); sem endpoint, não guarda PDFs
+        'endpoint' => 'https://br-icy-leaf-bcqt10z2.storage.c-16.us-east-1.aws.neon.tech',
+        'regiao'   => 'us-east-1',
+        'bucket'   => 'provas',
+        'chave'    => 'nak_live_...',                    // token_id da credencial (storage:read e storage:write)
+        'segredo'  => 'nsk_live_...',
+    ],
     'sessao' => [
         'cookie' => 'diztudo_sessao',
         'dias'   => 30,

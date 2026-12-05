@@ -41,13 +41,19 @@ final class AcervoRepository
         return $r;
     }
 
-    /** @return list<array{id:string,url:string,evento:string,nome_arquivo:string}> */
-    public function pendentes(int $n): array
+    /**
+     * Fila: arquivos com texto a extrair ou PDF a guardar. Provas objetivas e gabaritos primeiro, mais recentes antes.
+     * @return list<array{id:string,url:string,evento:string,nome_arquivo:string,status:string,pdf_status:string}>
+     */
+    public function pendentes(int $n, bool $comPdf): array
     {
         return $this->db->query(
-            "select id, url, evento, nome_arquivo from diztudo.acervo_arquivos
-             where status = 'pendente' and tentativas < 3
-             order by (tipo = 'prova_objetiva') desc, data_arquivo desc nulls last, id limit ?", [$n]);
+            "select id, url, evento, nome_arquivo, status, pdf_status from diztudo.acervo_arquivos
+             where (status = 'pendente' and tentativas < 3) or (? and pdf_status = 'pendente' and pdf_tentativas < 3)
+             order by case tipo when 'prova_objetiva' then 0 when 'gabarito_definitivo' then 1 when 'gabarito_preliminar' then 2
+                                when 'discursiva' then 3 when 'padrao_resposta' then 4 else 5 end,
+                      data_arquivo desc nulls last, id
+             limit ?", [$comPdf, $n]);
     }
 
     public function gravarTexto(string $id, string $texto, int $paginas, int $bytes, string $sha256): void
@@ -61,7 +67,28 @@ final class AcervoRepository
     {
         $this->db->execute(
             "update diztudo.acervo_arquivos set tentativas = tentativas + 1, erro = ?,
-               status = case when tentativas + 1 >= 3 then 'falhou' else 'pendente' end where id = ?", [mb_substr($erro, 0, 500), $id]);
+               status = case when tentativas + 1 >= 3 then 'falhou' else 'pendente' end where id = ? and status = 'pendente'",
+            [mb_substr($erro, 0, 500), $id]);
+    }
+
+    public function gravarPdf(string $id, string $objeto, int $bytes, string $sha256): void
+    {
+        $this->db->execute(
+            "update diztudo.acervo_arquivos set pdf_status = 'guardado', objeto = ?, bytes = ?, sha256 = ?, pdf_tentativas = pdf_tentativas + 1
+             where id = ?", [$objeto, $bytes, $sha256, $id]);
+    }
+
+    public function falhaPdf(string $id, string $erro, bool $semEspaco = false): void
+    {
+        $this->db->execute(
+            "update diztudo.acervo_arquivos set pdf_tentativas = pdf_tentativas + 1, erro = ?,
+               pdf_status = case when ? then 'sem_espaco' when pdf_tentativas + 1 >= 3 then 'falhou' else 'pendente' end where id = ?",
+            [mb_substr($erro, 0, 500), $semEspaco, $id]);
+    }
+
+    public function bytesGuardados(): int
+    {
+        return (int)($this->db->one("select coalesce(sum(bytes), 0) as b from diztudo.acervo_arquivos where pdf_status = 'guardado'")['b'] ?? 0);
     }
 
     public function resumo(): array
@@ -69,8 +96,8 @@ final class AcervoRepository
         return [
             'eventos' => (int)($this->db->one('select count(*) as n from diztudo.acervo_eventos')['n'] ?? 0),
             'arquivos' => $this->db->query(
-                'select tipo, status, count(*) as n, coalesce(sum(length(texto)), 0) as caracteres
-                 from diztudo.acervo_arquivos group by tipo, status order by tipo, status'),
+                'select tipo, status, pdf_status, count(*) as n, coalesce(sum(length(texto)), 0) as caracteres, coalesce(sum(bytes), 0) as bytes
+                 from diztudo.acervo_arquivos group by tipo, status, pdf_status order by tipo, status, pdf_status'),
         ];
     }
 }
