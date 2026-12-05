@@ -58,7 +58,7 @@ switch ($cmd) {
             if (!in_array('tempo esgotado', $r['falhas'], true)) file_put_contents($marca, date('c'));
             $log('catálogo: ' . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas'])]));
         }
-        $log('processamento: ' . json_encode($servico->processar(80, $log, 500)));
+        $log('processamento: ' . json_encode($servico->processar(300, $log, 520)));
         break;
     default:
         $log('resumo: ' . json_encode($repo->resumo(), JSON_UNESCAPED_UNICODE));
