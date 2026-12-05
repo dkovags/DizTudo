@@ -60,6 +60,7 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .kpi{display:flex;flex-wrap:wrap;gap:28px;margin:8px 0 16px}.kpi div{font-size:14px;color:var(--mute)}.kpi b{display:block;font-size:clamp(26px,4vw,36px);font-weight:800;color:var(--ink);line-height:1.1}
 .note{font-size:14px;color:var(--mute);border-left:3px solid var(--laranja);padding-left:10px;margin:12px 0}
 .scroll{overflow-x:auto}
+.curso{border-top:3px solid var(--roxo);padding-top:10px;margin-top:18px}.curso table td{vertical-align:top}.chips select{width:auto;min-height:36px;font-size:14px;padding:4px 8px}
 .gate{position:fixed;inset:0;background:var(--bg);z-index:50;display:grid;place-items:center;text-align:center;padding:24px}.gate[hidden]{display:none}.gate p{margin:8px 0 20px}
 .conta{font-size:13px;color:var(--mute);padding:8px max(4vw,16px) 0;text-align:right}.conta[hidden]{display:none}.conta button{border:0;background:none;color:var(--ink);text-decoration:underline;cursor:pointer;font:inherit;min-height:32px}
 .base{white-space:pre-wrap;color:var(--mute);font-size:14px;max-height:260px;overflow:auto;border-left:3px solid var(--line);padding-left:10px;margin-bottom:10px}
@@ -120,6 +121,17 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   <h3>Autoavaliação e material</h3>
   <p class="small mute">Domínio de 1 (nunca estudei) a 5 (domino). Sem material, o tópico pesa mais no plano porque exige mais tempo.</p>
   <div class="scroll"><table><thead><tr><th>Disciplina</th><th>Domínio</th><th>Tenho material</th></tr></thead><tbody id="autoBody"></tbody></table></div>
+  <h3>Seu material</h3>
+  <p class="small mute">Cole o índice de um curso (por exemplo, a lista de aulas da área do aluno do Estratégia): uma aula por linha, com o link se tiver. O DizTudo associa cada aula aos tópicos do edital e passa a indicar, em cada bloco do plano, qual aula estudar. O conteúdo continua sendo aberto na sua conta.</p>
+  <div class="grid">
+    <div><label for="matNome">Nome do curso</label><input id="matNome" placeholder="Ex.: Direito Administrativo – Câmara 2026"></div>
+    <div><label for="matDisc">Disciplina do curso</label><select id="matDisc"></select></div>
+    <div><label for="matLink">Link do curso (opcional)</label><input id="matLink" type="url" placeholder="https://"></div>
+  </div>
+  <label for="matTxt">Lista de aulas</label>
+  <textarea id="matTxt" style="min-height:140px" placeholder="Aula 00 – Organização administrativa&#10;Aula 01 – Atos administrativos https://...&#10;Aula 02 – Processo administrativo (Lei 9.784/1999)"></textarea>
+  <div class="row"><button class="btn" id="matAdd" type="button">Adicionar curso</button><span id="matMsg" class="small mute" role="status"></span></div>
+  <div id="matList"></div>
 </section>
 
 <section class="band" id="plano" hidden>
@@ -292,7 +304,8 @@ let incCache;
 function salvarP(){incCache=undefined;REMOTO.salvar('provas',P);return true}
 function incid(){if(incCache!==undefined)return incCache;const c={};let tot=0,np=0;P.forEach(p=>{if(p.tipo!=='prova')return;np++;p.itens.forEach(it=>{if(it.top){c[it.top]=(c[it.top]||0)+1;tot++}})});return incCache=tot>=30?{c,tot,np}:null}
 function topicos(){const a=[],I=incid();let nt=0;S.disc.forEach(d=>nt+=d.top.length);
-  S.disc.forEach((d,i)=>d.top.forEach(t=>{const id=tid(d,t),p=prof(d,t),peso=d.q/d.top.length,esf=d.material?1:1.25;
+  const comAula=new Set();(S.materiais||[]).forEach(m=>m.aulas.forEach(a=>a.tops.forEach(x=>comAula.add(x))));
+  S.disc.forEach((d,i)=>d.top.forEach(t=>{const id=tid(d,t),p=prof(d,t),peso=d.q/d.top.length,esf=(d.material||comAula.has(id))?1:1.25;
     const inc=I?Math.min(2.5,Math.max(0.5,((I.c[id]||0)/I.tot)*nt)):t.inc,f=S.foco||'fraco',prio=f==='fraco'?Math.sqrt(peso*inc)*Math.pow(1-p,2)*esf:f==='cai'?peso*inc*Math.sqrt(1-p)*esf:peso*inc*(1-p)*esf;a.push({d,t,i,id,p,inc,prio})}));return a}
 const FORMULAS={fraco:'Foco no que você sabe menos: prioridade = √(peso × incidência) × (1 − domínio)² × esforço. Tópicos fracos sobem mesmo com peso menor.',equilibrio:'Equilíbrio: prioridade = peso × incidência × (1 − domínio) × esforço.',cai:'Foco no que mais cai: prioridade = peso × incidência × √(1 − domínio) × esforço. Tópicos de maior peso ficam no topo mesmo quando você já vai bem neles.'};
 
@@ -324,7 +337,44 @@ $('buscaRes').addEventListener('click',ev=>{const b=ev.target.closest('[data-ed]
 // perfil
 function rPerfil(){
   $('horas').innerHTML=[1,2,3,4,5,6,0].map(i=>`<div><label for="h${i}">${DIAS[i]}</label><input id="h${i}" data-d="${i}" type="number" min="0" max="14" step="0.5" value="${S.horas[i]}"></div>`).join('');
+  rMaterial();
   $('autoBody').innerHTML=S.disc.map((d,i)=>`<tr><td><span class="dot" style="background:${CORES[i%8]}"></span>${esc(d.nome)}</td><td><select data-a="${i}" aria-label="Domínio em ${esc(d.nome)}" style="width:auto">${[1,2,3,4,5].map(v=>`<option ${v==d.auto?'selected':''}>${v}</option>`).join('')}</select></td><td><input type="checkbox" data-m="${i}" ${d.material?'checked':''} style="width:24px;min-height:24px" aria-label="Tenho material de ${esc(d.nome)}"></td></tr>`).join('')}
+// material de estudo: cursos, aulas e associação com os tópicos do edital
+S.materiais=S.materiais||[];S.aulaFeita=S.aulaFeita||{};
+const STOP=new Set(['aula','aulas','parte','introducao','nocoes','nocao','conceitos','conceito','geral','gerais','teoria','questoes','comentadas','sobre','entre','para','pela','pelo','como','mais','demais','outros','outras','direito','lingua','basicos','basico','completo','resumo','modulo']);
+const radicais=x=>new Set(nrm(x).split(/[^a-z0-9]+/).map(w=>w.length>3?w.replace(/s$/,''):w).filter(w=>w.length>=3&&!STOP.has(w)&&!/^(lei|dos|das|del)$/.test(w)).map(w=>w.slice(0,6)));
+function sugerir(titulo,disc){const A=radicais(titulo),cand=topicos().filter(t=>!disc||t.d.nome===disc).map(t=>({id:t.id,R:radicais(t.t.nome)})),N=cand.length||1,df={};
+  cand.forEach(c=>c.R.forEach(w=>df[w]=(df[w]||0)+1));
+  const out=cand.map(c=>{let sc=0;c.R.forEach(w=>{if(A.has(w)&&df[w]<=Math.max(1,N/3))sc+=Math.log(1+N/df[w])});return[sc/Math.sqrt(c.R.size||1),c.id]}).filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0]);
+  return out.filter(x=>x[0]>=out[0][0]*0.6).slice(0,3).map(x=>x[1])}
+const LIXO=/^(baixar|download|assistir|abrir|acessar)\b|^(pdf|v[ií]deos?|assistir|livro digital|resumos?|slides?|mapas? mentais?|quest[õo]es comentadas|conclu[ií]da|n[ãa]o iniciada|em andamento|\d+\s*%|\d+\s*(min|h).*|ver mais|abrir)$/i;
+function lerIndice(txt,linkCurso){const aulas=[];txt.split('\n').forEach(l=>{l=l.trim();if(l.length<4)return;const m=l.match(/https:\/\/\S+/);
+  const t=l.replace(/https?:\/\/\S+/g,'').replace(/\s+/g,' ').trim().replace(/[-–:|]\s*$/,'').trim();if(!t||LIXO.test(t))return;
+  aulas.push({id:Math.random().toString(36).slice(2,10),titulo:t.slice(0,200),link:m?m[0]:(/^https:\/\//.test(linkCurso||'')?linkCurso:''),tops:[]})});return aulas}
+function proxAula(id){const l=[];S.materiais.forEach(m=>m.aulas.forEach(a=>{if(a.tops.includes(id))l.push(a)}));return l.find(a=>!S.aulaFeita[a.id])||l[0]||null}
+function acharAula(id){for(const m of S.materiais)for(const a of m.aulas)if(a.id===id)return a;return null}
+function rMaterial(){const cur=$('matDisc').value;$('matDisc').innerHTML='<option value="">Várias disciplinas</option>'+S.disc.map(d=>`<option ${d.nome===cur?'selected':''}>${esc(d.nome)}</option>`).join('');
+  const tops=topicos(),nomeT=id=>{const t=tops.find(x=>x.id===id);return t?t.t.nome:id.split('::')[1]||id};
+  $('matList').innerHTML=S.materiais.map(m=>{const opts=tops.filter(t=>!m.disc||t.d.nome===m.disc).map(t=>`<option value="${esc(t.id)}">${esc(m.disc?t.t.nome:t.d.nome+' – '+t.t.nome)}</option>`).join('');const assoc=m.aulas.filter(a=>a.tops.length).length;
+    return`<div class="curso"><div class="row" style="justify-content:space-between;margin:0 0 6px"><span><b>${esc(m.nome)}</b><br><span class="small mute">${esc(m.disc||'Várias disciplinas')} · ${m.aulas.length} aulas · ${assoc} associadas · ${m.aulas.filter(a=>S.aulaFeita[a.id]).length} estudadas</span></span><span class="row" style="margin:0">${sample?`<button class="btn alt" type="button" data-ia="${m.id}">Refinar com IA</button>`:''}<button class="btn alt" type="button" data-rmc="${m.id}">Remover</button></span></div>
+    <div class="scroll"><table><tbody>${m.aulas.map(a=>`<tr><td style="width:34px"><input type="checkbox" data-feita="${a.id}" ${S.aulaFeita[a.id]?'checked':''} aria-label="Aula estudada" style="width:22px;min-height:22px"></td><td>${a.link?`<a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.titulo)}</a>`:esc(a.titulo)}${a.tops.length?'':' <span class="small no">sem tópico</span>'}
+      <div class="chips">${a.tops.map(t=>`<button type="button" data-rt="${a.id}" data-t="${esc(t)}" aria-pressed="true" title="Remover associação">${esc(nomeT(t))} ×</button>`).join('')}<select data-at="${a.id}" aria-label="Associar tópico"><option value="">+ tópico</option>${opts}</select></div></td></tr>`).join('')}</tbody></table></div></div>`}).join('')}
+$('matAdd').addEventListener('click',()=>{if(!S.disc.length){$('matMsg').textContent='Aplique o edital antes, para o DizTudo saber os tópicos.';return}
+  const disc=$('matDisc').value,aulas=lerIndice($('matTxt').value,$('matLink').value.trim());if(!aulas.length){$('matMsg').textContent='Não encontrei aulas no texto. Cole uma aula por linha.';return}
+  aulas.forEach(a=>a.tops=sugerir(a.titulo,disc));const assoc=aulas.filter(a=>a.tops.length).length;
+  S.materiais.push({id:Math.random().toString(36).slice(2,10),nome:$('matNome').value.trim()||disc||'Curso',disc,aulas});salvar();
+  $('matTxt').value='';$('matNome').value='';$('matLink').value='';$('matMsg').textContent=`${aulas.length} aulas importadas, ${assoc} associadas automaticamente pelo título. Confira abaixo e corrija o que precisar.`;rMaterial()});
+$('matList').addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.feita){if(t.checked)S.aulaFeita[t.dataset.feita]=1;else delete S.aulaFeita[t.dataset.feita];salvar();rMaterial();return}
+  if(t.dataset.at&&t.value){const a=acharAula(t.dataset.at);if(a&&!a.tops.includes(t.value))a.tops.push(t.value);salvar();rMaterial()}});
+$('matList').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.rt){const a=acharAula(b.dataset.rt);if(a)a.tops=a.tops.filter(x=>x!==b.dataset.t);salvar();rMaterial();return}
+  if(b.dataset.rmc){if(!b.dataset.c){b.dataset.c=1;b.textContent='Confirmar remoção';return}S.materiais=S.materiais.filter(m=>m.id!==b.dataset.rmc);salvar();rMaterial();return}
+  if(b.dataset.ia&&sample){const m=S.materiais.find(x=>x.id===b.dataset.ia);if(!m)return;b.disabled=true;b.textContent='Associando…';
+    const tops=topicos().filter(t=>!m.disc||t.d.nome===m.disc),lista=tops.map((t,i)=>`t${i} = ${t.d.nome} > ${t.t.nome}`).join('\n'),aulas=m.aulas.map((a,i)=>`a${i} = ${a.titulo}`).join('\n');
+    const r=await chamar(`Associe cada aula de um curso preparatório aos tópicos do edital que ela cobre (de 0 a 3 tópicos por aula; use só ids da lista). Responda SOMENTE com JSON: {"assoc":{"a0":["t3"],"a1":[]}}\n\nTópicos do edital:\n${lista}\n\nAulas:\n${aulas}`);
+    if(r&&r.assoc){m.aulas.forEach((a,i)=>{const v=r.assoc['a'+i];if(Array.isArray(v))a.tops=v.filter(x=>/^t\d+$/.test(x)&&tops[+x.slice(1)]).map(x=>tops[+x.slice(1)].id).slice(0,3)});salvar();$('matMsg').textContent='Associação refinada com IA. Confira.'}
+    else $('matMsg').textContent='Não foi possível refinar agora. Tente de novo.';rMaterial()}});
 $('horas').addEventListener('change',e=>{const i=e.target.dataset.d;if(i==null)return;S.horas[i]=Math.max(0,+e.target.value||0);salvar();desenha()});
 $('autoBody').addEventListener('change',e=>{const a=e.target.dataset.a,m=e.target.dataset.m;if(a!=null)S.disc[a].auto=+e.target.value;if(m!=null)S.disc[m].material=e.target.checked;salvar();desenha()});
 
@@ -350,7 +400,7 @@ function rPlano(){
   const I=incid();$('incSrc').textContent=I?`Incidência calculada a partir de ${I.tot} itens classificados de ${I.np} provas reais.`:'Incidência estimada pelos asteriscos do edital. Importe provas reais na aba Provas para calcular a incidência de verdade.';
   $('fase').textContent=P.reta?'Fase: reta final – mais revisões e questões, menos teoria nova.':'Fase: construção de base – teoria seguida de questões, com revisões em 1, 7 e 30 dias.';
   if(!Object.keys(S.prof).length)$('fase').textContent+=' Enquanto você não responde questões, o domínio vem da autoavaliação da aba Perfil; ajuste-a para o plano refletir o que você sabe menos.';
-  $('semana').innerHTML=P.dias.map(d=>`<div class="day"><h3>${DIAS[d.dia.getDay()]} ${d.dia.getDate()}/${d.dia.getMonth()+1}</h3>${d.prova?'<p class="no">Dia da prova</p>':''}${d.blocos.length?d.blocos.map((b,j)=>{const id=d.key+'|'+b.t.id+'|'+j;return`<div class="blk"><span class="t">${Math.floor(b.hora/60)}h${String(b.hora%60).padStart(2,'0')}</span><span><span class="dot" style="background:${CORES[b.t.i%8]}"></span>${esc(b.t.t.nome)}<br><span class="k">${b.tipo} · ${b.dur} min</span></span><input type="checkbox" data-done="${esc(id)}" data-top="${esc(b.t.id)}" data-day="${d.key}" ${S.done[id]?'checked':''} aria-label="Concluído"></div>`}).join(''):(d.prova?'':'<p class="small mute">Sem horas disponíveis.</p>')}</div>`).join('');
+  $('semana').innerHTML=P.dias.map(d=>`<div class="day"><h3>${DIAS[d.dia.getDay()]} ${d.dia.getDate()}/${d.dia.getMonth()+1}</h3>${d.prova?'<p class="no">Dia da prova</p>':''}${d.blocos.length?d.blocos.map((b,j)=>{const id=d.key+'|'+b.t.id+'|'+j;return`<div class="blk"><span class="t">${Math.floor(b.hora/60)}h${String(b.hora%60).padStart(2,'0')}</span><span><span class="dot" style="background:${CORES[b.t.i%8]}"></span>${esc(b.t.t.nome)}<br><span class="k">${b.tipo} · ${b.dur} min</span>${(au=>au?`<br><span class="k">Material: ${/^https:\/\//.test(au.link)?`<a href="${esc(au.link)}" target="_blank" rel="noopener">${esc(au.titulo)}</a>`:esc(au.titulo)}</span>`:'')(proxAula(b.t.id))}</span><input type="checkbox" data-done="${esc(id)}" data-top="${esc(b.t.id)}" data-day="${d.key}" ${S.done[id]?'checked':''} aria-label="Concluído"></div>`}).join(''):(d.prova?'':'<p class="small mute">Sem horas disponíveis.</p>')}</div>`).join('');
   $('prioBody').innerHTML=[...P.tops].sort((a,b)=>b.prio-a.prio).map(t=>`<tr><td>${esc(t.t.nome)}${t.inc>1.2?' <span class="small mute">alta incidência</span>':''}</td><td><span class="dot" style="background:${CORES[t.i%8]}"></span>${esc(t.d.nome)}</td><td class="n">${pct(t.p)}</td><td class="n">${t.prio.toFixed(2)}</td></tr>`).join('')}
 $('foco').addEventListener('change',()=>{S.foco=$('foco').value;salvar();rPlano()});
 $('semana').addEventListener('change',e=>{const id=e.target.dataset.done;if(!id)return;const top=e.target.dataset.top,day=e.target.dataset.day;
