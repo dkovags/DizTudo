@@ -40,7 +40,8 @@ final class AcervoService
                 $codigo = (string)($resumo['eventoURL'] ?? '');
                 if ($codigo === '' || isset($recentes[$codigo])) continue;
                 try {
-                    $d = $this->banca->detalhar($codigo) ?? $resumo;
+                    try { $d = $this->banca->detalhar($codigo) ?? $resumo; }
+                    catch (\RuntimeException $e) { $d = $resumo; }   // a API da banca falha em alguns concursos antigos; vale o resumo da lista
                     $lista = [];
                     foreach ($d['arquivosGabarito'] ?? [] as $a) {
                         $nome = (string)($a['nomeArquivo'] ?? '');
@@ -76,7 +77,7 @@ final class AcervoService
         $r = ['pdfs' => 0, 'textos' => 0, 'falhas' => 0];
         $comPdf = $this->armazenamento !== null;
         $usados = $comPdf ? $this->acervo->bytesGuardados() : 0;
-        foreach ($this->acervo->pendentes($n, $comPdf) as $a) {
+        foreach ($this->acervo->pendentes($n, $comPdf, $this->pdf->disponivel()) as $a) {
             if (time() - $inicio > $limiteSegundos) break;
             $id = (string)$a['id'];
             $querPdf = $comPdf && $a['pdf_status'] === 'pendente';

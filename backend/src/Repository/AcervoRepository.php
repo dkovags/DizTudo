@@ -45,15 +45,15 @@ final class AcervoRepository
      * Fila: arquivos com texto a extrair ou PDF a guardar. Provas objetivas e gabaritos primeiro, mais recentes antes.
      * @return list<array{id:string,url:string,evento:string,nome_arquivo:string,status:string,pdf_status:string}>
      */
-    public function pendentes(int $n, bool $comPdf): array
+    public function pendentes(int $n, bool $comPdf, bool $comTexto = true): array
     {
         return $this->db->query(
             "select id, url, evento, nome_arquivo, status, pdf_status from diztudo.acervo_arquivos
-             where (status = 'pendente' and tentativas < 3) or (? and pdf_status = 'pendente' and pdf_tentativas < 3)
+             where (? and status = 'pendente' and tentativas < 3) or (? and pdf_status = 'pendente' and pdf_tentativas < 3)
              order by case tipo when 'prova_objetiva' then 0 when 'gabarito_definitivo' then 1 when 'gabarito_preliminar' then 2
                                 when 'discursiva' then 3 when 'padrao_resposta' then 4 else 5 end,
                       data_arquivo desc nulls last, id
-             limit ?", [$comPdf, $n]);
+             limit ?", [$comTexto, $comPdf, $n]);
     }
 
     public function gravarTexto(string $id, string $texto, int $paginas, int $bytes, string $sha256): void

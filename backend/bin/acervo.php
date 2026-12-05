@@ -35,7 +35,7 @@ $marca = __DIR__ . '/../acervo_catalogo.txt';
 
 switch ($cmd) {
     case 'sondar':
-        $log('pdftotext: ' . ($pdf->disponivel() ? 'sim' : 'não') . '; proc_open: ' . (function_exists('proc_open') ? 'sim' : 'não')
+        $log('extrator: ' . $pdf->descricao() . '; proc_open: ' . (function_exists('proc_open') ? 'sim' : 'não')
             . '; armazenamento: ' . ($s3 ? 'configurado' : 'não'));
         if ($s3) {
             try { $s3->guardar('sonda/ok.txt', 'ok ' . date('c'), 'text/plain'); $log('armazenamento: gravação ok, leitura ' . ($s3->existe('sonda/ok.txt') ? 'ok' : 'falhou')); }

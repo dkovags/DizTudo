@@ -3,3 +3,4 @@ exclude:
   - backend
   - tests
   - README.md
+  - extrator

@@ -3,10 +3,13 @@ declare(strict_types=1);
 
 namespace DizTudo\Infra\Pdf;
 
-/** Extrai o texto de um PDF com o pdftotext (poppler) do servidor, quando existir. */
+/**
+ * Extrai o texto de um PDF com o pdftotext (poppler) do servidor ou, na falta dele, com o pdf.js empacotado em
+ * bin/pdftexto.mjs, rodando no Node da hospedagem.
+ */
 final class ExtratorPdf
 {
-    public function __construct(private readonly ?string $binario)
+    public function __construct(private readonly ?string $binario, private readonly ?string $node = null)
     {
     }
 
@@ -16,31 +19,55 @@ final class ExtratorPdf
         foreach (['/usr/bin/pdftotext', '/usr/local/bin/pdftotext', '/bin/pdftotext'] as $b) {
             if (is_file($b) && is_executable($b)) return new self($b);
         }
+        $nodes = array_merge(
+            array_reverse(glob('/opt/alt/alt-nodejs*/root/usr/bin/node') ?: []),
+            array_reverse(glob('/opt/cpanel/ea-nodejs*/bin/node') ?: []),
+            ['/usr/bin/node', '/usr/local/bin/node']);
+        usort($nodes, fn($a, $b) => strnatcmp($b, $a));   // versão mais nova primeiro
+        foreach ($nodes as $n) {
+            if (is_file($n) && is_executable($n) && is_file(self::script())) return new self(null, $n);
+        }
         return new self(null);
+    }
+
+    public static function script(): string
+    {
+        return dirname(__DIR__, 3) . '/bin/pdftexto.mjs';
+    }
+
+    public function descricao(): string
+    {
+        return $this->binario ? "pdftotext ($this->binario)" : ($this->node ? "pdf.js no Node ($this->node)" : 'nenhum');
     }
 
     public function disponivel(): bool
     {
-        return $this->binario !== null;
+        return $this->binario !== null || $this->node !== null;
     }
 
     /** @return array{texto:string, paginas:int} */
     public function extrair(string $pdf): array
     {
-        if (!$this->binario) throw new \RuntimeException('pdftotext indisponível');
+        if (!$this->disponivel()) throw new \RuntimeException('nenhum extrator de PDF no servidor');
         $arq = tempnam(sys_get_temp_dir(), 'dz');
         file_put_contents($arq, $pdf);
         try {
-            $p = proc_open([$this->binario, '-layout', '-enc', 'UTF-8', $arq, '-'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos);
+            $cmd = $this->binario ? [$this->binario, '-layout', '-enc', 'UTF-8', $arq, '-'] : [$this->node, self::script(), $arq];
+            $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos);
             if (!is_resource($p)) throw new \RuntimeException('não foi possível rodar o pdftotext');
             $texto = stream_get_contents($tubos[1]);
             $erro = stream_get_contents($tubos[2]);
             fclose($tubos[1]);
             fclose($tubos[2]);
             $rc = proc_close($p);
-            if ($rc !== 0) throw new \RuntimeException('pdftotext falhou: ' . mb_substr(trim($erro), 0, 200));
+            if ($rc !== 0) throw new \RuntimeException('extração falhou: ' . mb_substr(trim($erro), 0, 200));
         } finally {
             @unlink($arq);
+        }
+        if (!$this->binario) {
+            $j = json_decode((string)$texto, true);
+            if (!is_array($j) || !isset($j['texto'])) throw new \RuntimeException('extração devolveu algo inesperado');
+            return ['texto' => trim((string)$j['texto']), 'paginas' => (int)($j['paginas'] ?? 1)];
         }
         $texto = preg_replace('/[ \t]+\n/', "\n", (string)$texto);
         return ['texto' => trim($texto), 'paginas' => max(1, substr_count($texto, "\f"))];
