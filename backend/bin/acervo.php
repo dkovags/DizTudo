@@ -45,17 +45,20 @@ switch ($cmd) {
         $log('banco: ' . json_encode($repo->resumo(), JSON_UNESCAPED_UNICODE));
         break;
     case 'catalogo':
-        $r = $servico->sincronizarCatalogo($log);
-        file_put_contents($marca, date('c'));
+        $r = $servico->sincronizarCatalogo($log, 3000, false);
+        file_put_contents($marca, 'catalogo-v2 ' . date('c'));
         $log('catálogo: ' . json_encode($r, JSON_UNESCAPED_UNICODE));
         break;
     case 'extrair':
         $log('processamento: ' . json_encode($servico->processar((int)($argv[2] ?? 40), $log), JSON_UNESCAPED_UNICODE));
         break;
     case 'trabalhar':
-        if (!is_file($marca) || filemtime($marca) < time() - 86400) {
-            $r = $servico->sincronizarCatalogo($log, 600);
-            if (!in_array('tempo esgotado', $r['falhas'], true)) file_put_contents($marca, date('c'));
+        // A versão do catálogo muda quando ele passa a trazer coisas novas (v2: editais); aí ele é refeito por inteiro.
+        $versao = 'catalogo-v2';
+        $atual = is_file($marca) ? (string)file_get_contents($marca) : '';
+        if (!str_contains($atual, $versao) || filemtime($marca) < time() - 86400) {
+            $r = $servico->sincronizarCatalogo($log, 600, str_contains($atual, $versao));
+            if (!in_array('tempo esgotado', $r['falhas'], true)) file_put_contents($marca, $versao . ' ' . date('c'));
             $log('catálogo: ' . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas'])]));
         }
         $log('processamento: ' . json_encode($servico->processar(300, $log, 520)));

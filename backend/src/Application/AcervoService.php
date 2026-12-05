@@ -27,13 +27,13 @@ final class AcervoService
     }
 
     /** @return array{eventos:int, arquivos:int, falhas:list<string>} */
-    public function sincronizarCatalogo(callable $log, int $limiteSegundos = 3000): array
+    public function sincronizarCatalogo(callable $log, int $limiteSegundos = 3000, bool $retomar = true): array
     {
         $inicio = time();
         $eventos = 0;
         $arquivos = 0;
         $falhas = [];
-        $recentes = $this->acervo->atualizadosDesde(20);
+        $recentes = $retomar ? $this->acervo->atualizadosDesde(20) : [];
         foreach (self::FASES as $fase) {
             foreach ($this->banca->listar($fase) as $resumo) {
                 if (time() - $inicio > $limiteSegundos) { $falhas[] = 'tempo esgotado'; break 2; }
@@ -43,13 +43,17 @@ final class AcervoService
                     try { $d = $this->banca->detalhar($codigo) ?? $resumo; }
                     catch (\RuntimeException $e) { $d = $resumo; }   // a API da banca falha em alguns concursos antigos; vale o resumo da lista
                     $lista = [];
-                    foreach ($d['arquivosGabarito'] ?? [] as $a) {
-                        $nome = (string)($a['nomeArquivo'] ?? '');
-                        if ($nome === '') continue;
-                        $tipo = RegrasAcervo::tipo((string)($a['descricaoArquivo'] ?? ''));
-                        $lista[$nome] = ['nome_arquivo' => $nome, 'descricao' => $a['descricaoArquivo'] ?? null, 'tipo' => $tipo,
-                            'data_arquivo' => RegrasAcervo::data($a['dataArquivo'] ?? null), 'url' => RegrasAcervo::url($codigo, $nome),
-                            'status' => in_array($tipo, RegrasAcervo::TIPOS_EXTRAIR, true) ? 'pendente' : 'ignorado'];
+                    $fontes = [[$d['arquivosGabarito'] ?? [], false], [$d['arquivosEdital'] ?? [], true]];
+                    foreach ($fontes as [$arquivosFonte, $ehEdital]) {
+                        foreach ($arquivosFonte as $a) {
+                            $nome = (string)($a['nomeArquivo'] ?? '');
+                            if ($nome === '' || isset($lista[$nome])) continue;
+                            $desc = (string)($a['descricaoArquivo'] ?? '');
+                            $tipo = $ehEdital ? RegrasAcervo::tipoEdital($desc) : RegrasAcervo::tipo($desc);
+                            $lista[$nome] = ['nome_arquivo' => $nome, 'descricao' => $desc, 'tipo' => $tipo,
+                                'data_arquivo' => RegrasAcervo::data($a['dataArquivo'] ?? null), 'url' => RegrasAcervo::url($codigo, $nome)]
+                                + RegrasAcervo::statusInicial($tipo);
+                        }
                     }
                     $this->acervo->gravarEvento([
                         'codigo' => $codigo, 'id_evento' => $d['idEvento'] ?? null, 'nome' => $d['eventoNomeCompleto'] ?? null,

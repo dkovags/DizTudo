@@ -108,6 +108,15 @@ foreach ([
     ['Caderno de provas – Cargo 5', 'prova_objetiva'],
     ['Edital nº 15 - Inclusão de candidato sub judice.', 'outro'],
 ] as [$d, $t]) igual(RegrasAcervo::tipo($d), $t, "tipo do arquivo: $d");
+foreach ([
+    ['Edital nº 1 – Abertura', 'edital_abertura'],
+    ['Edital nº 3 – Retificação do edital de abertura', 'edital_retificacao'],
+    ['Comunicado – Reabertura da atualização da FIP', 'edital_outro'],
+    ['Edital nº 13 - Resultado final no procedimento de confirmação', 'edital_outro'],
+] as [$d, $t]) igual(RegrasAcervo::tipoEdital($d), $t, "tipo do edital: $d");
+igual(RegrasAcervo::statusInicial('edital_outro'), ['status' => 'ignorado', 'pdf_status' => 'ignorado'], 'resultados e convocações ficam só no catálogo');
+igual(RegrasAcervo::statusInicial('edital_abertura'), ['status' => 'pendente', 'pdf_status' => 'pendente'], 'edital de abertura: PDF e texto');
+igual(RegrasAcervo::statusInicial('discursiva'), ['status' => 'ignorado', 'pdf_status' => 'pendente'], 'discursiva: só o PDF');
 igual(RegrasAcervo::url('TST_23', '918_TST_SERVIDOR_CB1_01.PDF'), 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/918_TST_SERVIDOR_CB1_01.PDF', 'endereço oficial do arquivo');
 igual(RegrasAcervo::data('19/02/2024 15:10'), '2024-02-19 15:10:00-03', 'data do arquivo');
 igual(RegrasAcervo::data('ontem'), null, 'data inválida');

@@ -181,9 +181,9 @@ $espera(403, chamar($app, 'OPTIONS', '/estado/dados', null, ['origin' => 'https:
 $acervo = new DizTudo\Repository\AcervoRepository($api);
 $ev = ['codigo' => 'TST_23', 'id_evento' => 2019, 'nome' => 'TRIBUNAL SUPERIOR DO TRABALHO', 'nome_abreviado' => 'TST 23', 'ano' => 2023, 'fase' => 'encerrado', 'cargos' => [['area' => 'CARGO 1']]];
 $arqs = [
-    ['nome_arquivo' => 'P1.PDF', 'descricao' => 'PROVA OBJETIVA', 'tipo' => 'prova_objetiva', 'data_arquivo' => '2024-02-19 15:10:00-03', 'url' => 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/P1.PDF', 'status' => 'pendente'],
-    ['nome_arquivo' => 'G1.PDF', 'descricao' => 'GABARITO DEFINITIVO', 'tipo' => 'gabarito_definitivo', 'data_arquivo' => null, 'url' => 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/G1.PDF', 'status' => 'pendente'],
-    ['nome_arquivo' => 'E1.PDF', 'descricao' => 'Edital', 'tipo' => 'outro', 'data_arquivo' => null, 'url' => 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/E1.PDF', 'status' => 'ignorado'],
+    ['nome_arquivo' => 'P1.PDF', 'descricao' => 'PROVA OBJETIVA', 'tipo' => 'prova_objetiva', 'data_arquivo' => '2024-02-19 15:10:00-03', 'url' => 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/P1.PDF', 'status' => 'pendente', 'pdf_status' => 'pendente'],
+    ['nome_arquivo' => 'G1.PDF', 'descricao' => 'GABARITO DEFINITIVO', 'tipo' => 'gabarito_definitivo', 'data_arquivo' => null, 'url' => 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/G1.PDF', 'status' => 'pendente', 'pdf_status' => 'pendente'],
+    ['nome_arquivo' => 'E1.PDF', 'descricao' => 'Edital', 'tipo' => 'outro', 'data_arquivo' => null, 'url' => 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/E1.PDF', 'status' => 'ignorado', 'pdf_status' => 'pendente'],
 ];
 $acervo->gravarEvento($ev, $arqs);
 $p = $acervo->pendentes(10, false);

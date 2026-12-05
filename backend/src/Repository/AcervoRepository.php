@@ -24,9 +24,9 @@ final class AcervoRepository
                 Json::codificar($evento['cargos'])]);
         if (!$arquivos) return;
         $this->db->execute(
-            "insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, descricao, tipo, data_arquivo, url, status)
-             select 'cebraspe', ?, a.nome_arquivo, a.descricao, a.tipo, a.data_arquivo::timestamptz, a.url, a.status
-             from jsonb_to_recordset(?::jsonb) as a(nome_arquivo text, descricao text, tipo text, data_arquivo text, url text, status text)
+            "insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, descricao, tipo, data_arquivo, url, status, pdf_status)
+             select 'cebraspe', ?, a.nome_arquivo, a.descricao, a.tipo, a.data_arquivo::timestamptz, a.url, a.status, a.pdf_status
+             from jsonb_to_recordset(?::jsonb) as a(nome_arquivo text, descricao text, tipo text, data_arquivo text, url text, status text, pdf_status text)
              on conflict (banca, evento, nome_arquivo) do update set descricao = excluded.descricao, tipo = excluded.tipo,
                data_arquivo = excluded.data_arquivo, url = excluded.url
              where diztudo.acervo_arquivos.status <> 'extraido'",
@@ -50,8 +50,9 @@ final class AcervoRepository
         return $this->db->query(
             "select id, url, evento, nome_arquivo, status, pdf_status from diztudo.acervo_arquivos
              where (? and status = 'pendente' and tentativas < 3) or (? and pdf_status = 'pendente' and pdf_tentativas < 3)
-             order by case tipo when 'prova_objetiva' then 0 when 'gabarito_definitivo' then 1 when 'gabarito_preliminar' then 2
-                                when 'discursiva' then 3 when 'padrao_resposta' then 4 else 5 end,
+             order by case tipo when 'prova_objetiva' then 0 when 'edital_abertura' then 1 when 'gabarito_definitivo' then 2
+                                when 'edital_retificacao' then 3 when 'gabarito_preliminar' then 4 when 'discursiva' then 5
+                                when 'padrao_resposta' then 6 else 7 end,
                       data_arquivo desc nulls last, id
              limit ?", [$comTexto, $comPdf, $n]);
     }
