@@ -5,43 +5,50 @@ declare(strict_types=1);
 //   php bin/acervo.php sondar            – confere o ambiente (pdftotext, acesso à banca e ao banco)
 //   php bin/acervo.php catalogo          – copia o catálogo oficial de concursos e arquivos
 //   php bin/acervo.php extrair [N]       – guarda o PDF e extrai o texto de até N arquivos pendentes (padrão 40)
-//   php bin/acervo.php trabalhar [banca] – catálogo uma vez por dia e extração do que couber; com a banca
-//                                          (cebraspe, fgv ou fcc), só ela, com trava própria: uma tarefa agendada
-//                                          por banca roda as três em paralelo
+//   php bin/acervo.php trabalhar [bancas] – catálogo uma vez por dia e extração do que couber; com uma banca (ou
+//                                          várias separadas por vírgula, como vunesp,funrio,consulplan), só elas, com
+//                                          trava própria: uma tarefa agendada por banca (ou grupo) roda em paralelo
+//   Bancas: cebraspe, fgv e quadrix pelos sites oficiais; fcc, vunesp, funrio e consulplan pelo Estude Grátis.
 //   php bin/acervo.php resumo
 require __DIR__ . '/../src/bootstrap.php';
 
 use DizTudo\App;
 use DizTudo\Application\AcervoService;
 use DizTudo\Application\Config;
+use DizTudo\Domain\RegrasAcervo;
 use DizTudo\Infra\Armazenamento\ClienteS3;
 use DizTudo\Infra\Cebraspe\ClienteCebraspe;
 use DizTudo\Infra\Fgv\ClienteFgv;
 use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
 use DizTudo\Infra\Pdf\ExtratorPdf;
+use DizTudo\Infra\Quadrix\ClienteQuadrix;
 use DizTudo\Repository\AcervoRepository;
 
 $cmd = $argv[1] ?? 'resumo';
 $log = fn(string $m) => print(date('Y-m-d H:i:s') . " $m\n");
 $soBanca = ($cmd === 'trabalhar' && isset($argv[2])) ? $argv[2] : null;
-if ($soBanca !== null && !in_array($soBanca, ['cebraspe', 'fgv', 'fcc'], true)) { $log("banca desconhecida: $soBanca"); exit(1); }
-$trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . ($soBanca ? "_$soBanca" : '') . '.lock', 'c');
+$listaBancas = $soBanca !== null ? explode(',', $soBanca) : [];
+foreach ($listaBancas as $b) if (!in_array($b, RegrasAcervo::BANCAS, true)) { $log("banca desconhecida: $b"); exit(1); }
+$trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . ($soBanca ? '_' . str_replace(',', '_', $soBanca) : '') . '.lock', 'c');
 if (!flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); exit(0); }
 
 $config = Config::carregar(__DIR__ . '/../config/config.php');
 $db = App::conectar($config);
-// armazenamento por banca: 'armazenamento' (Cebraspe) e 'armazenamento_fgv' (FGV), cada um num projeto do Neon
+// Armazenamento por banca, cada um num projeto do Neon: 'armazenamento' (Cebraspe) e 'armazenamento_<banca>' (as demais).
+// Bancas pequenas podem dividir um só: 'armazenamento_compartilhado' com a lista 'bancas'.
 $armazenamentos = [];
-foreach (['cebraspe' => 'armazenamento', 'fgv' => 'armazenamento_fgv', 'fcc' => 'armazenamento_fcc'] as $banca => $chave) {
-    if ($config->get("$chave.endpoint")) {
-        $armazenamentos[$banca] = new ClienteS3((string)$config->get("$chave.endpoint"), (string)$config->get("$chave.regiao"),
-            (string)$config->exigir("$chave.chave"), (string)$config->exigir("$chave.segredo"), (string)$config->get("$chave.bucket", 'provas'));
-    }
+$s3De = fn(string $chave) => new ClienteS3((string)$config->get("$chave.endpoint"), (string)$config->get("$chave.regiao"),
+    (string)$config->exigir("$chave.chave"), (string)$config->exigir("$chave.segredo"), (string)$config->get("$chave.bucket", 'provas'));
+$compartilhado = $config->get('armazenamento_compartilhado.endpoint') ? $s3De('armazenamento_compartilhado') : null;
+foreach (RegrasAcervo::BANCAS as $banca) {
+    $chave = $banca === 'cebraspe' ? 'armazenamento' : "armazenamento_$banca";
+    if ($config->get("$chave.endpoint")) $armazenamentos[$banca] = $s3De($chave);
+    elseif ($compartilhado && in_array($banca, (array)$config->get('armazenamento_compartilhado.bancas', []), true)) $armazenamentos[$banca] = $compartilhado;
 }
 $s3 = $armazenamentos['cebraspe'] ?? null;
 $repo = new AcervoRepository($db);
 $pdf = ExtratorPdf::doServidor();
-$servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis());
+$servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix());
 $marca = __DIR__ . '/../acervo_catalogo.txt';
 
 switch ($cmd) {
@@ -69,19 +76,22 @@ switch ($cmd) {
         break;
     case 'trabalhar':
         if ($soBanca !== null) {
-            // Uma banca só: catálogo dela uma vez por dia (retomando de onde parou) e a fila só dela.
-            $marcaBanca = __DIR__ . "/../acervo_catalogo_$soBanca.txt";
-            $atual = is_file($marcaBanca) ? (string)file_get_contents($marcaBanca) : '';
-            if (!str_starts_with($atual, 'completo') || filemtime($marcaBanca) < time() - 86400) {
+            // Só estas bancas: catálogo de cada uma uma vez por dia (retomando de onde parou) e a fila só delas.
+            $tempo = intdiv(240, count($listaBancas));
+            foreach ($listaBancas as $b) {
+                $marcaBanca = __DIR__ . "/../acervo_catalogo_$b.txt";
+                $atual = is_file($marcaBanca) ? (string)file_get_contents($marcaBanca) : '';
+                if (str_starts_with($atual, 'completo') && filemtime($marcaBanca) >= time() - 86400) continue;
                 $retomar = $atual !== '';
-                $r = match ($soBanca) {
-                    'cebraspe' => $servico->sincronizarCatalogo($log, 240, $retomar),
-                    'fgv' => $servico->sincronizarFgv($log, 240, $retomar),
-                    'fcc' => $servico->sincronizarAgregador('fcc', $log, 240, $retomar),
+                $r = match (true) {
+                    $b === 'cebraspe' => $servico->sincronizarCatalogo($log, $tempo, $retomar),
+                    $b === 'fgv' => $servico->sincronizarFgv($log, $tempo, $retomar),
+                    $b === 'quadrix' => $servico->sincronizarQuadrix($log, $tempo, $retomar),
+                    default => $servico->sincronizarAgregador($b, $log, $tempo, $retomar),
                 };
                 $completo = !in_array('tempo esgotado', $r['falhas'], true);
                 file_put_contents($marcaBanca, ($completo ? 'completo' : 'parcial') . ' ' . date('c'));
-                $log("catálogo $soBanca: " . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas']), 'completo' => $completo]));
+                $log("catálogo $b: " . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas']), 'completo' => $completo]));
             }
             $log("processamento $soBanca: " . json_encode($servico->processar(300, $log, 540, $soBanca)));
             break;

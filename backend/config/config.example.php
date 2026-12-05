@@ -47,6 +47,21 @@ return [
         'chave'    => 'nak_live_...',
         'segredo'  => 'nsk_live_...',
     ],
+    'armazenamento_quadrix' => [                          // PDFs e ZIPs da Quadrix (site oficial), num quarto projeto
+        'endpoint' => 'https://br-plain-union-bb768626.storage.c-15.us-east-1.aws.neon.tech',
+        'regiao'   => 'us-east-1',
+        'bucket'   => 'provas',
+        'chave'    => 'nak_live_...',
+        'segredo'  => 'nsk_live_...',
+    ],
+    'armazenamento_compartilhado' => [                    // um projeto só para bancas menores (Estude Grátis)
+        'endpoint' => 'https://br-sparkling-shadow-bcbi84nu.storage.c-16.us-east-1.aws.neon.tech',
+        'regiao'   => 'us-east-1',
+        'bucket'   => 'provas',
+        'chave'    => 'nak_live_...',
+        'segredo'  => 'nsk_live_...',
+        'bancas'   => ['vunesp', 'funrio', 'consulplan'],
+    ],
     'sessao' => [
         'cookie' => 'diztudo_sessao',
         'dias'   => 30,

@@ -9,6 +9,7 @@ use DizTudo\Infra\Cebraspe\ClienteCebraspe;
 use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
 use DizTudo\Infra\Fgv\ClienteFgv;
 use DizTudo\Infra\Pdf\ExtratorPdf;
+use DizTudo\Infra\Quadrix\ClienteQuadrix;
 use DizTudo\Repository\AcervoRepository;
 
 /**
@@ -27,6 +28,7 @@ final class AcervoService
         private readonly array $armazenamentos = [],
         private readonly ?ClienteFgv $fgv = null,
         private readonly ?ClienteEstudeGratis $agregador = null,
+        private readonly ?ClienteQuadrix $quadrix = null,
         private readonly int $limiteBytes = 4_700_000_000,
     ) {
     }
@@ -106,6 +108,37 @@ final class AcervoService
         return $r;
     }
 
+    /** Catálogo da Quadrix pelo site oficial (concursos encerrados e seus anexos). */
+    public function sincronizarQuadrix(callable $log, int $limiteSegundos = 3000, bool $retomar = true): array
+    {
+        if (!$this->quadrix) return ['eventos' => 0, 'arquivos' => 0, 'falhas' => []];
+        $inicio = time();
+        $r = ['eventos' => 0, 'arquivos' => 0, 'falhas' => []];
+        $recentes = $retomar ? $this->acervo->atualizadosDesde(20, 'quadrix') : [];
+        foreach ($this->quadrix->listar() as $c) {
+            if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
+            if (isset($recentes[$c['codigo']])) continue;
+            try {
+                $d = $this->quadrix->concurso($c['codigo']);
+                $lista = [];
+                $anos = [];
+                foreach ($d['arquivos'] as $a) {
+                    if ($a['data']) $anos[] = (int)substr($a['data'], 0, 4);
+                    $lista[] = ['nome_arquivo' => $a['nome_arquivo'], 'descricao' => $a['rotulo'], 'tipo' => $a['tipo'],
+                        'data_arquivo' => $a['data'], 'url' => $a['url']] + RegrasAcervo::statusInicial($a['tipo'], $a['nome_arquivo']);
+                }
+                $this->acervo->gravarEvento(['codigo' => $c['codigo'], 'id_evento' => (string)$c['numero'], 'nome' => $d['nome'],
+                    'nome_abreviado' => null, 'ano' => $anos ? min($anos) : null, 'fase' => 'encerrado', 'cargos' => null], $lista, 'quadrix');
+                $r['eventos']++;
+                $r['arquivos'] += count($lista);
+            } catch (\Throwable $e) {
+                $r['falhas'][] = "{$c['codigo']}: " . $e->getMessage();
+                $log("falha em quadrix/{$c['codigo']}: " . $e->getMessage());
+            }
+        }
+        return $r;
+    }
+
     /**
      * Catálogo de uma banca pelo agregador Estude Grátis (para bancas que não publicam as provas, como a FCC).
      * Cada prova do agregador vira um "evento" (código = endereço da prova no agregador).
@@ -145,8 +178,9 @@ final class AcervoService
     {
         $inicio = time();
         $r = ['pdfs' => 0, 'textos' => 0, 'falhas' => 0];
+        // bancas podem dividir o mesmo armazenamento (mesmo objeto ClienteS3): o espaço usado é somado por armazenamento
         $usados = [];
-        foreach (array_keys($this->armazenamentos) as $b) $usados[$b] = $this->acervo->bytesGuardados($b);
+        foreach ($this->armazenamentos as $b => $s) $usados[spl_object_id($s)] = ($usados[spl_object_id($s)] ?? 0) + $this->acervo->bytesGuardados($b);
         foreach ($this->acervo->pendentes($n, array_keys($this->armazenamentos), $this->pdf->disponivel(), $soBanca) as $a) {
             if (time() - $inicio > $limiteSegundos) break;
             $id = (string)$a['id'];
@@ -159,11 +193,13 @@ final class AcervoService
             try {
                 $cliente = match (true) {
                     $banca === 'fgv' && $this->fgv !== null => $this->fgv,
+                    $banca === 'quadrix' && $this->quadrix !== null => $this->quadrix,
                     str_starts_with((string)$a['url'], 'https://www.estudegratis.com.br/') && $this->agregador !== null => $this->agregador,
                     default => $this->banca,
                 };
                 $b = $cliente->baixar($a['url'])['bytes'];
-                if (!str_starts_with($b, '%PDF')) throw new \RuntimeException('o arquivo não é um PDF');
+                $ehZip = str_starts_with($b, "PK\x03\x04");
+                if (!$ehZip && !str_starts_with($b, '%PDF')) throw new \RuntimeException('o arquivo não é um PDF');
             } catch (\Throwable $e) {
                 if ($querTexto) $this->acervo->registrarFalha($id, $e->getMessage());
                 if ($querPdf) $this->acervo->falhaPdf($id, $e->getMessage());
@@ -173,14 +209,15 @@ final class AcervoService
             }
             $sha = hash('sha256', $b);
             if ($querPdf) {
-                if ($usados[$banca] + strlen($b) > $this->limiteBytes) {
+                $chaveUso = spl_object_id($s3);
+                if ($usados[$chaveUso] + strlen($b) > $this->limiteBytes) {
                     $this->acervo->falhaPdf($id, 'limite de armazenamento atingido', true);
                 } else {
                     try {
                         $objeto = $banca . '/' . $a['evento'] . '/' . $a['nome_arquivo'];
-                        $s3->guardar($objeto, $b);
+                        $s3->guardar($objeto, $b, $ehZip ? 'application/zip' : 'application/pdf');
                         $this->acervo->gravarPdf($id, $objeto, strlen($b), $sha);
-                        $usados[$banca] += strlen($b);
+                        $usados[$chaveUso] += strlen($b);
                         $r['pdfs']++;
                     } catch (\Throwable $e) {
                         $this->acervo->falhaPdf($id, $e->getMessage());
@@ -191,7 +228,7 @@ final class AcervoService
             }
             if ($querTexto) {
                 try {
-                    $t = $this->pdf->extrair($b);
+                    $t = $ehZip ? $this->extrairZip($b) : $this->pdf->extrair($b);
                     if (mb_strlen($t['texto']) < 50) throw new \RuntimeException('PDF sem texto (provavelmente digitalizado)');
                     $this->acervo->gravarTexto($id, $t['texto'], $t['paginas'], strlen($b), $sha);
                     $r['textos']++;
@@ -203,5 +240,38 @@ final class AcervoService
             }
         }
         return $r;
+    }
+
+    /**
+     * Texto de todos os PDFs de um ZIP (a Quadrix publica os cadernos de um concurso juntos, um PDF por cargo),
+     * cada um precedido do nome do arquivo. @return array{texto:string, paginas:int}
+     */
+    private function extrairZip(string $zip): array
+    {
+        if (!class_exists(\ZipArchive::class)) throw new \RuntimeException('o servidor não tem a extensão zip do PHP');
+        $arq = tempnam(sys_get_temp_dir(), 'dzz');
+        file_put_contents($arq, $zip);
+        $z = new \ZipArchive();
+        $aberto = false;
+        try {
+            if ($z->open($arq) !== true) throw new \RuntimeException('ZIP ilegível');
+            $aberto = true;
+            $partes = [];
+            $paginas = 0;
+            for ($i = 0; $i < $z->numFiles; $i++) {
+                $nome = (string)$z->getNameIndex($i);
+                if (!preg_match('/\.pdf$/i', $nome) || str_contains($nome, '__MACOSX')) continue;
+                $conteudo = $z->getFromIndex($i);
+                if (!is_string($conteudo) || !str_starts_with($conteudo, '%PDF')) continue;
+                $t = $this->pdf->extrair($conteudo);
+                $partes[] = '=== ' . basename($nome) . " ===\n" . $t['texto'];
+                $paginas += $t['paginas'];
+            }
+            if (!$partes) throw new \RuntimeException('o ZIP não tem PDFs');
+            return ['texto' => implode("\n\n", $partes), 'paginas' => $paginas];
+        } finally {
+            if ($aberto) $z->close();
+            @unlink($arq);
+        }
     }
 }

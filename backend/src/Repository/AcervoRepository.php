@@ -46,6 +46,7 @@ final class AcervoRepository
      * @param list<string> $bancasComPdf bancas com armazenamento configurado
      * @return list<array{id:string,banca:string,url:string,evento:string,nome_arquivo:string,status:string,pdf_status:string}>
      */
+    /** $soBanca: uma banca ou várias separadas por vírgula ("vunesp,funrio"). */
     public function pendentes(int $n, array $bancasComPdf, bool $comTexto = true, ?string $soBanca = null): array
     {
         // Revezamento entre bancas: numera a fila de cada banca pela prioridade e intercala (1º de cada, 2º de cada...),
@@ -61,7 +62,7 @@ final class AcervoRepository
                from diztudo.acervo_arquivos
                where ((? and status = 'pendente' and tentativas < 3)
                   or (banca = any(string_to_array(?, ',')) and pdf_status = 'pendente' and pdf_tentativas < 3))
-                 and (?::text is null or banca = ?::text)
+                 and (?::text is null or banca = any(string_to_array(?::text, ',')))
              ) f
              order by ordem, banca
              limit ?", [$comTexto, implode(',', $bancasComPdf), $soBanca, $soBanca, $n]);

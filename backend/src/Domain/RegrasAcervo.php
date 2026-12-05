@@ -9,6 +9,9 @@ final class RegrasAcervo
     public const TIPOS_EXTRAIR = ['prova_objetiva', 'gabarito_definitivo', 'gabarito_preliminar', 'edital_abertura', 'edital_retificacao', 'gabarito'];
     /** Editais que não interessam ao estudo e costumam trazer dados pessoais de candidatos: só ficam no catálogo. */
     public const TIPOS_SO_CATALOGO = ['edital_outro', 'prova_outro_tipo'];   // outros tipos (2, 3, 4...) da FGV repetem a prova do tipo 1
+    /** Bancas cujas provas vêm do agregador Estude Grátis (a tag do agregador é o próprio nome da banca). */
+    public const AGREGADOR = ['fcc', 'vunesp', 'funrio', 'consulplan'];
+    public const BANCAS = ['cebraspe', 'fgv', 'quadrix', 'fcc', 'vunesp', 'funrio', 'consulplan'];
 
     public static function tipo(string $descricao): string
     {
@@ -33,7 +36,9 @@ final class RegrasAcervo
 
     public static function statusInicial(string $tipo, string $nomeArquivo = 'a.pdf'): array
     {
-        if (!preg_match('/\.pdf$/i', $nomeArquivo)) return ['status' => 'ignorado', 'pdf_status' => 'ignorado'];   // vídeos e outros formatos
+        // vídeos e outros formatos ficam só no catálogo; a exceção é o ZIP de cadernos de prova (a Quadrix publica assim)
+        $zipDeProva = $tipo === 'prova_objetiva' && preg_match('/\.zip$/i', $nomeArquivo);
+        if (!$zipDeProva && !preg_match('/\.pdf$/i', $nomeArquivo)) return ['status' => 'ignorado', 'pdf_status' => 'ignorado'];
         return [
             'status' => in_array($tipo, self::TIPOS_EXTRAIR, true) ? 'pendente' : 'ignorado',
             'pdf_status' => in_array($tipo, self::TIPOS_SO_CATALOGO, true) ? 'ignorado' : 'pendente',
@@ -59,7 +64,27 @@ final class RegrasAcervo
         if (($u['scheme'] ?? '') !== 'https') return false;
         return ($u['host'] ?? '') === 'cdn.cebraspe.org.br'
             || (($u['host'] ?? '') === 'conhecimento.fgv.br' && str_starts_with($u['path'] ?? '', '/sites/default/files/'))
-            || (($u['host'] ?? '') === 'www.estudegratis.com.br' && str_starts_with($u['path'] ?? '', '/images/provas/'));
+            || (($u['host'] ?? '') === 'www.estudegratis.com.br' && str_starts_with($u['path'] ?? '', '/images/provas/'))
+            || (($u['host'] ?? '') === 'anexos-r2.selecao.net.br' && str_starts_with($u['path'] ?? '', '/uploads/'));
+    }
+
+    /**
+     * Tipo de um anexo do site da Quadrix pelo rótulo ("Gabarito definitivo (prova objetiva) 26/08/2026",
+     * "Provas aplicadas 03/08/2026", "Edital nº 1 (abertura) 18/05/2026"). Resultados, convocações e listas com dados
+     * de candidatos ficam só no catálogo.
+     */
+    public static function tipoQuadrix(string $rotulo): string
+    {
+        $r = mb_strtoupper($rotulo);
+        if (preg_match('/RESULTADO|RELA[ÇC][ÃA]O|CONVOCA|AN[ÁA]LISE DE RECURSO|HOMOLOGA|CLASSIFICA|COMUNICADO|CURR[ÍI]CULO|CRIT[ÉE]RIOS|LOCA(L|IS) DE PROVA|INSCRI/u', $r)) return 'edital_outro';
+        if (str_starts_with($r, 'PROVAS APLICADAS') || preg_match('/^(PROVA|CADERNO)S? (OBJETIVA|APLICADA)/u', $r)) return 'prova_objetiva';
+        if (str_contains($r, 'PADR') && str_contains($r, 'RESPOSTA')) return 'padrao_resposta';
+        if (str_contains($r, 'GABARITO')) return str_contains($r, 'DEFINITIV') ? 'gabarito_definitivo' : 'gabarito_preliminar';
+        if (preg_match('/^EDITAL\b/u', $r)) {
+            if (str_contains($r, 'ABERTURA') && !str_contains($r, 'REABERTURA')) return 'edital_abertura';   // inclui o consolidado
+            if (str_contains($r, 'RETIFICA')) return 'edital_retificacao';
+        }
+        return 'edital_outro';
     }
 
     /** Tipo de um PDF do portal da FGV, pelo texto do link e pelo parágrafo em que ele aparece. */

@@ -136,6 +136,15 @@ foreach ([['prova-advogado-afap-2019.pdf', 'prova_objetiva'], ['gabarito-prova-a
     ['edital-al-rn-2013-analista-e-tecnico-legislativo.pdf', 'edital_abertura'], ['26678-fcc-2013-al-rn-tecnico-legislativo-taquigrafia-prova.pdf', 'prova_objetiva'],
     ['26678-fcc-2013-al-rn-tecnico-legislativo-taquigrafia-gabarito.pdf', 'gabarito']] as [$n, $t]) igual(RegrasAcervo::tipoAgregador($n), $t, "tipo no agregador: $n");
 confere(RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/images/provas/prova-x.pdf') && !RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/minha-conta/'), 'agregador: só os arquivos públicos de provas');
+foreach ([['Provas aplicadas', 'prova_objetiva'], ['Gabarito definitivo (prova objetiva)', 'gabarito_definitivo'],
+    ['Gabarito preliminar (prova objetiva)', 'gabarito_preliminar'], ['Edital nº 1 (abertura)', 'edital_abertura'],
+    ['Edital nº 1 (abertura) - atualizado conforme retificações', 'edital_abertura'], ['Edital nº 2 (retificação)', 'edital_retificacao'],
+    ['Resultado definitivo (prova objetiva)', 'edital_outro'], ['Análise de recursos (gabarito preliminar prova objetiva)', 'edital_outro'],
+    ['Padrão definitivo de resposta (prova discursiva)', 'padrao_resposta'], ['Comunicado (local de prova)', 'edital_outro'],
+    ['Edital nº 5 (convocação para a perícia)', 'edital_outro']] as [$rot, $t]) igual(RegrasAcervo::tipoQuadrix($rot), $t, "tipo Quadrix: $rot");
+confere(RegrasAcervo::urlPermitida('https://anexos-r2.selecao.net.br/uploads/861/concursos/3050/anexos/x.zip') && !RegrasAcervo::urlPermitida('https://anexos-r2.selecao.net.br/admin'), 'Quadrix: só os anexos públicos');
+igual(RegrasAcervo::statusInicial('prova_objetiva', 'x.zip'), ['status' => 'pendente', 'pdf_status' => 'pendente'], 'ZIP de provas entra na fila');
+igual(RegrasAcervo::statusInicial('gabarito', 'x.zip'), ['status' => 'ignorado', 'pdf_status' => 'ignorado'], 'outros ZIPs só no catálogo');
 igual(RegrasAcervo::url('TST_23', '918_TST_SERVIDOR_CB1_01.PDF'), 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/918_TST_SERVIDOR_CB1_01.PDF', 'endereço oficial do arquivo');
 igual(RegrasAcervo::data('19/02/2024 15:10'), '2024-02-19 15:10:00-03', 'data do arquivo');
 igual(RegrasAcervo::data('ontem'), null, 'data inválida');
