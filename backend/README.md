@@ -17,7 +17,7 @@ backend/
 │   ├── Application/        AutenticacaoService, EstadoService, IaService, Contexto, Config
 │   ├── Domain/             RegrasEstado (forma e limites do documento de estudo), RegrasIa
 │   ├── Repository/         Usuario, Sessao, Estado, UsoIa (schema diztudo)
-│   └── Infra/              Db (PDO e HTTP do Neon), Google (OAuth com PKCE), Anthropic (API de mensagens)
+│   └── Infra/              Db (PDO e HTTP do Neon), Google (OAuth com PKCE), Ia (interface), Gemini e Anthropic
 ├── migrations/             001 tabelas, 002 leitura do estado antigo, 003 papel da API
 ├── bin/migrar.php          aplica uma migração
 └── tests/                  rodar.php (regras), integracao.php (API inteira num Postgres local)
@@ -68,7 +68,8 @@ O teste de integração apaga e recria os schemas `diztudo` e `neon_auth` do ban
    * Crie `public_html/api/diztudo/config/config.php` a partir do exemplo, com a string do papel `diztudo_api`, o
      `client_id`/`client_secret` do Google e `ambiente = producao`. Permissão `600`.
    * Se a hospedagem bloquear a porta 5432 ou não tiver `pdo_pgsql`, use `'driver' => 'neon_http'`.
-   * IA (opcional): chave da API da Anthropic em `ia.chave`. Sem chave, a interface esconde os recursos de IA.
+   * IA (opcional): `ia.provedor = 'gemini'` com a chave do Google AI Studio em `ia.chave` (nível gratuito; nele o Google
+     pode usar os pedidos para melhorar os produtos). Também aceita `'anthropic'` (pago). Sem chave, a interface esconde a IA.
    * Teste: `https://kovags.com/api/diztudo/saude` deve responder `{"ok":true}`.
 
 ## Virada

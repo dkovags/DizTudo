@@ -11,7 +11,7 @@ use DizTudo\App;
 use DizTudo\Application\Config;
 use DizTudo\Http\Request;
 use DizTudo\Http\Response;
-use DizTudo\Infra\Anthropic\Modelo;
+use DizTudo\Infra\Ia\Modelo;
 use DizTudo\Infra\Db\PdoDatabase;
 
 $urlDono = getenv('DIZTUDO_TESTE_DONO') ?: exit("defina DIZTUDO_TESTE_DONO (Postgres local de teste)\n");

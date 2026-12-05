@@ -17,11 +17,12 @@ use DizTudo\Http\Request;
 use DizTudo\Http\Response;
 use DizTudo\Http\Router;
 use DizTudo\Infra\Anthropic\ClienteAnthropic;
-use DizTudo\Infra\Anthropic\Modelo;
+use DizTudo\Infra\Ia\Modelo;
 use DizTudo\Infra\Db\Database;
 use DizTudo\Infra\Db\ErroBanco;
 use DizTudo\Infra\Db\NeonHttpDatabase;
 use DizTudo\Infra\Db\PdoDatabase;
+use DizTudo\Infra\Gemini\ClienteGemini;
 use DizTudo\Infra\Google\GoogleOAuth;
 use DizTudo\Repository\EstadoRepository;
 use DizTudo\Repository\SessaoRepository;
@@ -51,10 +52,7 @@ final class App
         $this->cookies = new Cookies((string)$config->get('sessao.cookie', 'diztudo_sessao'), (string)$config->get('app.base_path', ''),
             (int)$config->get('sessao.dias', 30), !$config->dev() || (bool)$config->get('sessao.seguro', false));
 
-        $ia ??= $config->get('ia.chave')
-            ? new ClienteAnthropic((string)$config->get('ia.chave'), (string)$config->get('ia.modelo', 'claude-sonnet-5-5'),
-                (int)$config->get('ia.max_tokens', 8000))
-            : null;
+        $ia ??= self::modelo($config);
         $iaServ = new IaService($ia, new UsoIaRepository($db), (int)$config->get('ia.limite_diario', 300));
 
         $authC = new AuthController($this->auth, $this->cookies, $iaServ->disponivel());
@@ -74,6 +72,19 @@ final class App
         $r->add('PUT', '/estado/dados', [$estadoC, 'dados']);
         $r->add('PUT', '/estado/provas', [$estadoC, 'provas']);
         $r->add('POST', '/ia', [$iaC, 'responder']);
+    }
+
+    /** Modelo de IA conforme ia.provedor ('gemini', padrão, ou 'anthropic'); sem chave, IA desligada. */
+    public static function modelo(Config $config): ?Modelo
+    {
+        $chave = (string)$config->get('ia.chave', '');
+        if ($chave === '') return null;
+        $max = (int)$config->get('ia.max_tokens', 8000);
+        return match ($config->get('ia.provedor', 'gemini')) {
+            'gemini' => new ClienteGemini($chave, (string)$config->get('ia.modelo', 'gemini-3.5-flash'), $max),
+            'anthropic' => new ClienteAnthropic($chave, (string)$config->get('ia.modelo', 'claude-sonnet-5-5'), $max),
+            default => throw new \RuntimeException('ia.provedor deve ser "gemini" ou "anthropic"'),
+        };
     }
 
     public static function conectar(Config $config): Database

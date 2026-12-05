@@ -20,10 +20,11 @@ return [
         'redirect_uri'  => 'https://kovags.com/api/diztudo/auth/google/retorno',
     ],
     'ia' => [                                             // sem chave, a IA fica desligada (a interface esconde os recursos)
-        'chave'         => '',                            // chave da API da Anthropic (sk-ant-...)
-        'modelo'        => 'claude-sonnet-5-5',
+        'provedor'      => 'gemini',                      // 'gemini' (nível gratuito do Google AI Studio) ou 'anthropic'
+        'chave'         => '',                            // chave da API do provedor
+        'modelo'        => 'gemini-3.5-flash',            // com 'anthropic': 'claude-sonnet-5-5'
         'max_tokens'    => 8000,
-        'limite_diario' => 300,                           // pedidos por usuário por dia (controle de custo)
+        'limite_diario' => 300,                           // pedidos por usuário por dia (controle de custo e da cota gratuita)
     ],
     'sessao' => [
         'cookie' => 'diztudo_sessao',

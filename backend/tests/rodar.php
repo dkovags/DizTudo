@@ -11,7 +11,9 @@ use DizTudo\Domain\RegrasIa;
 use DizTudo\Http\HttpException;
 use DizTudo\Http\Request;
 use DizTudo\Http\Router;
+use DizTudo\Infra\Ia\ErroIa;
 use DizTudo\Infra\Db\Json;
+use DizTudo\Infra\Gemini\ClienteGemini;
 
 $falhas = 0;
 $total = 0;
@@ -88,6 +90,12 @@ igual(RegrasIa::extrairJson('sem json aqui'), null, 'texto sem JSON');
 lanca(fn() => RegrasIa::validarPrompt(''), ErroValidacao::class, 'pedido vazio');
 lanca(fn() => RegrasIa::validarPrompt(str_repeat('a', RegrasIa::MAX_PROMPT + 1)), ErroValidacao::class, 'pedido longo demais');
 confere(RegrasIa::dentroDoLimite(299, 300) && !RegrasIa::dentroDoLimite(300, 300), 'limite diário');
+
+// ------------------------------------------------------------------ resposta do Gemini
+$g = ClienteGemini::lerResposta(['candidates' => [['content' => ['parts' => [['text' => 'pensando', 'thought' => true], ['text' => '{"a":'], ['text' => '1}']]]]],
+    'usageMetadata' => ['promptTokenCount' => 12, 'candidatesTokenCount' => 7]]);
+igual($g, ['texto' => '{"a":1}', 'entrada' => 12, 'saida' => 7], 'Gemini: junta as partes e ignora o raciocínio');
+lanca(fn() => ClienteGemini::lerResposta(['candidates' => [['finishReason' => 'SAFETY']]]), ErroIa::class, 'Gemini: resposta bloqueada vira erro');
 
 // ------------------------------------------------------------------ roteador
 $r = new Router();

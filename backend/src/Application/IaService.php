@@ -5,8 +5,8 @@ namespace DizTudo\Application;
 
 use DizTudo\Domain\RegrasIa;
 use DizTudo\Http\HttpException;
-use DizTudo\Infra\Anthropic\ErroIa;
-use DizTudo\Infra\Anthropic\Modelo;
+use DizTudo\Infra\Ia\ErroIa;
+use DizTudo\Infra\Ia\Modelo;
 use DizTudo\Repository\UsoIaRepository;
 
 /**

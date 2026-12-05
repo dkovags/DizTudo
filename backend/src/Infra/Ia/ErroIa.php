@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace DizTudo\Infra\Anthropic;
+namespace DizTudo\Infra\Ia;
 
 final class ErroIa extends \RuntimeException
 {

@@ -20,7 +20,7 @@ final class Config
             'app.ambiente' => $env('DIZTUDO_AMBIENTE'),
             'google.client_id' => $env('DIZTUDO_GOOGLE_CLIENT_ID'),
             'google.client_secret' => $env('DIZTUDO_GOOGLE_CLIENT_SECRET'),
-            'ia.chave' => $env('DIZTUDO_ANTHROPIC_KEY'),
+            'ia.chave' => $env('DIZTUDO_IA_CHAVE'),
         ];
         foreach ($sobrepor as $k => $v) {
             if ($v === null) continue;

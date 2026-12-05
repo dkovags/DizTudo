@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace DizTudo\Infra\Anthropic;
 
 /** Cliente mínimo da API de mensagens da Anthropic (sem dependências). A chave fica só no servidor. */
-final class ClienteAnthropic implements Modelo
+final class ClienteAnthropic implements \DizTudo\Infra\Ia\Modelo
 {
     private const URL = 'https://api.anthropic.com/v1/messages';
 
@@ -39,8 +39,8 @@ final class ClienteAnthropic implements Modelo
         $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         curl_close($ch);
         $j = is_string($resp) ? json_decode($resp, true) : null;
-        if ($status === 429 || $status === 529) throw new ErroIa('A IA está sobrecarregada; tente de novo em instantes.', true);
-        if ($status !== 200 || !is_array($j)) throw new ErroIa('A IA não respondeu (' . $status . ').');
+        if ($status === 429 || $status === 529) throw new \DizTudo\Infra\Ia\ErroIa('A IA está sobrecarregada; tente de novo em instantes.', true);
+        if ($status !== 200 || !is_array($j)) throw new \DizTudo\Infra\Ia\ErroIa('A IA não respondeu (' . $status . ').');
         $texto = '';
         foreach ($j['content'] ?? [] as $b) if (($b['type'] ?? '') === 'text') $texto .= $b['text'];
         return ['texto' => $texto, 'entrada' => (int)($j['usage']['input_tokens'] ?? 0), 'saida' => (int)($j['usage']['output_tokens'] ?? 0)];
