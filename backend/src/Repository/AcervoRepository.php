@@ -52,7 +52,7 @@ final class AcervoRepository
             "select id, banca, url, evento, nome_arquivo, status, pdf_status from diztudo.acervo_arquivos
              where (? and status = 'pendente' and tentativas < 3)
                 or (banca = any(string_to_array(?, ',')) and pdf_status = 'pendente' and pdf_tentativas < 3)
-             order by case tipo when 'prova_objetiva' then 0 when 'edital_abertura' then 1 when 'gabarito_definitivo' then 2
+             order by case tipo when 'prova_objetiva' then 0 when 'edital_abertura' then 1 when 'gabarito_definitivo' then 2 when 'gabarito' then 2
                                 when 'edital_retificacao' then 3 when 'gabarito_preliminar' then 4 when 'discursiva' then 5
                                 when 'padrao_resposta' then 6 else 7 end,
                       data_arquivo desc nulls last, id
@@ -74,6 +74,21 @@ final class AcervoRepository
             [mb_substr($erro, 0, 500), $id]);
     }
 
+    /**
+     * Mesmo arquivo já guardado em outro registro (o agregador repete o edital em cada prova do concurso):
+     * aproveita PDF e texto sem baixar de novo. Devolve true se aproveitou.
+     */
+    public function reaproveitar(string $id, string $url): bool
+    {
+        return (bool)$this->db->one(
+            "update diztudo.acervo_arquivos a set pdf_status = o.pdf_status, objeto = o.objeto, bytes = o.bytes, sha256 = o.sha256,
+               status = case when a.status = 'pendente' and o.status = 'extraido' then 'extraido' else a.status end,
+               texto = case when a.status = 'pendente' and o.status = 'extraido' then o.texto else a.texto end,
+               paginas = coalesce(o.paginas, a.paginas), extraido_em = case when o.status = 'extraido' then now() else a.extraido_em end
+             from (select * from diztudo.acervo_arquivos where url = ? and id <> ? and pdf_status = 'guardado' limit 1) o
+             where a.id = ? returning a.id", [$url, $id, $id]);
+    }
+
     public function gravarPdf(string $id, string $objeto, int $bytes, string $sha256): void
     {
         $this->db->execute(
@@ -91,7 +106,9 @@ final class AcervoRepository
 
     public function bytesGuardados(string $banca): int
     {
-        return (int)($this->db->one("select coalesce(sum(bytes), 0) as b from diztudo.acervo_arquivos where banca = ? and pdf_status = 'guardado'", [$banca])['b'] ?? 0);
+        // cada objeto conta uma vez (o mesmo edital pode estar ligado a várias provas)
+        return (int)($this->db->one("select coalesce(sum(b), 0) as b from (select distinct on (objeto) bytes as b from diztudo.acervo_arquivos
+            where banca = ? and pdf_status = 'guardado') x", [$banca])['b'] ?? 0);
     }
 
     public function resumo(): array

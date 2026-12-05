@@ -132,6 +132,10 @@ foreach ([
 ] as [$r, $c, $t]) igual(RegrasAcervo::tipoFgv($r, $c), $t, "tipo FGV: $c $r");
 igual([RegrasAcervo::anoFgv('tjrn2023'), RegrasAcervo::anoFgv('prefeiturademacae24'), RegrasAcervo::anoFgv('trf1')], [2023, 2024, null], 'ano pelo código da FGV');
 confere(RegrasAcervo::urlPermitida('https://conhecimento.fgv.br/sites/default/files/concursos/a.pdf') && !RegrasAcervo::urlPermitida('https://conhecimento.fgv.br/user/login'), 'FGV: só arquivos públicos do portal');
+foreach ([['prova-advogado-afap-2019.pdf', 'prova_objetiva'], ['gabarito-prova-advogado-afap-2019.pdf', 'gabarito'],
+    ['edital-al-rn-2013-analista-e-tecnico-legislativo.pdf', 'edital_abertura'], ['26678-fcc-2013-al-rn-tecnico-legislativo-taquigrafia-prova.pdf', 'prova_objetiva'],
+    ['26678-fcc-2013-al-rn-tecnico-legislativo-taquigrafia-gabarito.pdf', 'gabarito']] as [$n, $t]) igual(RegrasAcervo::tipoAgregador($n), $t, "tipo no agregador: $n");
+confere(RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/images/provas/prova-x.pdf') && !RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/minha-conta/'), 'agregador: só os arquivos públicos de provas');
 igual(RegrasAcervo::url('TST_23', '918_TST_SERVIDOR_CB1_01.PDF'), 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/918_TST_SERVIDOR_CB1_01.PDF', 'endereço oficial do arquivo');
 igual(RegrasAcervo::data('19/02/2024 15:10'), '2024-02-19 15:10:00-03', 'data do arquivo');
 igual(RegrasAcervo::data('ontem'), null, 'data inválida');

@@ -6,6 +6,7 @@ namespace DizTudo\Application;
 use DizTudo\Domain\RegrasAcervo;
 use DizTudo\Infra\Armazenamento\ClienteS3;
 use DizTudo\Infra\Cebraspe\ClienteCebraspe;
+use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
 use DizTudo\Infra\Fgv\ClienteFgv;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Repository\AcervoRepository;
@@ -25,6 +26,7 @@ final class AcervoService
         /** @var array<string,ClienteS3> armazenamento por banca (cada projeto do Neon guarda até 5 GB no plano gratuito) */
         private readonly array $armazenamentos = [],
         private readonly ?ClienteFgv $fgv = null,
+        private readonly ?ClienteEstudeGratis $agregador = null,
         private readonly int $limiteBytes = 4_700_000_000,
     ) {
     }
@@ -105,6 +107,37 @@ final class AcervoService
     }
 
     /**
+     * Catálogo de uma banca pelo agregador Estude Grátis (para bancas que não publicam as provas, como a FCC).
+     * Cada prova do agregador vira um "evento" (código = endereço da prova no agregador).
+     */
+    public function sincronizarAgregador(string $banca, callable $log, int $limiteSegundos = 3000, bool $retomar = true): array
+    {
+        if (!$this->agregador) return ['eventos' => 0, 'arquivos' => 0, 'falhas' => []];
+        $inicio = time();
+        $r = ['eventos' => 0, 'arquivos' => 0, 'falhas' => []];
+        $recentes = $retomar ? $this->acervo->atualizadosDesde(20 * 24, $banca) : [];   // a lista do agregador muda pouco
+        foreach ($this->agregador->listar($banca) as $p) {
+            if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
+            if (isset($recentes[$p['slug']])) continue;
+            try {
+                $lista = [];
+                foreach ($this->agregador->arquivos($p['slug']) as $a) {
+                    $lista[] = ['nome_arquivo' => $a['nome_arquivo'], 'descricao' => $p['titulo'] . ' – ' . $a['rotulo'] . ' (via Estude Grátis)',
+                        'tipo' => $a['tipo'], 'data_arquivo' => null, 'url' => $a['url']] + RegrasAcervo::statusInicial($a['tipo'], $a['nome_arquivo']);
+                }
+                $this->acervo->gravarEvento(['codigo' => $p['slug'], 'id_evento' => null, 'nome' => $p['titulo'], 'nome_abreviado' => null,
+                    'ano' => $p['ano'], 'fase' => 'encerrado', 'cargos' => null], $lista, $banca);
+                $r['eventos']++;
+                $r['arquivos'] += count($lista);
+            } catch (\Throwable $e) {
+                $r['falhas'][] = "{$p['slug']}: " . $e->getMessage();
+                $log("falha em $banca/{$p['slug']}: " . $e->getMessage());
+            }
+        }
+        return $r;
+    }
+
+    /**
      * Processa até $n arquivos da fila: guarda o PDF no armazenamento (todos os tipos) e extrai o texto
      * (provas objetivas e gabaritos). Baixa cada arquivo uma vez. @return array{pdfs:int, textos:int, falhas:int}
      */
@@ -122,8 +155,14 @@ final class AcervoService
             $querPdf = $s3 !== null && $a['pdf_status'] === 'pendente';
             $querTexto = $a['status'] === 'pendente' && $this->pdf->disponivel();
             if (!$querPdf && !$querTexto) continue;
+            if ($querPdf && $this->acervo->reaproveitar($id, (string)$a['url'])) { $r['pdfs']++; continue; }
             try {
-                $b = ($banca === 'fgv' && $this->fgv ? $this->fgv->baixar($a['url']) : $this->banca->baixar($a['url']))['bytes'];
+                $cliente = match (true) {
+                    $banca === 'fgv' && $this->fgv !== null => $this->fgv,
+                    str_starts_with((string)$a['url'], 'https://www.estudegratis.com.br/') && $this->agregador !== null => $this->agregador,
+                    default => $this->banca,
+                };
+                $b = $cliente->baixar($a['url'])['bytes'];
                 if (!str_starts_with($b, '%PDF')) throw new \RuntimeException('o arquivo não é um PDF');
             } catch (\Throwable $e) {
                 if ($querTexto) $this->acervo->registrarFalha($id, $e->getMessage());

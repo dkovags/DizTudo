@@ -43,7 +43,7 @@ Escritas exigem a origem do app e o cabeçalho `X-DizTudo: 1` (proteção contra
 O plano de estudos continua sendo calculado no navegador (`js/dominio`), porque é pessoal e precisa responder na hora;
 o servidor guarda o documento e garante que ele tem a forma esperada.
 
-## Acervo de provas (Cebraspe e FGV)
+## Acervo de provas (Cebraspe, FGV e FCC)
 
 `bin/acervo.php` copia o catálogo oficial da Cebraspe (concursos, provas, gabaritos e editais, pela API pública do site) para
 `diztudo.acervo_eventos` e `diztudo.acervo_arquivos`, e extrai aos poucos o texto dos cadernos de prova objetiva, dos
@@ -53,7 +53,10 @@ gratuito é 5 GB). Só se baixa de `cdn.cebraspe.org.br`.
 Roda pelo cron do cPanel: `php bin/acervo.php trabalhar` (catálogo uma vez por dia; extração do que couber).
 FGV: o catálogo vem do portal `conhecimento.fgv.br/concursos` (páginas do concurso e de cada edital); da prova objetiva
 guarda-se o tipo 1 (os outros tipos repetem as mesmas questões e ficam só no catálogo); PDFs no projeto do Neon
-`diztudo-arquivos-fgv` (`armazenamento_fgv`). Resultados, convocações e demais editais ficam só no catálogo (com o endereço oficial): trazem dados pessoais de
+`diztudo-arquivos-fgv` (`armazenamento_fgv`). FCC: a banca não publica provas e gabaritos (ficam no portal do candidato, com login) e o robots.txt do site dela e do
+PCI Concursos proíbe baixar PDFs; por isso a FCC vem do agregador Estude Grátis, cujo robots.txt libera os arquivos públicos.
+Cada prova do agregador é um "evento"; editais repetidos entre provas são guardados uma vez só. PDFs no projeto
+`diztudo-arquivos-fcc` (`armazenamento_fcc`). Resultados, convocações e demais editais ficam só no catálogo (com o endereço oficial): trazem dados pessoais de
 candidatos e não servem ao estudo. Outros comandos: `sondar`, `catalogo`, `extrair N`, `resumo`.
 
 ## Rodar local

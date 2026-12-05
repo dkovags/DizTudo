@@ -15,6 +15,7 @@ use DizTudo\Application\Config;
 use DizTudo\Infra\Armazenamento\ClienteS3;
 use DizTudo\Infra\Cebraspe\ClienteCebraspe;
 use DizTudo\Infra\Fgv\ClienteFgv;
+use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Repository\AcervoRepository;
 
@@ -27,7 +28,7 @@ $config = Config::carregar(__DIR__ . '/../config/config.php');
 $db = App::conectar($config);
 // armazenamento por banca: 'armazenamento' (Cebraspe) e 'armazenamento_fgv' (FGV), cada um num projeto do Neon
 $armazenamentos = [];
-foreach (['cebraspe' => 'armazenamento', 'fgv' => 'armazenamento_fgv'] as $banca => $chave) {
+foreach (['cebraspe' => 'armazenamento', 'fgv' => 'armazenamento_fgv', 'fcc' => 'armazenamento_fcc'] as $banca => $chave) {
     if ($config->get("$chave.endpoint")) {
         $armazenamentos[$banca] = new ClienteS3((string)$config->get("$chave.endpoint"), (string)$config->get("$chave.regiao"),
             (string)$config->exigir("$chave.chave"), (string)$config->exigir("$chave.segredo"), (string)$config->get("$chave.bucket", 'provas'));
@@ -36,7 +37,7 @@ foreach (['cebraspe' => 'armazenamento', 'fgv' => 'armazenamento_fgv'] as $banca
 $s3 = $armazenamentos['cebraspe'] ?? null;
 $repo = new AcervoRepository($db);
 $pdf = ExtratorPdf::doServidor();
-$servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv());
+$servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis());
 $marca = __DIR__ . '/../acervo_catalogo.txt';
 
 switch ($cmd) {
@@ -55,23 +56,26 @@ switch ($cmd) {
         $log('catálogo cebraspe: ' . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas'])]));
         $r = $servico->sincronizarFgv($log, 3000, false);
         $log('catálogo fgv: ' . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas'])]));
-        file_put_contents($marca, 'catalogo-v3 ' . date('c'));
+        $r = $servico->sincronizarAgregador('fcc', $log, 3000, false);
+        $log('catálogo fcc: ' . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas'])]));
+        file_put_contents($marca, 'catalogo-v4 ' . date('c'));
         break;
     case 'extrair':
         $log('processamento: ' . json_encode($servico->processar((int)($argv[2] ?? 40), $log), JSON_UNESCAPED_UNICODE));
         break;
     case 'trabalhar':
         // A versão do catálogo muda quando ele passa a trazer coisas novas (v2: editais); aí ele é refeito por inteiro.
-        // Versões do catálogo: v2 trouxe os editais da Cebraspe; v3, a FGV. Uma versão nova refaz o catálogo.
-        $versao = 'catalogo-v3';
+        // Versões do catálogo: v2 trouxe os editais da Cebraspe; v3, a FGV; v4, a FCC pelo Estude Grátis.
+        $versao = 'catalogo-v4';
         $atual = is_file($marca) ? (string)file_get_contents($marca) : '';
         if (!str_contains($atual, $versao) || filemtime($marca) < time() - 86400) {
             $retomar = str_contains($atual, $versao) || str_contains($atual, 'parcial');
-            $r1 = $servico->sincronizarCatalogo($log, 300, $retomar);
-            $r2 = $servico->sincronizarFgv($log, 280, $retomar);
-            $completo = !in_array('tempo esgotado', $r1['falhas'], true) && !in_array('tempo esgotado', $r2['falhas'], true);
+            $r1 = $servico->sincronizarCatalogo($log, 200, $retomar);
+            $r2 = $servico->sincronizarFgv($log, 200, $retomar);
+            $r3 = $servico->sincronizarAgregador('fcc', $log, 200, $retomar);
+            $completo = !in_array('tempo esgotado', array_merge($r1['falhas'], $r2['falhas'], $r3['falhas']), true);
             file_put_contents($marca, ($completo ? $versao : 'parcial') . ' ' . date('c'));
-            $log('catálogo: ' . json_encode(['cebraspe' => [$r1['eventos'], $r1['arquivos'], count($r1['falhas'])], 'fgv' => [$r2['eventos'], $r2['arquivos'], count($r2['falhas'])], 'completo' => $completo]));
+            $log('catálogo: ' . json_encode(['cebraspe' => [$r1['eventos'], $r1['arquivos'], count($r1['falhas'])], 'fgv' => [$r2['eventos'], $r2['arquivos'], count($r2['falhas'])], 'fcc' => [$r3['eventos'], $r3['arquivos'], count($r3['falhas'])], 'completo' => $completo]));
         }
         $log('processamento: ' . json_encode($servico->processar(300, $log, 520)));
         break;

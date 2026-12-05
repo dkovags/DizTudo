@@ -6,7 +6,7 @@ namespace DizTudo\Domain;
 /** Regras do acervo de provas: tipo de cada arquivo pela descrição oficial e endereço do arquivo no site da banca. */
 final class RegrasAcervo
 {
-    public const TIPOS_EXTRAIR = ['prova_objetiva', 'gabarito_definitivo', 'gabarito_preliminar', 'edital_abertura', 'edital_retificacao'];
+    public const TIPOS_EXTRAIR = ['prova_objetiva', 'gabarito_definitivo', 'gabarito_preliminar', 'edital_abertura', 'edital_retificacao', 'gabarito'];
     /** Editais que não interessam ao estudo e costumam trazer dados pessoais de candidatos: só ficam no catálogo. */
     public const TIPOS_SO_CATALOGO = ['edital_outro', 'prova_outro_tipo'];   // outros tipos (2, 3, 4...) da FGV repetem a prova do tipo 1
 
@@ -58,7 +58,8 @@ final class RegrasAcervo
         $u = parse_url($url);
         if (($u['scheme'] ?? '') !== 'https') return false;
         return ($u['host'] ?? '') === 'cdn.cebraspe.org.br'
-            || (($u['host'] ?? '') === 'conhecimento.fgv.br' && str_starts_with($u['path'] ?? '', '/sites/default/files/'));
+            || (($u['host'] ?? '') === 'conhecimento.fgv.br' && str_starts_with($u['path'] ?? '', '/sites/default/files/'))
+            || (($u['host'] ?? '') === 'www.estudegratis.com.br' && str_starts_with($u['path'] ?? '', '/images/provas/'));
     }
 
     /** Tipo de um PDF do portal da FGV, pelo texto do link e pelo parágrafo em que ele aparece. */
@@ -78,6 +79,16 @@ final class RegrasAcervo
         if (preg_match('/^EDITAL\b/u', $r)) return 'edital_abertura';
         if (preg_match('/^PROVA (OBJETIVA|DISCURSIVA)/u', $r)) return str_contains($r, 'DISCURSIVA') ? 'discursiva' : 'prova_objetiva';
         return 'edital_outro';
+    }
+
+    /** Tipo de um PDF do agregador pelo nome do arquivo (prova-..., gabarito-..., edital-... ou ...-prova.pdf). */
+    public static function tipoAgregador(string $nome): string
+    {
+        $n = strtolower($nome);
+        if (preg_match('/(^|-)gabarito(-|\.pdf$)/', $n)) return 'gabarito';
+        if (preg_match('/(^|-)edital(-|\.pdf$)/', $n)) return 'edital_abertura';
+        if (preg_match('/(^|-)prova(-|\.pdf$)/', $n)) return 'prova_objetiva';
+        return 'outro';
     }
 
     /** Ano do concurso pelo código da FGV (tjrn2023 → 2023, macae24 → 2024). */

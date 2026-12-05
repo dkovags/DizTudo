@@ -40,6 +40,13 @@ return [
         'chave'    => 'nak_live_...',
         'segredo'  => 'nsk_live_...',
     ],
+    'armazenamento_fcc' => [                              // PDFs da FCC (vindos do Estude Grátis), num terceiro projeto
+        'endpoint' => 'https://br-shiny-surf-bbtj3epl.storage.c-15.us-east-1.aws.neon.tech',
+        'regiao'   => 'us-east-1',
+        'bucket'   => 'provas',
+        'chave'    => 'nak_live_...',
+        'segredo'  => 'nsk_live_...',
+    ],
     'sessao' => [
         'cookie' => 'diztudo_sessao',
         'dias'   => 30,
