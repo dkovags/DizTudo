@@ -114,6 +114,8 @@ igual(RegrasAcervo::data('ontem'), null, 'data inválida');
 confere(RegrasAcervo::urlPermitida('https://cdn.cebraspe.org.br/concursos/X/arquivos/a.pdf') && !RegrasAcervo::urlPermitida('https://cdn.cebraspe.org.br.malicioso.example/a.pdf')
     && !RegrasAcervo::urlPermitida('http://cdn.cebraspe.org.br/a.pdf'), 'só baixa do domínio oficial, por HTTPS');
 
+igual(DizTudo\Infra\Pdf\ExtratorPdf::limpar("a\0b\x01c\nd\fe"), "abc\nd\fe", 'texto do PDF sem NUL e controles soltos');
+
 // ------------------------------------------------------------------ roteador
 $r = new Router();
 $r->add('GET', '/estado', fn() => 'estado');

@@ -67,9 +67,16 @@ final class ExtratorPdf
         if (!$this->binario) {
             $j = json_decode((string)$texto, true);
             if (!is_array($j) || !isset($j['texto'])) throw new \RuntimeException('extração devolveu algo inesperado');
-            return ['texto' => trim((string)$j['texto']), 'paginas' => (int)($j['paginas'] ?? 1)];
+            return ['texto' => self::limpar((string)$j['texto']), 'paginas' => (int)($j['paginas'] ?? 1)];
         }
         $texto = preg_replace('/[ \t]+\n/', "\n", (string)$texto);
-        return ['texto' => trim($texto), 'paginas' => max(1, substr_count($texto, "\f"))];
+        return ['texto' => self::limpar($texto), 'paginas' => max(1, substr_count($texto, "\f"))];
+    }
+
+    /** Tira caracteres que o Postgres não aceita em texto (NUL) e controles soltos; mantém \t, \n e \f (quebra de página). */
+    public static function limpar(string $t): string
+    {
+        $t = mb_convert_encoding($t, 'UTF-8', 'UTF-8');
+        return trim((string)preg_replace('/[\x00-\x08\x0B\x0E-\x1F\x7F]/u', '', $t));
     }
 }
