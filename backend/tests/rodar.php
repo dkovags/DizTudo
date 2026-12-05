@@ -116,6 +116,7 @@ foreach ([
 ] as [$d, $t]) igual(RegrasAcervo::tipoEdital($d), $t, "tipo do edital: $d");
 igual(RegrasAcervo::statusInicial('edital_outro'), ['status' => 'ignorado', 'pdf_status' => 'ignorado'], 'resultados e convocações ficam só no catálogo');
 igual(RegrasAcervo::statusInicial('edital_abertura'), ['status' => 'pendente', 'pdf_status' => 'pendente'], 'edital de abertura: PDF e texto');
+igual(RegrasAcervo::statusInicial('prova_objetiva', 'video.mp4'), ['status' => 'ignorado', 'pdf_status' => 'ignorado'], 'arquivo que não é PDF fica só no catálogo');
 igual(RegrasAcervo::statusInicial('discursiva'), ['status' => 'ignorado', 'pdf_status' => 'pendente'], 'discursiva: só o PDF');
 foreach ([
     ['Tipo 1', 'Prova Objetiva', 'prova_objetiva'],

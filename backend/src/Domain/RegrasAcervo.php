@@ -31,8 +31,9 @@ final class RegrasAcervo
         return preg_match('/RETIFICA/u', $d) ? 'edital_retificacao' : 'edital_abertura';
     }
 
-    public static function statusInicial(string $tipo): array
+    public static function statusInicial(string $tipo, string $nomeArquivo = 'a.pdf'): array
     {
+        if (!preg_match('/\.pdf$/i', $nomeArquivo)) return ['status' => 'ignorado', 'pdf_status' => 'ignorado'];   // vídeos e outros formatos
         return [
             'status' => in_array($tipo, self::TIPOS_EXTRAIR, true) ? 'pendente' : 'ignorado',
             'pdf_status' => in_array($tipo, self::TIPOS_SO_CATALOGO, true) ? 'ignorado' : 'pendente',

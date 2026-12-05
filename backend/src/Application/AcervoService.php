@@ -55,7 +55,7 @@ final class AcervoService
                             $tipo = $ehEdital ? RegrasAcervo::tipoEdital($desc) : RegrasAcervo::tipo($desc);
                             $lista[$nome] = ['nome_arquivo' => $nome, 'descricao' => $desc, 'tipo' => $tipo,
                                 'data_arquivo' => RegrasAcervo::data($a['dataArquivo'] ?? null), 'url' => RegrasAcervo::url($codigo, $nome)]
-                                + RegrasAcervo::statusInicial($tipo);
+                                + RegrasAcervo::statusInicial($tipo, $nome);
                         }
                     }
                     $this->acervo->gravarEvento([
@@ -90,7 +90,7 @@ final class AcervoService
                 foreach ($d['arquivos'] as $a) {
                     $tipo = RegrasAcervo::tipoFgv($a['rotulo'], $a['contexto']);
                     $lista[] = ['nome_arquivo' => $a['nome_arquivo'], 'descricao' => $a['descricao'], 'tipo' => $tipo, 'data_arquivo' => null,
-                        'url' => $a['url']] + RegrasAcervo::statusInicial($tipo);
+                        'url' => $a['url']] + RegrasAcervo::statusInicial($tipo, $a['nome_arquivo']);
                 }
                 $this->acervo->gravarEvento(['codigo' => $codigo, 'id_evento' => null, 'nome' => $d['nome'], 'nome_abreviado' => null,
                     'ano' => RegrasAcervo::anoFgv($codigo), 'fase' => $d['situacao'], 'cargos' => null], $lista, 'fgv');
