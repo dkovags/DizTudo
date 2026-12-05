@@ -23,7 +23,7 @@ h2{font-family:Nunito,Figtree,sans-serif;font-weight:900;color:var(--roxo);font-
 h3{font-weight:800;font-size:18px;margin:18px 0 8px}
 p{margin:0 0 12px}.mute{color:var(--mute)}.small{font-size:14px}
 .marca{display:block;width:min(100%,330px);height:auto;margin:0 0 8px}.marca.grande{width:min(100%,420px);margin:0 auto 4px}
-.fig{position:relative;height:150px;margin:18px 0 6px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig{position:relative;height:168px;margin:18px 0 6px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 nav{display:flex;gap:0;overflow-x:auto;border-bottom:4px solid var(--roxo);position:sticky;top:0;background:var(--bg);z-index:5;padding:0 max(4vw,16px)}
 nav button{flex:none;border:0;background:none;color:var(--mute);font:600 16px Figtree,sans-serif;padding:14px 16px;min-height:48px;cursor:pointer;display:flex;align-items:center;gap:8px}
 nav button i{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;border:3px solid currentColor;font-style:normal;font-size:13px;font-weight:800}
@@ -87,6 +87,10 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 
 <section class="band" id="edital">
   <h2>Edital e banca</h2>
+  <label for="buscaEd">Buscar edital</label>
+  <input id="buscaEd" type="search" placeholder="Órgão, cargo ou banca – ex.: Câmara" autocomplete="off">
+  <div id="buscaRes"></div>
+  <p class="small mute">Por enquanto a busca cobre os editais já estruturados no DizTudo. A busca direto na internet depende do servidor com IA. Se o seu edital não estiver aqui, preencha abaixo.</p>
   <div class="grid">
     <div><label for="cargo">Cargo</label><input id="cargo"></div>
     <div><label for="banca">Banca</label><select id="banca"></select></div>
@@ -99,7 +103,7 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   <h3>Carregar o edital</h3>
   <div class="grid">
     <div><label for="link">Link do edital (opcional)</label><input id="link" type="url" placeholder="https://"></div>
-    <div><label for="cargoAlvo">Cargo desejado, se o edital tiver vários</label><input id="cargoAlvo" placeholder="Ex.: Analista Judiciário – Área Judiciária"></div>
+    <div><label for="cargoAlvo">Cargo desejado, se o edital tiver vários</label><input id="cargoAlvo" placeholder="Ex.: Analista Legislativo – Registro e Redação"></div>
   </div>
   <div class="row"><a class="btn alt" id="abrirLink" href="#" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center" aria-disabled="true">Abrir link</a><button class="btn alt" id="arqBtn" type="button">Enviar PDF do edital</button><input id="arq" type="file" accept=".pdf,.txt,application/pdf,text/plain" hidden><span id="arqMsg" class="small mute"></span></div>
   <p class="note">Por segurança, esta página não pode baixar arquivos de outros sites. Abra o link, baixe o PDF e envie aqui: a leitura acontece no seu navegador, e o arquivo não sai dele.</p>
@@ -191,6 +195,21 @@ const BANCO=[
 {top:'normas fundamentais e prazos',enunciado:'Na contagem de prazo em dias, estabelecido por lei ou pelo juiz, computam-se somente os dias úteis.',gabarito:'C',fundamentacao:'CPC, art. 219.',comentario:'A regra vale para prazos processuais.'},
 {top:'petição inicial e contestação',enunciado:'O réu poderá oferecer contestação, por petição, no prazo de 30 dias.',gabarito:'E',fundamentacao:'CPC, art. 335.',comentario:'O prazo da contestação é de 15 dias.'}];
 
+const EDITAIS=[
+{id:'cd26-rr',orgao:'Câmara dos Deputados',cargo:'Analista Legislativo – Registro e Redação',banca:'cebraspe',prova:'2027-01-17',situacao:'edital vigente, inscrições encerradas',fonte:'https://cdn.cebraspe.org.br/concursos/CD_26_ANALISTA/arquivos/F607039DD49107AC1F01C10EF70793B4D752627AB2D1C28B3F1F45D41638587C.html',prog:`Língua Portuguesa | 25: Compreensão e interpretação de textos*; Tipos e gêneros textuais; Ortografia; Coesão e referenciação*; Classes de palavras; Coordenação e subordinação; Pontuação*; Concordância; Regência e crase; Colocação pronominal; Reescrita de frases e textos*
+Língua Inglesa | 10: Compreensão de textos*; Vocabulário e estrutura textual; Gramática aplicada ao sentido do texto
+Direito Administrativo e Administração Pública | 20: Estado, governo e organização administrativa; Ato administrativo*; Lei 8.112/1990 e regime disciplinar*; Processo administrativo (Lei 9.784/1999)*; Poderes administrativos e abuso de poder; Responsabilidade civil do Estado; Improbidade administrativa (Lei 8.429/1992); Gestão e governança pública (Decreto 9.203/2017); Licitações e contratos (Lei 14.133/2021)*; Lei de Acesso à Informação; LGPD
+Direito Constitucional e Regimento Interno | 20: Princípios fundamentais; Direitos e garantias fundamentais*; Nacionalidade e direitos políticos; Organização do Estado e intervenção federal; Administração pública e servidores; Poder Legislativo e Congresso Nacional*; Regime jurídico dos parlamentares*; Regimento Interno da Câmara dos Deputados*; Regimento Comum do Congresso Nacional
+Tecnologia da Informação e Dados | 15: Office 365; Redes, internet e intranet; Ferramentas de comunicação e colaboração; Segurança da informação*; Conceitos de inteligência artificial*; Ética e responsabilidade digital; Dados e visualização
+Linguística | 30: Signo linguístico e semântica; Leitura, coesão e coerência*; Enunciação e análise do discurso; Gêneros e tipos textuais; Variação linguística*; Gramática e norma; Funções da linguagem; Retórica e figuras; Comunicações oficiais*; Lógica básica; Técnica legislativa (LC 95/1998)*
+Reconhecimento de Fala, Transcrição e IA | 20: ASR e modelos de fala; Diarização de falantes; Pontuação automática; Desafios do português brasileiro; Degravação com revisão humana*; Formatação de transcrições parlamentares*; Normalização de texto; Controle de qualidade; IA no contexto parlamentar; LGPD, direitos autorais e segurança
+Processo Legislativo e Regimentos | 25: Tipos de procedimento*; Comissões; Votação*; Sanção e veto*; Espécies de proposições*; Iniciativa legislativa; Regimento Interno (Resolução 17/1989); Regimento Comum (Resolução 1/1970-CN)
+Ciência Política | 15: Regimes e sistemas de governo; Representação política; Relações entre poderes; Sistemas eleitorais*; Partidos políticos*; Organização política brasileira; Política internacional; Formação do Estado e história do voto no Brasil`},
+{id:'cd26-basicos',orgao:'Câmara dos Deputados',cargo:'Analista Legislativo – conhecimentos básicos (comuns a todos os cargos)',banca:'cebraspe',prova:'2027-01-17',situacao:'edital vigente, inscrições encerradas',fonte:'https://cdn.cebraspe.org.br/concursos/CD_26_ANALISTA/arquivos/F607039DD49107AC1F01C10EF70793B4D752627AB2D1C28B3F1F45D41638587C.html',prog:`Língua Portuguesa | 25: Compreensão e interpretação de textos*; Tipos e gêneros textuais; Ortografia; Coesão e referenciação*; Classes de palavras; Coordenação e subordinação; Pontuação*; Concordância; Regência e crase; Colocação pronominal; Reescrita de frases e textos*
+Língua Inglesa | 10: Compreensão de textos*; Vocabulário e estrutura textual; Gramática aplicada ao sentido do texto
+Direito Administrativo e Administração Pública | 20: Estado, governo e organização administrativa; Ato administrativo*; Lei 8.112/1990 e regime disciplinar*; Processo administrativo (Lei 9.784/1999)*; Poderes administrativos e abuso de poder; Responsabilidade civil do Estado; Improbidade administrativa (Lei 8.429/1992); Gestão e governança pública (Decreto 9.203/2017); Licitações e contratos (Lei 14.133/2021)*; Lei de Acesso à Informação; LGPD
+Direito Constitucional e Regimento Interno | 20: Princípios fundamentais; Direitos e garantias fundamentais*; Nacionalidade e direitos políticos; Organização do Estado e intervenção federal; Administração pública e servidores; Poder Legislativo e Congresso Nacional*; Regime jurídico dos parlamentares*; Regimento Interno da Câmara dos Deputados*; Regimento Comum do Congresso Nacional
+Tecnologia da Informação e Dados | 15: Office 365; Redes, internet e intranet; Ferramentas de comunicação e colaboração; Segurança da informação*; Conceitos de inteligência artificial*; Ética e responsabilidade digital; Dados e visualização`}];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hoje=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
@@ -202,7 +221,7 @@ const KEY='diztudo-v1';
 function padrao(){const d=hoje();d.setDate(d.getDate()+90);return{cargo:'',banca:'cebraspe',prova:'',prog:'',disc:[],horas:[4,2,2,2,2,2,4],prof:{},done:{},estudos:{}}}
 S=REMOTO.dados&&REMOTO.dados.disc?REMOTO.dados:null;
 if(!S||!S.disc)S=padrao();
-if(S.prog===EXEMPLO&&!Object.keys(S.prof||{}).length&&/^Analista Judiciário/.test(S.cargo||'')){S.prog='';S.disc=[];S.cargo='';S.prova=''}
+if(S.prog===EXEMPLO||(!(S.disc||[]).length&&/\(exemplo\)$/.test(S.cargo||''))){S.prog='';S.disc=[];S.cargo='';S.prova='';S.prof={};S.done={};S.estudos={};salvar()}
 function salvar(){REMOTO.salvar('dados',S)}
 
 function parse(txt){const out=[];txt.split('\n').forEach((l,i)=>{const m=l.match(/^(.+?)\s*\|\s*(\d+)\s*:\s*(.+)$/);if(!m)return;
@@ -229,9 +248,17 @@ $('banca').innerHTML=Object.entries(BANCAS).map(([k,b])=>`<option value="${k}">$
 $('cargo').value=S.cargo;$('banca').value=S.banca;$('prova').value=S.prova;$('prog').value=S.prog;
 ['cargo','banca','prova'].forEach(id=>$(id).addEventListener('change',()=>{S[id]=$(id).value;salvar();render()}));
 $('aplicar').addEventListener('click',()=>{const d=parse($('prog').value);if(!d.length){$('editalMsg').textContent='Nenhuma linha no formato esperado.';return}
-  S.prog=$('prog').value;S.disc=d;salvar();$('editalMsg').textContent=`${d.length} disciplinas, ${d.reduce((a,x)=>a+x.top.length,0)} tópicos.`;render()});
+  S.prog=$('prog').value;S.cargo=$('cargo').value.trim();S.banca=$('banca').value;S.prova=$('prova').value;S.disc=d;salvar();$('editalMsg').textContent=`${d.length} disciplinas, ${d.reduce((a,x)=>a+x.top.length,0)} tópicos.`;render()});
 if(!S.disc.length&&S.prog){S.disc=parse(S.prog);salvar()}
-$('exemplo').addEventListener('click',()=>{$('prog').value=EXEMPLO;if(!$('cargo').value){$('cargo').value=S.cargo='Analista Judiciário – Área Judiciária (exemplo)'}$('editalMsg').textContent='Exemplo preenchido. Clique em Aplicar edital.';salvar()});
+$('exemplo').addEventListener('click',()=>{$('prog').value=EXEMPLO;if(!$('cargo').value)$('cargo').value='Analista Judiciário – Área Judiciária (exemplo)';$('editalMsg').textContent='Exemplo preenchido. Clique em Aplicar edital.'});
+// busca no catálogo de editais já estruturados
+const nrm=x=>String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+function rBusca(){const q=nrm($('buscaEd').value).trim(),r=EDITAIS.filter(e=>!q||q.split(/\s+/).every(w=>nrm(e.orgao+' '+e.cargo+' '+BANCAS[e.banca].nome).includes(w)));
+  $('buscaRes').innerHTML=r.length?r.map(e=>`<div class="blk" style="grid-template-columns:1fr auto"><span><b>${esc(e.orgao)}</b> – ${esc(e.cargo)}<br><span class="k">${esc(BANCAS[e.banca].nome)} · prova em ${e.prova.split('-').reverse().join('/')} · ${esc(e.situacao)} · <a href="${e.fonte}" target="_blank" rel="noopener">edital oficial</a></span></span><button class="btn" type="button" data-ed="${e.id}">Usar</button></div>`).join(''):'<p class="small mute">Nenhum edital com esses termos no catálogo.</p>'}
+$('buscaEd').addEventListener('input',rBusca);rBusca();
+$('buscaRes').addEventListener('click',ev=>{const b=ev.target.closest('[data-ed]');if(!b)return;const e=EDITAIS.find(x=>x.id===b.dataset.ed);if(!e)return;
+  $('cargo').value=S.cargo=e.orgao+' – '+e.cargo;$('banca').value=S.banca=e.banca;$('prova').value=S.prova=e.prova;$('prog').value=S.prog=e.prog;S.disc=parse(e.prog);salvar();
+  $('editalMsg').textContent=`Edital aplicado: ${S.disc.length} disciplinas, ${S.disc.reduce((a,x)=>a+x.top.length,0)} tópicos. Confira e ajuste se precisar.`;render()});
 
 // perfil
 function rPerfil(){
@@ -332,8 +359,8 @@ function desenha(){const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;const
   S.disc.forEach((d,i)=>{const x=n>1?pad+i*step:W/2,ts=tops.filter(t=>t.d===d&&S.prof[t.id]&&S.prof[t.id].n>0),m=ts.length?ts.reduce((a,t)=>a+t.p,0)/ts.length:null;
     s+=`<circle cx="${x}" cy="${y}" r="20" fill="var(--bg)" stroke="${CORES[i%8]}" stroke-width="7"/>`+(m==null?'':`<circle cx="${x}" cy="${y}" r="${Math.max(2,13*m)}" fill="${CORES[i%8]}"/>`);
     s+=`<text x="${x}" y="${y+46}" text-anchor="middle" font-family="Figtree" font-weight="800" font-size="15" fill="currentColor">${m==null?'–':pct(m)}</text>`;
-    const nm=d.nome.replace(/^(Noções de |Direito |Língua )/,''),lim=estreito?Math.max(6,Math.floor(step/8)):22;
-    s+=`<text x="${x}" y="${y+66}" text-anchor="middle" font-family="Figtree" font-size="${estreito?11:13}" fill="currentColor" opacity=".7">${esc(nm.length>lim?nm.slice(0,lim-1)+'…':nm)}</text>`});
+    const nm=d.nome.replace(/^(Noções de |Direito |Língua )/,''),alt=n>6&&i%2,lim=Math.max(6,Math.min(22,Math.floor(step*(n>6?2:1)/(estreito?8:7.5))));
+    s+=`<text x="${x}" y="${y+66+(alt?17:0)}" text-anchor="middle" font-family="Figtree" font-size="${estreito?11:13}" fill="currentColor" opacity=".7">${esc(nm.length>lim?nm.slice(0,lim-1)+'…':nm)}</text>`});
   svg.innerHTML=s;svg.style.color='var(--ink)'}
 const ro=new ResizeObserver(desenha);ro.observe(svg);
 
