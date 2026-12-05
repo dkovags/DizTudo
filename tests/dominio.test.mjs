@@ -1,0 +1,133 @@
+// Testes da camada de domínio. Rodar com: node --test diztudo/tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseEdital, buscarEditais, tid } from '../js/dominio/edital.js';
+import { listarTopicos, dominioInicial, calcularPrioridade } from '../js/dominio/prioridade.js';
+import { gerarPlano, TIPOS } from '../js/dominio/plano.js';
+import { registrarResposta, listarLacunas } from '../js/dominio/proficiencia.js';
+import { lerIndice, sugerirTopicos, proxAula } from '../js/dominio/material.js';
+import { parseGabarito, ehGabarito, incidencia, parear, itensReais } from '../js/dominio/provas.js';
+import { ds, somarDias } from '../js/dominio/datas.js';
+import { BANCAS } from '../js/dominio/bancas.js';
+import { EDITAIS } from '../js/dados/catalogo.js';
+import { estadoPadrao, normalizarEstado } from '../js/dados/estado.js';
+
+const EDITAL = `Português | 20: Interpretação*; Crase
+Direito Administrativo | 10: Atos administrativos*; Processo administrativo (Lei 9.784/1999); Licitações`;
+
+function estado(extra = {}) {
+  const S = { ...estadoPadrao(), ...extra };
+  S.disc = parseEdital(EDITAL);
+  return S;
+}
+const H0 = new Date(2026, 11, 7); // segunda, 7/12/2026
+
+test('edital: lê disciplinas, peso e incidência', () => {
+  const d = parseEdital(EDITAL);
+  assert.equal(d.length, 2);
+  assert.equal(d[0].q, 20);
+  assert.deepEqual(d[0].top.map(t => [t.nome, t.inc]), [['Interpretação', 1.5], ['Crase', 1]]);
+  assert.equal(parseEdital('linha sem formato').length, 0);
+});
+
+test('edital: preserva autoavaliação ao reaplicar', () => {
+  const d = parseEdital(EDITAL);
+  d[1].auto = 5;
+  assert.equal(parseEdital(EDITAL, d)[1].auto, 5);
+});
+
+test('catálogo: busca por palavras e 12 editais da Câmara', () => {
+  assert.equal(buscarEditais(EDITAIS, BANCAS, 'camara').length, 12);
+  assert.equal(buscarEditais(EDITAIS, BANCAS, 'camara jornalismo').length, 1);
+  for (const e of EDITAIS) assert.ok(parseEdital(e.prog).length >= 5, e.id);
+});
+
+test('prioridade: no foco "o que sei menos", tópico fraco sobe', () => {
+  const S = estado();
+  S.disc[0].auto = 5; S.disc[1].auto = 1;
+  const tops = listarTopicos(S, null).sort((a, b) => b.prio - a.prio);
+  assert.equal(tops[0].d.nome, 'Direito Administrativo');
+  assert.ok(calcularPrioridade('cai', 10, 1, 0.8, 1) > calcularPrioridade('fraco', 10, 1, 0.8, 1));
+  assert.equal(dominioInicial(1), 0.15);
+});
+
+test('plano: vai até a prova, respeita horas e exceções', () => {
+  const S = estado({ prova: ds(somarDias(H0, 20)), horas: [2, 2, 2, 2, 2, 2, 2] });
+  S.horasDia[ds(somarDias(H0, 2))] = 0;
+  const P = gerarPlano(S, listarTopicos(S, null), H0);
+  assert.equal(P.dias.length, 21);
+  assert.equal(P.semanas, 3);
+  assert.equal(P.dias[2].blocos.length, 0);
+  assert.ok(P.dias[2].esp);
+  assert.ok(P.dias[20].prova);
+  assert.equal(P.dias[0].blocos.reduce((a, b) => a + b.dur, 0), 120);
+});
+
+test('plano: véspera só tem revisão, até 3 h', () => {
+  const S = estado({ prova: ds(somarDias(H0, 10)), horas: [6, 6, 6, 6, 6, 6, 6] });
+  const P = gerarPlano(S, listarTopicos(S, null), H0);
+  const v = P.dias[9];
+  assert.ok(v.vespera);
+  assert.ok(v.blocos.length > 0);
+  assert.ok(v.blocos.every(b => b.tipo === TIPOS.vespera));
+  assert.ok(v.blocos.reduce((a, b) => a + b.dur, 0) <= 180);
+  assert.ok(!P.dias[8].vespera);
+});
+
+test('plano: revisões em 1 dia após estudo previsto', () => {
+  const S = estado({ prova: ds(somarDias(H0, 40)) });
+  const P = gerarPlano(S, listarTopicos(S, null), H0);
+  assert.ok(P.dias[1].blocos.some(b => b.tipo === TIPOS.revisao));
+});
+
+test('proficiência: acerto sobe, erro desce, lacuna aparece', () => {
+  const S = estado();
+  const id = tid(S.disc[1], S.disc[1].top[0]);
+  registrarResposta(S, id, 0.3, 'E', 'C');
+  registrarResposta(S, id, S.prof[id].p, 'E', 'C');
+  assert.ok(S.prof[id].p < 0.3);
+  assert.equal(S.prof[id].n, 2);
+  assert.equal(listarLacunas(S, listarTopicos(S, null))[0].id, id);
+  registrarResposta(S, id, S.prof[id].p, 'C', 'C');
+  assert.equal(S.prof[id].ok, 1);
+});
+
+test('material: lê índice, descarta lixo e associa aulas', () => {
+  let n = 0;
+  const aulas = lerIndice('Aula 00 – Atos administrativos\nBaixar PDF\n100%\nAula 01 – Processo administrativo federal https://x.y/1', '', () => 'a' + n++);
+  assert.equal(aulas.length, 2);
+  assert.equal(aulas[1].link, 'https://x.y/1');
+  const S = estado();
+  const tops = listarTopicos(S, null);
+  const ato = sugerirTopicos(aulas[0].titulo, tops, 'Direito Administrativo');
+  assert.deepEqual(ato, ['Direito Administrativo::Atos administrativos']);
+  S.materiais = [{ id: 'm', aulas: [{ id: 'x', titulo: 'A', tops: ato }, { id: 'y', titulo: 'B', tops: ato }] }];
+  S.aulaFeita = { x: 1 };
+  assert.equal(proxAula(S, ato[0]).id, 'y');
+});
+
+test('provas: gabarito, incidência, pareamento e itens reais', () => {
+  const gab = 'GABARITO DEFINITIVO\n' + Array.from({ length: 3 }, (_, k) => `Item ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(x => x + 10 * k).join(' ')} Gabarito C E C E X C E C E C`).join('\n');
+  assert.ok(ehGabarito(gab));
+  const r = parseGabarito(gab);
+  assert.equal(r[1], 'C'); assert.equal(r[2], 'E'); assert.equal(r[5], 'X'); assert.equal(Object.keys(r).length, 30);
+  const id = 'Direito Administrativo::Atos administrativos';
+  const P = [
+    { id: 'p', tipo: 'prova', cargo: 'Analista Legislativo', orgao: 'Câmara', ano: '2026', bases: {}, gab: null, itens: Array.from({ length: 30 }, (_, i) => ({ n: i + 1, texto: 'item ' + (i + 1), base: '', top: id })) },
+    { id: 'g', tipo: 'gab', nome: 'gabarito.pdf', cargo: 'Analista Legislativo', resp: r },
+  ];
+  assert.equal(incidencia(P).tot, 30);
+  parear(P);
+  assert.equal(P[0].gab, 'g');
+  const re = itensReais(P, id);
+  assert.equal(re.length, 27); // 3 anulados
+  assert.ok(re.every(q => q.gabarito === 'C' || q.gabarito === 'E'));
+});
+
+test('estado: completa campos e remove o exemplo como ponto de partida', () => {
+  const { S, mudou } = normalizarEstado({ disc: [], cargo: 'Analista Judiciário – Área Judiciária (exemplo)', horas: [1, 1, 1, 1, 1, 1, 1], prof: {} });
+  assert.ok(mudou);
+  assert.equal(S.cargo, '');
+  assert.deepEqual(S.horasDia, {});
+  assert.deepEqual(S.horas, [1, 1, 1, 1, 1, 1, 1]);
+});

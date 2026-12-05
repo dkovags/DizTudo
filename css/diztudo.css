@@ -1,0 +1,75 @@
+/* VOICE: ferramenta de trabalho, direta, calma, como um painel de estudo
+   IDEA: mapa de metrô – cada disciplina é uma linha, cada tópico uma estação
+   PICTURE: a linha do edital no topo, estações coloridas pelo domínio medido
+   COLOUR and TYPE: marca Sistema DizTudo – roxo #4B2A7B e laranja #F2A12E; Nunito (marca e títulos) + Figtree
+   LAYOUT: abas em trilho, conteúdo em uma coluna larga, tabelas bem riscadas */
+:root{color-scheme:light dark;--roxo:light-dark(#4B2A7B,#D9C6F5);--roxo2:light-dark(#6B3FA0,#B08AEB);--laranja:#F2A12E;--laranja2:#E57F1F;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#eef1f5);--mute:light-dark(#5b636e,#9aa3ad);--line:light-dark(#e3e6ea,#262c35);--card:light-dark(#f5f6f8,#161b22);--red:#e6261f;--blue:#0a5cff;--amber:#ffb400;--green:#00a05a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1240px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+h2{font-family:Nunito,Figtree,sans-serif;font-weight:900;color:var(--roxo);font-size:26px;line-height:1.1;margin:0 0 12px}
+h3{font-weight:800;font-size:18px;margin:18px 0 8px}
+p{margin:0 0 12px}.mute{color:var(--mute)}.small{font-size:14px}
+.marca{display:block;width:min(100%,330px);height:auto;margin:0 0 8px}.marca.grande{width:min(100%,420px);margin:0 auto 4px}
+.fig{position:relative;height:168px;margin:18px 0 6px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+nav{display:flex;gap:0;overflow-x:auto;border-bottom:4px solid var(--roxo);position:sticky;top:0;background:var(--bg);z-index:5;padding:0 max(4vw,16px)}
+nav button{flex:none;border:0;background:none;color:var(--mute);font:600 16px Figtree,sans-serif;padding:14px 16px;min-height:48px;cursor:pointer;display:flex;align-items:center;gap:8px}
+nav button i{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;border:3px solid currentColor;font-style:normal;font-size:13px;font-weight:800}
+nav button[aria-selected=true]{color:var(--ink)}nav button[aria-selected=true] i{background:var(--roxo2);border-color:var(--roxo2);color:#fff}
+section[hidden]{display:none}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+input,select,textarea{font:16px Figtree,sans-serif;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px;width:100%}
+textarea{min-height:200px;font-size:15px;line-height:1.5}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid var(--roxo2);outline-offset:1px}
+.btn{font:700 16px Figtree,sans-serif;border:0;border-radius:999px;padding:10px 20px;min-height:44px;cursor:pointer;background:var(--ink);color:var(--bg)}
+.btn.alt{background:none;color:var(--ink);border:2px solid var(--ink)}.btn.red{background:var(--laranja);color:#2a1600}
+.btn:disabled{opacity:.45;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+@media(max-width:600px){.days{grid-template-columns:repeat(4,minmax(0,1fr))}}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{border-bottom:3px solid var(--ink);font-weight:800}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;min-width:60px}.bar b{display:block;height:100%}
+.plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+.day{border-top:6px solid var(--roxo);padding-top:8px}.day h3{margin:0 0 6px}
+.blk{display:grid;grid-template-columns:52px 1fr auto;gap:8px;align-items:start;padding:8px 0;border-bottom:1px solid var(--line)}
+.blk .t{font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}.blk .k{font-size:13px;color:var(--mute)}
+.blk input{width:22px;height:22px;min-height:0;margin-top:2px}
+.q{border-left:6px solid var(--roxo2);padding:4px 0 4px 16px;margin:20px 0}
+.q .en{font-size:17px;margin-bottom:10px}
+.opts{display:flex;flex-wrap:wrap;gap:8px}.opts .btn{min-width:56px}
+.opt-list .btn{display:block;width:100%;text-align:left;border-radius:10px;margin:6px 0;font-weight:400}
+.res{margin-top:10px;padding:12px 14px;background:var(--card);border-radius:10px}
+.ok{color:var(--green);font-weight:800}.no{color:var(--red);font-weight:800}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chips button{font:600 14px Figtree,sans-serif;border:2px solid var(--line);background:none;color:var(--ink);border-radius:999px;padding:6px 12px;min-height:36px;cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.kpi{display:flex;flex-wrap:wrap;gap:28px;margin:8px 0 16px}.kpi div{font-size:14px;color:var(--mute)}.kpi b{display:block;font-size:clamp(26px,4vw,36px);font-weight:800;color:var(--ink);line-height:1.1}
+.note{font-size:14px;color:var(--mute);border-left:3px solid var(--laranja);padding-left:10px;margin:12px 0}
+.scroll{overflow-x:auto}
+.so-print{display:none}
+@media print{
+  @page{size:A4 landscape;margin:10mm}
+  :root{color-scheme:light}
+  body{background:#fff;color:#111;font-size:11pt}
+  nav,#fig,#figLeg,.conta,.gate,.nao-imprimir,section:not(#plano),#plano>h2{display:none!important}
+  #plano{display:block!important;padding:0}
+  .band{padding:0 0 8px;max-width:none}
+  .so-print{display:block;margin:0 0 8px}.so-print h2{margin:0;font-size:16pt}.so-print p{margin:2px 0 0;color:#444;font-size:10pt}
+  .kpi{gap:18px;margin:4px 0 8px}.kpi b{font-size:16pt}
+  .plan{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  .day{break-inside:avoid;border-top-width:4px}.blk{padding:4px 0;grid-template-columns:40px 1fr 18px;font-size:9.5pt}
+  .blk a{color:inherit;text-decoration:none}
+  #prioTit{break-before:page}#prioBody tr:nth-child(n+26){display:none}#prioTit::after{content:" (25 primeiros)";font-weight:400;font-size:10pt}#sub{display:none}.day h3{margin:0 0 4px;font-size:11pt}
+  table{font-size:9pt}th,td{padding:4px 6px}
+}
+.curso{border-top:3px solid var(--roxo);padding-top:10px;margin-top:18px}.curso table td{vertical-align:top}.chips select{width:auto;min-height:36px;font-size:14px;padding:4px 8px}
+.gate{position:fixed;inset:0;background:var(--bg);z-index:50;display:grid;place-items:center;text-align:center;padding:24px}.gate[hidden]{display:none}.gate p{margin:8px 0 20px}
+.conta{font-size:13px;color:var(--mute);padding:8px max(4vw,16px) 0;text-align:right}.conta[hidden]{display:none}.conta button{border:0;background:none;color:var(--ink);text-decoration:underline;cursor:pointer;font:inherit;min-height:32px}
+.base{white-space:pre-wrap;color:var(--mute);font-size:14px;max-height:260px;overflow:auto;border-left:3px solid var(--line);padding-left:10px;margin-bottom:10px}
+@media(max-width:600px){table{font-size:13px}}
+@media(prefers-reduced-motion:no-preference){.q{animation:in .3s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+.day.vespera{border-top-color:var(--laranja)}

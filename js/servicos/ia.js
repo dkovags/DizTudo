@@ -1,0 +1,78 @@
+// Serviço de IA. No protótipo usa o Claude da página (capacidade "sample");
+// no portal ainda não há IA (exige um servidor com a chave da API).
+// Sem IA, criarIA(null) devolve { disponivel: false } e as telas escondem os recursos.
+import { gabaritosValidos } from '../dominio/bancas.js';
+import { trechoEdital } from '../dominio/provas.js';
+
+const espera = ms => new Promise(r => setTimeout(r, ms));
+
+export function criarIA(sample) {
+  if (!sample) return { disponivel: false };
+
+  async function json(prompt) {
+    for (let k = 0; k < 3; k++) {
+      try { return await sample.json(prompt, { modelTier: 'default' }); }
+      catch (e) {
+        if (e && e.code === 'rate_limited' && k < 2) { await espera(10000 * (k + 1)); continue; }
+        if (e && e.code === 'not_granted') throw e;
+        return null;
+      }
+    }
+    return null;
+  }
+
+  return {
+    disponivel: true,
+
+    async gerarQuestoes({ banca, cargo, topico, n }) {
+      const nivel = topico.p < 0.4 ? 'fácil a médio' : 'médio a difícil';
+      const prompt = `Você elabora questões de concursos públicos brasileiros. Crie ${n} questões INÉDITAS no estilo da banca ${banca.nome}: ${banca.estilo}.
+Cargo: ${cargo}. Disciplina: ${topico.d.nome}. Tópico: ${topico.t.nome}. Nível: ${nivel}.
+Regras: cada questão precisa de fundamentação precisa e vigente (artigo com número da lei, súmula ou tese). Não copie questões reais. Varie os subtemas. ${banca.tipo === 'CE' ? 'Cada item é uma afirmação para julgar como Certo (C) ou Errado (E); equilibre C e E; "alternativas" deve ser lista vazia.' : 'Cada questão tem exatamente 5 alternativas, sem letras no texto; gabarito é A, B, C, D ou E.'}
+Responda SOMENTE com JSON válido: {"questoes":[{"enunciado":"...","alternativas":[],"gabarito":"C","fundamentacao":"...","comentario":"explicação curta do porquê","pegadinha":"o detalhe que a banca explora"}]}`;
+      const r = await sample.json(prompt, { modelTier: 'default' });
+      const ok = gabaritosValidos(banca.tipo);
+      return ((r && r.questoes) || [])
+        .filter(q => q && q.enunciado && ok.includes(String(q.gabarito).trim().toUpperCase()) && (banca.tipo === 'CE' || (Array.isArray(q.alternativas) && q.alternativas.length === 5)))
+        .map(q => ({ ...q, gabarito: String(q.gabarito).trim().toUpperCase(), tipo: banca.tipo, top: topico.id, origem: 'Inédita gerada por IA' }));
+    },
+
+    async explicarItem(q) {
+      const r = await sample(`Explique, em até 120 palavras, por que o gabarito oficial deste item do Cebraspe é ${q.gabarito === 'C' ? 'CERTO' : 'ERRADO'}. Cite a fundamentação (lei e artigo, súmula ou entendimento consolidado) e aponte o detalhe que a banca explorou. Se o gabarito parecer questionável à luz da legislação atual, diga isso claramente. Responda em texto simples, sem markdown.\n\n${q.base ? 'Texto-base ou comando:\n' + q.base + '\n\n' : ''}Item:\n${q.enunciado}`, { modelTier: 'default' });
+      return r.text;
+    },
+
+    async extrairEdital(txt, cargoAlvo) {
+      return sample.json(`Extraia a estrutura deste edital de concurso público brasileiro. Responda SOMENTE com JSON válido: {"cargo":"","banca":"cebraspe|fgv|fcc|vunesp|cesgranrio|outra","dataProva":"AAAA-MM-DD ou vazio","disciplinas":[{"nome":"","questoes":0,"topicos":[""]}]}. Use os tópicos do conteúdo programático, curtos e sem numeração. ${cargoAlvo ? `Considere apenas o cargo "${cargoAlvo.replace(/"/g, '')}" e as disciplinas cobradas dele.` : 'Se houver vários cargos, use o primeiro com conteúdo completo.'} Em "questoes", use o número de questões da disciplina na prova objetiva, se o edital informar. Texto do edital:\n\n${trechoEdital(txt)}`, { modelTier: 'default' });
+    },
+
+    // Separa os itens de um trecho de caderno e classifica cada um num tópico (t0, t1...).
+    async separarTrecho(txt, listaTopicos, primeiro) {
+      return json(`Você recebe um trecho do texto de um caderno de prova objetiva do Cebraspe, com itens numerados para julgar como Certo ou Errado. Extraia TODOS os itens numerados deste trecho.
+Para cada item: "n" (número do item), "texto" (texto literal do item, sem o número), "base" (id do texto-base ou comando a que o item se vincula, definido em "bases"; "" se o texto-base não estiver neste trecho), "top" (id do tópico do edital que o item cobra, da lista abaixo; "" se nenhum servir).
+Em "bases", coloque cada texto-base ou comando que aparece neste trecho ("Julgue os itens...", textos, situações hipotéticas, tabelas), literal, com um id curto.
+Ignore capa, instruções gerais, cabeçalhos e rodapés repetidos e folha de rascunho.${primeiro ? ' Inclua também "meta" com o órgão, o cargo e o ano da prova, a partir do cabeçalho.' : ''}
+Responda SOMENTE com JSON válido: {"meta":{"orgao":"","cargo":"","ano":""},"bases":[{"id":"b1","texto":"..."}],"itens":[{"n":1,"texto":"...","base":"b1","top":"t0"}]}
+
+Tópicos do edital:
+${listaTopicos}
+
+Trecho:
+${txt}`);
+    },
+
+    async lerGabarito(txt) {
+      const r = await json(`Extraia o gabarito definitivo deste documento do Cebraspe. Use "X" para item anulado. Responda SOMENTE com JSON: {"cargo":"","respostas":{"1":"C","2":"E"}}\n\n${txt.slice(0, 30000)}`);
+      if (!r || !r.respostas) return null;
+      const resp = {};
+      Object.entries(r.respostas).forEach(([n, v]) => { v = String(v).toUpperCase(); resp[+n] = v === 'C' || v === 'E' ? v : 'X'; });
+      return resp;
+    },
+
+    // Devolve, para cada aula (a0, a1...), ids de tópicos (t0, t1...).
+    async associarAulas(listaTopicos, listaAulas) {
+      const r = await json(`Associe cada aula de um curso preparatório aos tópicos do edital que ela cobre (de 0 a 3 tópicos por aula; use só ids da lista). Responda SOMENTE com JSON: {"assoc":{"a0":["t3"],"a1":[]}}\n\nTópicos do edital:\n${listaTopicos}\n\nAulas:\n${listaAulas}`);
+      return r && r.assoc ? r.assoc : null;
+    },
+  };
+}

@@ -1,0 +1,63 @@
+// Aplicação: junta estado, repositório, IA e as telas.
+import { $ } from './util.js';
+import { normalizarEstado } from '../dados/estado.js';
+import { listarTopicos } from '../dominio/prioridade.js';
+import { incidencia } from '../dominio/provas.js';
+import { BANCAS } from '../dominio/bancas.js';
+import { isoParaBR } from '../dominio/datas.js';
+import * as linha from './linha.js';
+import * as edital from './edital.js';
+import * as perfil from './perfil.js';
+import * as plano from './plano.js';
+import * as questoes from './questoes.js';
+import * as lacunas from './lacunas.js';
+import * as provas from './provas.js';
+
+const TELAS = { edital, perfil, plano, questoes, lacunas, provas };
+
+export function iniciarApp({ repo, modo, dados, provas: listaProvas }) {
+  const { S, mudou } = normalizarEstado(dados);
+  const ctx = {
+    modo, repo, S,
+    P: Array.isArray(listaProvas) ? listaProvas : [],
+    ia: { disponivel: false },
+    aba: 'edital',
+    _inc: undefined,
+  };
+  ctx.salvar = () => repo.salvar('dados', ctx.S);
+  ctx.salvarP = () => { ctx._inc = undefined; return repo.salvar('provas', ctx.P); };
+  ctx.incid = () => (ctx._inc !== undefined ? ctx._inc : (ctx._inc = incidencia(ctx.P)));
+  ctx.topicos = () => listarTopicos(ctx.S, ctx.incid());
+  ctx.achar = id => ctx.topicos().find(t => t.id === id);
+  ctx.desenhar = () => linha.desenhar(ctx);
+
+  ctx.abrir = aba => {
+    ctx.aba = aba;
+    document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === aba));
+    document.querySelectorAll('section').forEach(s => { s.hidden = s.id !== aba; });
+    ctx.render();
+  };
+
+  ctx.render = () => {
+    const S = ctx.S;
+    $('sub').textContent = S.disc.length
+      ? [S.cargo || 'Cargo não informado', BANCAS[S.banca].nome, S.prova ? 'prova em ' + isoParaBR(S.prova) : ''].filter(Boolean).join(' · ')
+      : 'Comece pelo edital do seu concurso, na aba 1.';
+    $('fig').hidden = $('figLeg').hidden = !S.disc.length;
+    TELAS[ctx.aba].render(ctx);
+    ctx.desenhar();
+  };
+
+  ctx.definirIA = ia => {
+    ctx.ia = ia;
+    Object.values(TELAS).forEach(t => t.aoMudarIA && t.aoMudarIA(ctx));
+    ctx.render();
+  };
+
+  if (mudou) ctx.salvar();
+  document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => ctx.abrir(b.dataset.tab)));
+  linha.montar(ctx);
+  Object.values(TELAS).forEach(t => t.montar(ctx));
+  ctx.render();
+  return ctx;
+}
