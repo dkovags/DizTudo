@@ -1,5 +1,5 @@
-// Serviço de IA. No protótipo usa o Claude da página (capacidade "sample");
-// no portal ainda não há IA (exige um servidor com a chave da API).
+// Serviço de IA. Os pedidos (prompts) ficam aqui e valem para os dois ambientes: no protótipo vão ao Claude
+// da página (capacidade "sample"); no portal vão à API do DizTudo (servicos/ia-api.js), que guarda a chave.
 // Sem IA, criarIA(null) devolve { disponivel: false } e as telas escondem os recursos.
 import { gabaritosValidos } from '../dominio/bancas.js';
 import { trechoEdital } from '../dominio/provas.js';

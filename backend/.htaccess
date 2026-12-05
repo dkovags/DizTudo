@@ -1,0 +1,11 @@
+# Apache (hospedagem do kovags.com): a pasta inteira do backend fica em public_html/api/diztudo/
+# e só o front controller é exposto.
+Options -Indexes
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^public/index\.php$ - [L]
+  RewriteRule ^ public/index.php [L,QSA]
+</IfModule>
+<FilesMatch "\.(sql|md|json|example|lock|sh)$">
+  Require all denied
+</FilesMatch>

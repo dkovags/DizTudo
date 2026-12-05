@@ -1,0 +1,32 @@
+<?php
+// Copie para config/config.php (fora do Git, permissão 600) e preencha. Variáveis de ambiente DIZTUDO_* sobrepõem estes valores.
+return [
+    'app' => [
+        'ambiente'     => 'producao',                        // 'dev' libera POST /auth/dev (login sem Google) e cookie sem Secure
+        'base_path'    => '/api/diztudo',                    // caminho da API no domínio
+        'url_frontend' => 'https://pessoal.kovags.com/diztudo/',
+        'origens'      => ['https://pessoal.kovags.com'],    // CORS e destino permitido depois do login
+        'dono_email'   => 'kovags@gmail.com',                // sempre tem acesso; os demais vêm de diztudo.autorizados
+    ],
+    'db' => [
+        // 'pdo' (pdo_pgsql, porta 5432) ou 'neon_http' (HTTPS, porta 443; para hospedagens que bloqueiam a 5432)
+        'driver' => 'pdo',
+        // papel diztudo_api (migração 003), não o dono do banco
+        'url'    => 'postgresql://diztudo_api:SENHA@ep-little-poetry-b6g84hgd-pooler.c-2.sa-east-1.aws.neon.tech/neondb?sslmode=require',
+    ],
+    'google' => [
+        'client_id'     => 'XXXX.apps.googleusercontent.com',
+        'client_secret' => 'GOCSPX-XXXX',
+        'redirect_uri'  => 'https://kovags.com/api/diztudo/auth/google/retorno',
+    ],
+    'ia' => [                                             // sem chave, a IA fica desligada (a interface esconde os recursos)
+        'chave'         => '',                            // chave da API da Anthropic (sk-ant-...)
+        'modelo'        => 'claude-sonnet-5-5',
+        'max_tokens'    => 8000,
+        'limite_diario' => 300,                           // pedidos por usuário por dia (controle de custo)
+    ],
+    'sessao' => [
+        'cookie' => 'diztudo_sessao',
+        'dias'   => 30,
+    ],
+];

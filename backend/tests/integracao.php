@@ -1,0 +1,174 @@
+<?php
+declare(strict_types=1);
+
+// Teste ponta a ponta da API num Postgres LOCAL descartável (nunca no Neon de produção):
+//   DIZTUDO_TESTE_DONO='postgresql://dono:senha@127.0.0.1:5432/diztudo_teste?sslmode=disable' php tests/integracao.php
+// Monta as tabelas antigas (diztudo.estado com RLS forçado, neon_auth."user"), aplica as migrações 001 a 003,
+// cria o papel diztudo_api e exercita a API como o navegador faria (cookie, X-DizTudo, origem).
+require __DIR__ . '/../src/bootstrap.php';
+
+use DizTudo\App;
+use DizTudo\Application\Config;
+use DizTudo\Http\Request;
+use DizTudo\Http\Response;
+use DizTudo\Infra\Anthropic\Modelo;
+use DizTudo\Infra\Db\PdoDatabase;
+
+$urlDono = getenv('DIZTUDO_TESTE_DONO') ?: exit("defina DIZTUDO_TESTE_DONO (Postgres local de teste)\n");
+$u = parse_url($urlDono);
+if (!in_array($u['host'] ?? '', ['127.0.0.1', 'localhost'], true)) exit("só roda em Postgres local\n");
+
+$falhas = 0;
+$total = 0;
+function confere(bool $ok, string $nome, string $detalhe = ''): void
+{
+    global $falhas, $total;
+    $total++;
+    if (!$ok) {
+        $falhas++;
+        echo "FALHOU: $nome" . ($detalhe ? "\n  $detalhe" : '') . "\n";
+    }
+}
+
+// ------------------------------------------------------------------ banco: estrutura antiga + migrações
+$dono = new PdoDatabase($urlDono);
+foreach ([
+    'drop schema if exists diztudo cascade', 'drop schema if exists neon_auth cascade',
+    "do \$\$ begin if exists (select 1 from pg_roles where rolname = 'diztudo_api') then
+       execute 'drop owned by diztudo_api'; execute 'drop role diztudo_api'; end if; end \$\$",
+    'create schema neon_auth',
+    'create table neon_auth."user" (id uuid primary key, email text, name text)',
+    'create schema diztudo',
+    'create table diztudo.autorizados (email text)',
+    'create table diztudo.estado (user_id text primary key, dados jsonb, provas jsonb, atualizado_em timestamptz)',
+    'alter table diztudo.estado enable row level security', 'alter table diztudo.estado force row level security',
+    "insert into neon_auth.\"user\" values ('2344df81-7da3-48a1-ace0-29f88b63e357', 'Dono@Exemplo.com', 'Dono')",
+    "insert into diztudo.autorizados values ('convidado@exemplo.com')",
+    "insert into diztudo.estado values ('2344df81-7da3-48a1-ace0-29f88b63e357',
+       '{\"cargo\":\"Analista antigo\",\"banca\":\"cebraspe\",\"disc\":[],\"horas\":[4,2,2,2,2,2,4]}', '[]', now() - interval '1 hour')",
+] as $sql) $dono->execute($sql);
+foreach (['001_schema.sql', '002_estado_legado.sql'] as $m) {
+    passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
+        escapeshellarg(__DIR__ . "/../migrations/$m")), $rc);
+    confere($rc === 0, "migração $m");
+}
+$dono->execute("create role diztudo_api login password 'api'");
+passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
+    escapeshellarg(__DIR__ . '/../migrations/003_papel_api.sql')), $rc);
+confere($rc === 0, 'migração 003_papel_api.sql');
+
+$urlApi = preg_replace('#//[^@]+@#', '//diztudo_api:api@', $urlDono);
+$api = new PdoDatabase($urlApi);
+
+// o papel da API não enxerga o que não é dele
+foreach (['select * from neon_auth."user"', 'select * from diztudo.estado', 'insert into diztudo.autorizados values (\'x@y.z\')'] as $sql) {
+    try { $api->execute($sql); confere(false, "papel da API não pode: $sql"); }
+    catch (\Throwable) { confere(true, ''); }
+}
+
+// ------------------------------------------------------------------ API em processo, como o navegador a chama
+final class ModeloFalso implements Modelo
+{
+    public array $pedidos = [];
+    public function enviar(string $prompt): array
+    {
+        $this->pedidos[] = $prompt;
+        return ['texto' => str_contains($prompt, 'JSON') ? "Aqui está:\n```json\n{\"ok\":true}\n```" : 'Explicação simples.', 'entrada' => 10, 'saida' => 5];
+    }
+}
+$modelo = new ModeloFalso();
+$config = new Config(['app' => ['ambiente' => 'dev', 'base_path' => '/api/diztudo', 'url_frontend' => 'https://pessoal.kovags.com/diztudo/',
+    'origens' => ['https://pessoal.kovags.com'], 'dono_email' => 'dono@exemplo.com'], 'ia' => ['limite_diario' => 2]]);
+$app = new App($config, $api, $modelo);
+$semIa = new App($config, $api);
+
+$ORIGEM = 'https://pessoal.kovags.com';
+function chamar(App $app, string $m, string $c, ?string $corpo = null, array $cab = [], array $cookies = []): Response
+{
+    global $ORIGEM;
+    $cab = array_change_key_case($cab + ['origin' => $ORIGEM, 'x-diztudo' => '1', 'content-type' => 'application/json']);
+    $cab = array_filter($cab, fn($v) => $v !== null);
+    return $app->tratar(new Request($m, $c, [], $cab, $cookies, $corpo ?? '', '127.0.0.1'));
+}
+function cookieDe(Response $r): array
+{
+    foreach ($r->cookies as $c) if (preg_match('/^diztudo_sessao=([^;]+)/', $c, $m)) return ['diztudo_sessao' => $m[1]];
+    return [];
+}
+$corpo = fn(Response $r) => json_decode($r->corpo, true);
+$espera = function (int $status, Response $r, string $nome) {
+    confere($r->status === $status, $nome, "esperado $status, veio {$r->status}: " . substr($r->corpo, 0, 300));
+};
+
+$espera(200, chamar($app, 'GET', '/saude'), 'saúde');
+$espera(401, chamar($app, 'GET', '/estado'), 'sem sessão');
+$espera(403, chamar($app, 'POST', '/auth/dev', '{"email":"ninguem@exemplo.com"}'), 'e-mail sem acesso não entra');
+$espera(403, chamar($app, 'POST', '/auth/dev', '{"email":"dono@exemplo.com"}', ['x-diztudo' => null]), 'escrita sem X-DizTudo (CSRF)');
+$espera(403, chamar($app, 'POST', '/auth/dev', '{"email":"dono@exemplo.com"}', ['origin' => 'https://malicioso.example']), 'escrita de outra origem (CSRF)');
+
+$r = chamar($app, 'POST', '/auth/dev', '{"email":"Dono@Exemplo.com"}');
+$espera(200, $r, 'login dev do dono');
+$sessao = cookieDe($r);
+confere(str_contains($r->cookies[0] ?? '', 'HttpOnly') && str_contains($r->cookies[0], 'Path=/api/diztudo'), 'cookie HttpOnly no caminho da API');
+$token = $sessao['diztudo_sessao'] ?? '';
+$guardado = $dono->one('select token_hash from diztudo.sessoes limit 1');
+confere($guardado && $guardado['token_hash'] === hash('sha256', $token), 'banco guarda só o sha256 do token');
+
+$r = chamar($app, 'GET', '/eu', null, [], $sessao);
+$espera(200, $r, 'quem sou eu');
+confere(($corpo($r)['admin'] ?? null) === true && ($corpo($r)['ia'] ?? null) === true, 'dono é admin e a IA aparece ligada');
+confere(($corpo(chamar($semIa, 'GET', '/eu', null, [], $sessao))['ia'] ?? null) === false, 'sem chave, a IA aparece desligada');
+
+// virada: o estado antigo vem na primeira carga
+$r = chamar($app, 'GET', '/estado', null, [], $sessao);
+$espera(200, $r, 'carrega o estado');
+confere(($corpo($r)['dados']['cargo'] ?? '') === 'Analista antigo' && $corpo($r)['versao'] === 0, 'traz o estado da versão anterior');
+$e = json_decode($r->corpo);
+confere(is_object($e->dados) && is_array($e->provas), 'dados como objeto e provas como lista');
+
+$novo = '{"cargo":"Analista novo","banca":"cebraspe","disc":[],"horas":[4,2,2,2,2,2,4],"prof":{},"done":{}}';
+$r = chamar($app, 'PUT', '/estado/dados', $novo, [], $sessao);
+$espera(200, $r, 'grava os dados');
+confere(($corpo($r)['versao'] ?? 0) === 1, 'versão sobe a cada gravação');
+$espera(422, chamar($app, 'PUT', '/estado/dados', '{"horas":[1,2]}', [], $sessao), 'dados inválidos são recusados');
+$espera(400, chamar($app, 'PUT', '/estado/dados', '{x', [], $sessao), 'JSON quebrado');
+$espera(200, chamar($app, 'PUT', '/estado/provas', '[{"id":"g1","tipo":"gab","nome":"G","resp":{"1":"C"}}]', [], $sessao), 'grava as provas');
+$e = json_decode(chamar($app, 'GET', '/estado', null, [], $sessao)->corpo);
+confere($e->dados->cargo === 'Analista novo' && $e->provas[0]->resp->{'1'} === 'C' && is_object($e->dados->prof), 'lê o que gravou ({} continua {})');
+
+// versão antiga usada depois da API (mais nova): volta a valer; antes disso, a da API vale
+$dono->execute("update diztudo.estado set dados = '{\"cargo\":\"Antigo mais novo\"}', atualizado_em = now() + interval '1 minute'");
+confere(json_decode(chamar($app, 'GET', '/estado', null, [], $sessao)->corpo)->dados->cargo === 'Antigo mais novo', 'versão anterior mais nova prevalece');
+chamar($app, 'PUT', '/estado/dados', $novo, [], $sessao);
+$dono->execute("update diztudo.estado set atualizado_em = now() - interval '1 day'");
+confere(json_decode(chamar($app, 'GET', '/estado', null, [], $sessao)->corpo)->dados->cargo === 'Analista novo', 'gravação da API não é desfeita pela versão anterior');
+
+// cada um só vê o seu
+$conv = cookieDe(chamar($app, 'POST', '/auth/dev', '{"email":"convidado@exemplo.com"}'));
+$r = chamar($app, 'GET', '/estado', null, [], $conv);
+confere(($corpo($r)['dados'] ?? null) === [] && ($corpo(chamar($app, 'GET', '/eu', null, [], $conv))['admin'] ?? true) === false, 'convidado começa vazio e não é admin');
+$dono->execute("delete from diztudo.autorizados where email = 'convidado@exemplo.com'");
+$espera(401, chamar($app, 'GET', '/estado', null, [], $conv), 'acesso retirado derruba a sessão');
+
+// IA: chave só no servidor, JSON extraído, limite diário
+$r = chamar($app, 'POST', '/ia', '{"prompt":"Responda em JSON","json":true}', [], $sessao);
+$espera(200, $r, 'IA devolve JSON');
+confere(($corpo($r)['valor']['ok'] ?? null) === true && ($corpo($r)['restantes'] ?? null) === 1, 'JSON extraído e pedidos restantes');
+$r = chamar($app, 'POST', '/ia', '{"prompt":"Explique"}', [], $sessao);
+confere(($corpo($r)['texto'] ?? '') === 'Explicação simples.', 'IA devolve texto');
+$espera(429, chamar($app, 'POST', '/ia', '{"prompt":"De novo"}', [], $sessao), 'limite diário da IA');
+$espera(503, chamar($semIa, 'POST', '/ia', '{"prompt":"x"}', [], $sessao), 'sem chave a IA responde 503');
+$espera(401, chamar($app, 'POST', '/ia', '{"prompt":"x"}'), 'IA exige sessão');
+
+// sair apaga a sessão
+$espera(204, chamar($app, 'POST', '/auth/sair', null, [], $sessao), 'sair');
+$espera(401, chamar($app, 'GET', '/eu', null, [], $sessao), 'sessão encerrada');
+
+// CORS
+$r = chamar($app, 'OPTIONS', '/estado/dados');
+confere($r->status === 204 && ($r->cabecalhos['Access-Control-Allow-Origin'] ?? '') === $ORIGEM
+    && str_contains($r->cabecalhos['Access-Control-Allow-Headers'] ?? '', 'X-DizTudo'), 'preflight do CORS');
+$espera(403, chamar($app, 'OPTIONS', '/estado/dados', null, ['origin' => 'https://malicioso.example']), 'preflight de outra origem');
+
+echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
+exit($falhas ? 1 : 0);
