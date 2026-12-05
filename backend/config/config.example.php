@@ -10,7 +10,7 @@ return [
     ],
     'db' => [
         // 'pdo' (pdo_pgsql, porta 5432) ou 'neon_http' (HTTPS, porta 443; para hospedagens que bloqueiam a 5432)
-        'driver' => 'pdo',
+        'driver' => 'neon_http',   // a hospedagem do kovags.com não tem pdo_pgsql
         // papel diztudo_api (migração 003), não o dono do banco
         'url'    => 'postgresql://diztudo_api:SENHA@ep-little-poetry-b6g84hgd-pooler.c-2.sa-east-1.aws.neon.tech/neondb?sslmode=require',
     ],
