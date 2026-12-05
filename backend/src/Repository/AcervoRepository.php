@@ -1,0 +1,76 @@
+<?php
+declare(strict_types=1);
+
+namespace DizTudo\Repository;
+
+use DizTudo\Infra\Db\Database;
+use DizTudo\Infra\Db\Json;
+
+final class AcervoRepository
+{
+    public function __construct(private readonly Database $db)
+    {
+    }
+
+    /** Grava o concurso e seus arquivos de uma vez (uma consulta por concurso). Arquivos já extraídos não mudam. */
+    public function gravarEvento(array $evento, array $arquivos): void
+    {
+        $this->db->execute(
+            "insert into diztudo.acervo_eventos (banca, codigo, id_evento, nome, nome_abreviado, ano, fase, cargos, atualizado_em)
+             values ('cebraspe', ?, ?, ?, ?, ?, ?, ?::jsonb, now())
+             on conflict (banca, codigo) do update set id_evento = excluded.id_evento, nome = excluded.nome,
+               nome_abreviado = excluded.nome_abreviado, ano = excluded.ano, fase = excluded.fase, cargos = excluded.cargos, atualizado_em = now()",
+            [$evento['codigo'], $evento['id_evento'], $evento['nome'], $evento['nome_abreviado'], $evento['ano'], $evento['fase'],
+                Json::codificar($evento['cargos'])]);
+        if (!$arquivos) return;
+        $this->db->execute(
+            "insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, descricao, tipo, data_arquivo, url, status)
+             select 'cebraspe', ?, a.nome_arquivo, a.descricao, a.tipo, a.data_arquivo::timestamptz, a.url, a.status
+             from jsonb_to_recordset(?::jsonb) as a(nome_arquivo text, descricao text, tipo text, data_arquivo text, url text, status text)
+             on conflict (banca, evento, nome_arquivo) do update set descricao = excluded.descricao, tipo = excluded.tipo,
+               data_arquivo = excluded.data_arquivo, url = excluded.url
+             where diztudo.acervo_arquivos.status <> 'extraido'",
+            [$evento['codigo'], Json::codificar($arquivos)]);
+    }
+
+    /** Concursos já atualizados nas últimas $horas horas (para retomar o catálogo de onde parou). @return array<string,true> */
+    public function atualizadosDesde(int $horas): array
+    {
+        $r = [];
+        foreach ($this->db->query("select codigo from diztudo.acervo_eventos where atualizado_em > now() - (? || ' hours')::interval", [(string)$horas]) as $l) $r[$l['codigo']] = true;
+        return $r;
+    }
+
+    /** @return list<array{id:string,url:string,evento:string,nome_arquivo:string}> */
+    public function pendentes(int $n): array
+    {
+        return $this->db->query(
+            "select id, url, evento, nome_arquivo from diztudo.acervo_arquivos
+             where status = 'pendente' and tentativas < 3
+             order by (tipo = 'prova_objetiva') desc, data_arquivo desc nulls last, id limit ?", [$n]);
+    }
+
+    public function gravarTexto(string $id, string $texto, int $paginas, int $bytes, string $sha256): void
+    {
+        $this->db->execute(
+            "update diztudo.acervo_arquivos set status = 'extraido', texto = ?, paginas = ?, bytes = ?, sha256 = ?, erro = null,
+               extraido_em = now(), tentativas = tentativas + 1 where id = ?", [$texto, $paginas, $bytes, $sha256, $id]);
+    }
+
+    public function registrarFalha(string $id, string $erro): void
+    {
+        $this->db->execute(
+            "update diztudo.acervo_arquivos set tentativas = tentativas + 1, erro = ?,
+               status = case when tentativas + 1 >= 3 then 'falhou' else 'pendente' end where id = ?", [mb_substr($erro, 0, 500), $id]);
+    }
+
+    public function resumo(): array
+    {
+        return [
+            'eventos' => (int)($this->db->one('select count(*) as n from diztudo.acervo_eventos')['n'] ?? 0),
+            'arquivos' => $this->db->query(
+                'select tipo, status, count(*) as n, coalesce(sum(length(texto)), 0) as caracteres
+                 from diztudo.acervo_arquivos group by tipo, status order by tipo, status'),
+        ];
+    }
+}

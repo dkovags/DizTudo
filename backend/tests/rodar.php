@@ -6,6 +6,7 @@ declare(strict_types=1);
 require __DIR__ . '/../src/bootstrap.php';
 
 use DizTudo\Domain\ErroValidacao;
+use DizTudo\Domain\RegrasAcervo;
 use DizTudo\Domain\RegrasEstado;
 use DizTudo\Domain\RegrasIa;
 use DizTudo\Http\HttpException;
@@ -96,6 +97,22 @@ $g = ClienteGemini::lerResposta(['candidates' => [['content' => ['parts' => [['t
     'usageMetadata' => ['promptTokenCount' => 12, 'candidatesTokenCount' => 7]]);
 igual($g, ['texto' => '{"a":1}', 'entrada' => 12, 'saida' => 7], 'Gemini: junta as partes e ignora o raciocínio');
 lanca(fn() => ClienteGemini::lerResposta(['candidates' => [['finishReason' => 'SAFETY']]]), ErroIa::class, 'Gemini: resposta bloqueada vira erro');
+
+// ------------------------------------------------------------------ acervo
+foreach ([
+    ['PROVA OBJETIVA  – CONHECIMENTOS BÁSICOS – CARGOS 1 E 2', 'prova_objetiva'],
+    ['GABARITO DEFINITIVO – CONHECIMENTOS ESPECÍFICOS – CARGO 1', 'gabarito_definitivo'],
+    ['Gabarito preliminar - cargo 3', 'gabarito_preliminar'],
+    ['PADRÃO DEFINITIVO DE RESPOSTA - PROVA DISCURSIVA - CARGO 1', 'padrao_resposta'],
+    ['PROVA DISCURSIVA', 'discursiva'],
+    ['Caderno de provas – Cargo 5', 'prova_objetiva'],
+    ['Edital nº 15 - Inclusão de candidato sub judice.', 'outro'],
+] as [$d, $t]) igual(RegrasAcervo::tipo($d), $t, "tipo do arquivo: $d");
+igual(RegrasAcervo::url('TST_23', '918_TST_SERVIDOR_CB1_01.PDF'), 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/918_TST_SERVIDOR_CB1_01.PDF', 'endereço oficial do arquivo');
+igual(RegrasAcervo::data('19/02/2024 15:10'), '2024-02-19 15:10:00-03', 'data do arquivo');
+igual(RegrasAcervo::data('ontem'), null, 'data inválida');
+confere(RegrasAcervo::urlPermitida('https://cdn.cebraspe.org.br/concursos/X/arquivos/a.pdf') && !RegrasAcervo::urlPermitida('https://cdn.cebraspe.org.br.malicioso.example/a.pdf')
+    && !RegrasAcervo::urlPermitida('http://cdn.cebraspe.org.br/a.pdf'), 'só baixa do domínio oficial, por HTTPS');
 
 // ------------------------------------------------------------------ roteador
 $r = new Router();

@@ -43,6 +43,14 @@ Escritas exigem a origem do app e o cabeçalho `X-DizTudo: 1` (proteção contra
 O plano de estudos continua sendo calculado no navegador (`js/dominio`), porque é pessoal e precisa responder na hora;
 o servidor guarda o documento e garante que ele tem a forma esperada.
 
+## Acervo de provas (Cebraspe)
+
+`bin/acervo.php` copia o catálogo oficial da Cebraspe (concursos e arquivos, pela API pública do site) para
+`diztudo.acervo_eventos` e `diztudo.acervo_arquivos`, e extrai aos poucos o texto dos cadernos de prova objetiva e dos
+gabaritos (`pdftotext`). Os PDFs continuam no site oficial (`url`); só se baixa de `cdn.cebraspe.org.br`.
+Roda pelo cron do cPanel: `php bin/acervo.php trabalhar` (catálogo uma vez por dia; extração do que couber).
+Outros comandos: `sondar`, `catalogo`, `extrair N`, `resumo`.
+
 ## Rodar local
 
 ```bash

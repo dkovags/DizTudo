@@ -57,6 +57,10 @@ passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escape
     escapeshellarg(__DIR__ . '/../migrations/003_papel_api.sql')), $rc);
 confere($rc === 0, 'migração 003_papel_api.sql');
 
+passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
+    escapeshellarg(__DIR__ . '/../migrations/004_acervo.sql')), $rc);
+confere($rc === 0, 'migração 004_acervo.sql');
+
 $urlApi = preg_replace('#//[^@]+@#', '//diztudo_api:api@', $urlDono);
 $api = new PdoDatabase($urlApi);
 
@@ -169,6 +173,25 @@ $r = chamar($app, 'OPTIONS', '/estado/dados');
 confere($r->status === 204 && ($r->cabecalhos['Access-Control-Allow-Origin'] ?? '') === $ORIGEM
     && str_contains($r->cabecalhos['Access-Control-Allow-Headers'] ?? '', 'X-DizTudo'), 'preflight do CORS');
 $espera(403, chamar($app, 'OPTIONS', '/estado/dados', null, ['origin' => 'https://malicioso.example']), 'preflight de outra origem');
+
+// acervo: catálogo idempotente, fila de extração e texto gravado (com o papel da API)
+$acervo = new DizTudo\Repository\AcervoRepository($api);
+$ev = ['codigo' => 'TST_23', 'id_evento' => 2019, 'nome' => 'TRIBUNAL SUPERIOR DO TRABALHO', 'nome_abreviado' => 'TST 23', 'ano' => 2023, 'fase' => 'encerrado', 'cargos' => [['area' => 'CARGO 1']]];
+$arqs = [
+    ['nome_arquivo' => 'P1.PDF', 'descricao' => 'PROVA OBJETIVA', 'tipo' => 'prova_objetiva', 'data_arquivo' => '2024-02-19 15:10:00-03', 'url' => 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/P1.PDF', 'status' => 'pendente'],
+    ['nome_arquivo' => 'G1.PDF', 'descricao' => 'GABARITO DEFINITIVO', 'tipo' => 'gabarito_definitivo', 'data_arquivo' => null, 'url' => 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/G1.PDF', 'status' => 'pendente'],
+    ['nome_arquivo' => 'E1.PDF', 'descricao' => 'Edital', 'tipo' => 'outro', 'data_arquivo' => null, 'url' => 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/E1.PDF', 'status' => 'ignorado'],
+];
+$acervo->gravarEvento($ev, $arqs);
+$p = $acervo->pendentes(10);
+confere(count($p) === 2 && $p[0]['nome_arquivo'] === 'P1.PDF', 'fila de extração começa pelas provas objetivas');
+$acervo->gravarTexto((string)$p[0]['id'], 'Texto da prova', 3, 1234, str_repeat('a', 64));
+$acervo->gravarEvento($ev, $arqs);
+$r = $dono->one("select status, texto from diztudo.acervo_arquivos where nome_arquivo = 'P1.PDF'");
+confere($r['status'] === 'extraido' && $r['texto'] === 'Texto da prova', 'atualizar o catálogo não apaga o texto extraído');
+confere(isset($acervo->atualizadosDesde(1)['TST_23']), 'catálogo retoma de onde parou');
+$acervo->registrarFalha((string)$p[1]['id'], 'x'); $acervo->registrarFalha((string)$p[1]['id'], 'x'); $acervo->registrarFalha((string)$p[1]['id'], 'x');
+confere(($dono->one("select status from diztudo.acervo_arquivos where nome_arquivo = 'G1.PDF'")['status'] ?? '') === 'falhou', 'três falhas tiram o arquivo da fila');
 
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);
