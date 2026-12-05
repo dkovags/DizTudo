@@ -4,8 +4,8 @@ return [
     'app' => [
         'ambiente'     => 'producao',                        // 'dev' libera POST /auth/dev (login sem Google) e cookie sem Secure
         'base_path'    => '/api/diztudo',                    // caminho da API no domínio
-        'url_frontend' => 'https://pessoal.kovags.com/diztudo/',
-        'origens'      => ['https://pessoal.kovags.com'],    // CORS e destino permitido depois do login
+        'url_frontend' => 'https://diztudo.kovags.com/',
+        'origens'      => ['https://diztudo.kovags.com', 'https://pessoal.kovags.com'],    // CORS e destino permitido depois do login
         'dono_email'   => 'kovags@gmail.com',                // sempre tem acesso; os demais vêm de diztudo.autorizados
     ],
     'db' => [

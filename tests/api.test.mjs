@@ -13,6 +13,10 @@ test('virada: sem ?api usa a versão anterior até API_LIGADA; ?api=1 testa a AP
   assert.equal(apiEscolhida(loc('https://pessoal.kovags.com/diztudo/?api=0')), null);
 });
 
+test('diztudo.kovags.com sempre usa a API', () => {
+  assert.equal(apiEscolhida(loc('https://diztudo.kovags.com/')), API_PADRAO);
+});
+
 test('endereço de API arbitrário só em localhost', () => {
   assert.equal(apiEscolhida(loc('http://127.0.0.1:8765/diztudo/?api=http://127.0.0.1:8099/api/diztudo/')), 'http://127.0.0.1:8099/api/diztudo');
   assert.notEqual(apiEscolhida(loc('https://pessoal.kovags.com/diztudo/?api=https://malicioso.example')), 'https://malicioso.example');

@@ -2,7 +2,7 @@
 
 Mesmo padrão da API do SplitApp: PHP 8.1 ou superior, sem *framework* e sem dependências de produção. Extensões:
 `curl`, `json`, `mbstring` e, para o driver `pdo`, `pdo_pgsql`. A interface fica no GitHub Pages
-(`pessoal.kovags.com/diztudo/`) e fala só com esta API (`kovags.com/api/diztudo`), que é a única a acessar o banco
+(`diztudo.kovags.com`) e fala só com esta API (`kovags.com/api/diztudo`), que é a única a acessar o banco
 e a IA.
 
 ```
@@ -46,12 +46,12 @@ o servidor guarda o documento e garante que ele tem a forma esperada.
 ## Rodar local
 
 ```bash
-cd diztudo/backend
+cd backend
 php tests/rodar.php                                       # regras
 DIZTUDO_TESTE_DONO='postgresql://dono:senha@127.0.0.1:5432/teste?sslmode=disable' php tests/integracao.php
 cp config/config.example.php config/config.php            # ambiente 'dev', origens ['http://127.0.0.1:8765']
 php -S 127.0.0.1:8099 public/index.php                    # API
-cd ../.. && python3 -m http.server 8765 --bind 127.0.0.1  # http://127.0.0.1:8765/diztudo/?api=http://127.0.0.1:8099/api/diztudo
+cd .. && python3 -m http.server 8765 --bind 127.0.0.1     # http://127.0.0.1:8765/?api=http://127.0.0.1:8099/api/diztudo
 ```
 
 O teste de integração apaga e recria os schemas `diztudo` e `neon_auth` do banco indicado: use só um Postgres local.
@@ -63,8 +63,8 @@ O teste de integração apaga e recria os schemas `diztudo` e `neon_auth` do ban
    * Rode `migrations/003_papel_api.sql` com o dono do banco (ou cole no SQL Editor do Neon).
 2. **Google**: dá para usar o mesmo cliente OAuth do SplitApp. No Google Cloud Console, em Credenciais, abra o cliente
    e acrescente o URI de redirecionamento `https://kovags.com/api/diztudo/auth/google/retorno`.
-3. **Hospedagem** (cPanel → Git Version Control): clone `dkovags/portal-pessoal` e use *Deploy HEAD Commit*. O
-   `.cpanel.yml` da raiz do repositório copia `diztudo/backend` para `public_html/api/diztudo/`.
+3. **Hospedagem** (cPanel → Git Version Control): clone `dkovags/DizTudo` e use *Deploy HEAD Commit*. O
+   `.cpanel.yml` da raiz do repositório copia `backend/` para `public_html/api/diztudo/`.
    * Crie `public_html/api/diztudo/config/config.php` a partir do exemplo, com a string do papel `diztudo_api`, o
      `client_id`/`client_secret` do Google e `ambiente = producao`. Permissão `600`.
    * A hospedagem do kovags.com não tem `pdo_pgsql`: use `'driver' => 'neon_http'` (HTTPS, porta 443).
@@ -74,7 +74,7 @@ O teste de integração apaga e recria os schemas `diztudo` e `neon_auth` do ban
 
 ## Virada
 
-1. Abra `https://pessoal.kovags.com/diztudo/?api=1`: a interface usa a API. Na primeira carga, a API traz o estado
+1. Em `https://diztudo.kovags.com` a interface sempre usa a API (no endereço antigo, só com `?api=1`). Na primeira carga, a API traz o estado
    gravado pela versão anterior (função `diztudo.estado_legado`). Enquanto a API não gravar nada, ou se a versão
    anterior for usada depois, a API volta a trazer o estado antigo; depois que a API grava, a cópia dela vale.
 2. Confirmado o funcionamento, `API_LIGADA = true` em `js/dados/api.js`: todo acesso passa a usar a API.

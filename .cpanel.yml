@@ -1,0 +1,11 @@
+# Implantação da API do DizTudo no kovags.com (cPanel → Controle de Versão do Git → Deploy HEAD Commit).
+# Só o backend vai para a hospedagem; a interface fica no GitHub Pages (diztudo.kovags.com).
+# O config/config.php não está no Git: fica no servidor (permissão 600) e não é sobrescrito aqui.
+deployment:
+  tasks:
+    - export DEPLOYPATH=/home/kovagsco/public_html/api/diztudo/
+    - /bin/mkdir -p ${DEPLOYPATH}config
+    - /bin/cp -R backend/src backend/bin backend/public $DEPLOYPATH
+    - /bin/cp backend/.htaccess $DEPLOYPATH
+    - /bin/cp backend/config/config.example.php ${DEPLOYPATH}config/
+    - /bin/sh -c "echo $(git rev-parse --short HEAD) $(date '+%F %T') > ${DEPLOYPATH}versao.txt"

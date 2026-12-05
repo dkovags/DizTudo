@@ -13,6 +13,7 @@ export function apiEscolhida(loc = location) {
   const pedida = q.get('api');
   if (local && pedida && /^https?:\/\//.test(pedida)) return pedida.replace(/\/$/, '');
   if (pedida === '0') return null;
+  if (loc.hostname === 'diztudo.kovags.com') return API_PADRAO;   // endereço próprio: sempre pela API
   return API_LIGADA || pedida === '1' ? API_PADRAO : null;
 }
 

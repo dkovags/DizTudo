@@ -1,0 +1,5 @@
+# GitHub Pages: publica a interface. A API (backend/) roda no kovags.com, implantada pelo .cpanel.yml.
+exclude:
+  - backend
+  - tests
+  - README.md
