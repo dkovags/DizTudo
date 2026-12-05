@@ -125,10 +125,11 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 <section class="band" id="plano" hidden>
   <h2 id="planoTit">Plano da semana</h2>
   <div class="kpi" id="kpis"></div>
+  <div class="row"><label for="foco" style="margin:0">Priorizar</label><select id="foco" style="width:auto"><option value="fraco">o que eu sei menos</option><option value="equilibrio">equilíbrio entre peso e domínio</option><option value="cai">o que mais cai na prova</option></select></div>
   <p class="small mute" id="fase"></p>
   <div class="plan" id="semana"></div>
   <h3>Prioridade dos tópicos</h3>
-  <p class="small mute">prioridade = peso no edital × incidência × (1 − domínio) × esforço. <span id="incSrc"></span></p>
+  <p class="small mute"><span id="formula"></span> <span id="incSrc"></span></p>
   <div class="scroll"><table><thead><tr><th>Tópico</th><th>Disciplina</th><th class="n">Domínio</th><th class="n">Prioridade</th></tr></thead><tbody id="prioBody"></tbody></table></div>
 </section>
 
@@ -292,7 +293,8 @@ function salvarP(){incCache=undefined;REMOTO.salvar('provas',P);return true}
 function incid(){if(incCache!==undefined)return incCache;const c={};let tot=0,np=0;P.forEach(p=>{if(p.tipo!=='prova')return;np++;p.itens.forEach(it=>{if(it.top){c[it.top]=(c[it.top]||0)+1;tot++}})});return incCache=tot>=30?{c,tot,np}:null}
 function topicos(){const a=[],I=incid();let nt=0;S.disc.forEach(d=>nt+=d.top.length);
   S.disc.forEach((d,i)=>d.top.forEach(t=>{const id=tid(d,t),p=prof(d,t),peso=d.q/d.top.length,esf=d.material?1:1.25;
-    const inc=I?Math.min(2.5,Math.max(0.5,((I.c[id]||0)/I.tot)*nt)):t.inc;a.push({d,t,i,id,p,inc,prio:peso*inc*(1-p)*esf})}));return a}
+    const inc=I?Math.min(2.5,Math.max(0.5,((I.c[id]||0)/I.tot)*nt)):t.inc,f=S.foco||'fraco',prio=f==='fraco'?Math.sqrt(peso*inc)*Math.pow(1-p,2)*esf:f==='cai'?peso*inc*Math.sqrt(1-p)*esf:peso*inc*(1-p)*esf;a.push({d,t,i,id,p,inc,prio})}));return a}
+const FORMULAS={fraco:'Foco no que você sabe menos: prioridade = √(peso × incidência) × (1 − domínio)² × esforço. Tópicos fracos sobem mesmo com peso menor.',equilibrio:'Equilíbrio: prioridade = peso × incidência × (1 − domínio) × esforço.',cai:'Foco no que mais cai: prioridade = peso × incidência × √(1 − domínio) × esforço. Tópicos de maior peso ficam no topo mesmo quando você já vai bem neles.'};
 
 // tabs
 let aba='edital';
@@ -344,10 +346,13 @@ function plano(){
 function rPlano(){
   const P=plano(),tot=S.horas.reduce((a,b)=>a+b,0);
   $('kpis').innerHTML=`<div><b>${P.falta!=null?P.falta:'–'}</b>dias até a prova</div><div><b>${tot}h</b>por semana</div><div><b>${P.tops.length}</b>tópicos no edital</div><div><b>${pct(P.tops.reduce((a,t)=>a+t.p,0)/Math.max(1,P.tops.length))}</b>domínio médio estimado</div>`;
+  $('foco').value=S.foco||'fraco';$('formula').textContent=FORMULAS[S.foco||'fraco'];
   const I=incid();$('incSrc').textContent=I?`Incidência calculada a partir de ${I.tot} itens classificados de ${I.np} provas reais.`:'Incidência estimada pelos asteriscos do edital. Importe provas reais na aba Provas para calcular a incidência de verdade.';
   $('fase').textContent=P.reta?'Fase: reta final – mais revisões e questões, menos teoria nova.':'Fase: construção de base – teoria seguida de questões, com revisões em 1, 7 e 30 dias.';
+  if(!Object.keys(S.prof).length)$('fase').textContent+=' Enquanto você não responde questões, o domínio vem da autoavaliação da aba Perfil; ajuste-a para o plano refletir o que você sabe menos.';
   $('semana').innerHTML=P.dias.map(d=>`<div class="day"><h3>${DIAS[d.dia.getDay()]} ${d.dia.getDate()}/${d.dia.getMonth()+1}</h3>${d.prova?'<p class="no">Dia da prova</p>':''}${d.blocos.length?d.blocos.map((b,j)=>{const id=d.key+'|'+b.t.id+'|'+j;return`<div class="blk"><span class="t">${Math.floor(b.hora/60)}h${String(b.hora%60).padStart(2,'0')}</span><span><span class="dot" style="background:${CORES[b.t.i%8]}"></span>${esc(b.t.t.nome)}<br><span class="k">${b.tipo} · ${b.dur} min</span></span><input type="checkbox" data-done="${esc(id)}" data-top="${esc(b.t.id)}" data-day="${d.key}" ${S.done[id]?'checked':''} aria-label="Concluído"></div>`}).join(''):(d.prova?'':'<p class="small mute">Sem horas disponíveis.</p>')}</div>`).join('');
   $('prioBody').innerHTML=[...P.tops].sort((a,b)=>b.prio-a.prio).map(t=>`<tr><td>${esc(t.t.nome)}${t.inc>1.2?' <span class="small mute">alta incidência</span>':''}</td><td><span class="dot" style="background:${CORES[t.i%8]}"></span>${esc(t.d.nome)}</td><td class="n">${pct(t.p)}</td><td class="n">${t.prio.toFixed(2)}</td></tr>`).join('')}
+$('foco').addEventListener('change',()=>{S.foco=$('foco').value;salvar();rPlano()});
 $('semana').addEventListener('change',e=>{const id=e.target.dataset.done;if(!id)return;const top=e.target.dataset.top,day=e.target.dataset.day;
   if(e.target.checked){S.done[id]=1;(S.estudos[top]=S.estudos[top]||[]);if(!S.estudos[top].includes(day))S.estudos[top].push(day)}else{delete S.done[id];if(S.estudos[top])S.estudos[top]=S.estudos[top].filter(x=>x!==day)}salvar()});
 
