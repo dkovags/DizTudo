@@ -142,7 +142,7 @@ foreach ([['Provas aplicadas', 'prova_objetiva'], ['Gabarito definitivo (prova o
     ['Resultado definitivo (prova objetiva)', 'edital_outro'], ['Análise de recursos (gabarito preliminar prova objetiva)', 'edital_outro'],
     ['Padrão definitivo de resposta (prova discursiva)', 'padrao_resposta'], ['Comunicado (local de prova)', 'edital_outro'],
     ['Edital nº 5 (convocação para a perícia)', 'edital_outro']] as [$rot, $t]) igual(RegrasAcervo::tipoQuadrix($rot), $t, "tipo Quadrix: $rot");
-confere(RegrasAcervo::urlPermitida('https://anexos-r2.selecao.net.br/uploads/861/concursos/3050/anexos/x.zip') && !RegrasAcervo::urlPermitida('https://anexos-r2.selecao.net.br/admin'), 'Quadrix: só os anexos públicos');
+confere(RegrasAcervo::urlPermitida('https://anexos-r2.selecao.net.br/uploads/861/concursos/3050/anexos/x.zip') && RegrasAcervo::urlPermitida('https://anexos.cdn.selecao.net.br/uploads/861/concursos/11/anexos/y.pdf') && !RegrasAcervo::urlPermitida('https://anexos-r2.selecao.net.br/admin'), 'Quadrix: só os anexos públicos (dois CDNs)');
 igual(RegrasAcervo::statusInicial('prova_objetiva', 'x.zip'), ['status' => 'pendente', 'pdf_status' => 'pendente'], 'ZIP de provas entra na fila');
 igual(RegrasAcervo::statusInicial('gabarito', 'x.zip'), ['status' => 'ignorado', 'pdf_status' => 'ignorado'], 'outros ZIPs só no catálogo');
 igual(RegrasAcervo::url('TST_23', '918_TST_SERVIDOR_CB1_01.PDF'), 'https://cdn.cebraspe.org.br/concursos/TST_23/arquivos/918_TST_SERVIDOR_CB1_01.PDF', 'endereço oficial do arquivo');

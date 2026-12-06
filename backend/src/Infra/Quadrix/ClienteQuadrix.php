@@ -8,7 +8,7 @@ use DizTudo\Domain\RegrasAcervo;
 /**
  * Leitura do site do Instituto Quadrix (quadrix.org.br). A lista de concursos encerrados é paginada
  * (/?situacao=3&pg=N, com 4 destaques repetidos em toda página) e cada concurso lista seus anexos
- * (editais, gabaritos e o ZIP "Provas aplicadas") em anexos-r2.selecao.net.br. O robots.txt libera o site
+ * (editais, gabaritos e o ZIP "Provas aplicadas") em anexos-r2.selecao.net.br ou anexos.cdn.selecao.net.br. O robots.txt libera o site
  * para agentes em geral; o cliente se identifica e espera entre as requisições.
  */
 final class ClienteQuadrix
@@ -40,7 +40,7 @@ final class ClienteQuadrix
         $arquivos = [];
         foreach ($d->getElementsByTagName('a') as $a) {
             $href = (string)$a->getAttribute('href');
-            if (!preg_match('#^https://anexos-r2\.selecao\.net\.br/uploads/[^?\#]+\.(pdf|zip)$#i', $href)) continue;
+            if (!preg_match('#^https://anexos(-r2|\.cdn)\.selecao\.net\.br/uploads/[^?\#]+\.(pdf|zip)$#i', $href)) continue;   // dois CDNs, conforme a época
             $rotulo = trim((string)preg_replace('/\s+/u', ' ', $a->textContent));
             if ($rotulo === '') continue;   // o ícone ao lado repete o mesmo link
             $nomeArq = basename((string)parse_url($href, PHP_URL_PATH));

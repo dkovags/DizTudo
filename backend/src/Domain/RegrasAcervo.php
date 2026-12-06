@@ -65,7 +65,7 @@ final class RegrasAcervo
         return ($u['host'] ?? '') === 'cdn.cebraspe.org.br'
             || (($u['host'] ?? '') === 'conhecimento.fgv.br' && str_starts_with($u['path'] ?? '', '/sites/default/files/'))
             || (($u['host'] ?? '') === 'www.estudegratis.com.br' && str_starts_with($u['path'] ?? '', '/images/provas/'))
-            || (($u['host'] ?? '') === 'anexos-r2.selecao.net.br' && str_starts_with($u['path'] ?? '', '/uploads/'));
+            || (in_array($u['host'] ?? '', ['anexos-r2.selecao.net.br', 'anexos.cdn.selecao.net.br'], true) && str_starts_with($u['path'] ?? '', '/uploads/'));
     }
 
     /**
