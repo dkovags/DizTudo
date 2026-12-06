@@ -22,7 +22,9 @@ final class RegrasAcervo
      * Último ano buscado no agregador, para bancas cujo site oficial cobre os concursos recentes: evita o mesmo concurso
      * duas vezes (o que inflaria as questões "repetidas"). O site da Cebraspe lista os concursos a partir de 2015.
      */
-    public const AGREGADOR_ATE_ANO = ['cebraspe' => 2014];
+    public const AGREGADOR_ATE_ANO = ['cebraspe' => 2014, 'iades' => 2019];
+    /** Primeiro ano lido no site oficial das bancas que também vêm do agregador (o agregador cobre até o ano anterior). */
+    public const OFICIAL_DESDE_ANO = ['iades' => 2020];
 
     /** @return list<string> */
     public static function tagsAgregador(string $banca): array
@@ -104,6 +106,7 @@ final class RegrasAcervo
             || (($u['host'] ?? '') === 'conhecimento.fgv.br' && str_starts_with($u['path'] ?? '', '/sites/default/files/'))
             || (($u['host'] ?? '') === 'www.estudegratis.com.br' && str_starts_with($u['path'] ?? '', '/images/provas/'))
             || (in_array($u['host'] ?? '', ['anexos-r2.selecao.net.br', 'anexos.cdn.selecao.net.br'], true) && str_starts_with($u['path'] ?? '', '/uploads/'))
+            || (in_array($u['host'] ?? '', ['www.iades.com.br', 'iades.com.br'], true) && str_starts_with($u['path'] ?? '', '/inscricao/upload/'))
             || (($u['host'] ?? '') === 'concursos.cesgranrio.org.br' && str_starts_with($u['path'] ?? '', '/media/') && preg_match('/\.pdf$/i', $u['path'] ?? ''));
     }
 
@@ -203,5 +206,35 @@ final class RegrasAcervo
         if (preg_match('/(20\d{2})(?!\d)/', $codigo, $m)) return (int)$m[1];
         if (preg_match('/(?<!\d)(1[5-9]|2\d)$/', $codigo, $m)) return 2000 + (int)$m[1];
         return null;
+    }
+
+    /**
+     * Tipo de um arquivo do site do IADES pelo rótulo ("Prova objetiva aplicada em 17/05", "Gabarito definitivo da prova
+     * objetiva", "Edital nº 12, de 11 de novembro de 2026", "Retificação do Edital nº 1"). Resultados, convocações, comunicados e
+     * formulários ficam só no catálogo. O edital de abertura é decidido depois (o normativo mais antigo do concurso).
+     */
+    public static function tipoIades(string $rotulo): string
+    {
+        $r = mb_strtoupper($rotulo);
+        if (preg_match('/RESULTADO|RELA[ÇC][ÃA]O|CONVOCA|COMUNICADO|HOMOLOGA|CLASSIFICA|FORMUL[ÁA]RIO|LOCA(L|IS) D|GRADE|REGULAMENTO|INSTRU[ÇC]|DISCIPLINAS|AULA|INSCRI|ISEN[ÇC]|ATENDIMENTO|CRONOGRAMA|EXTRATO|DI[ÁA]RIO OFICIAL|RECURSO/u', $r)) return 'edital_outro';
+        if (str_contains($r, 'PADR') && str_contains($r, 'RESPOSTA')) return 'padrao_resposta';
+        if (str_contains($r, 'GABARITO')) return preg_match('/DEFINITIV|FINAL|AP[ÓO]S RECURSO/u', $r) ? 'gabarito_definitivo' : 'gabarito_preliminar';
+        if (preg_match('/\bPROVAS?\b|CADERNO/u', $r)) return preg_match('/DISCURSIVA|REDA[ÇC][ÃA]O/u', $r) ? 'discursiva' : 'prova_objetiva';
+        if (preg_match('/RETIFICA/u', $r) && str_contains($r, 'EDITAL')) return 'edital_retificacao';
+        return 'edital_outro';
+    }
+
+    /** Edital normativo do IADES ("Edital nº 12, de 11/11/2026", "Edital Normativo"), candidato a edital de abertura. */
+    public static function editalNormativoIades(string $rotulo): bool
+    {
+        $r = mb_strtoupper($rotulo);
+        return (bool)preg_match('/^(EDITAL|EDIAL)\b/u', $r) && !preg_match('/RETIFICA|RESULTADO|CONVOCA|EXTRATO|COMPLEMENTAR/u', $r);
+    }
+
+    /** Concurso do site oficial entra no acervo? (os anos anteriores vêm do agregador) */
+    public static function aceitaDoOficial(string $banca, ?int $ano): bool
+    {
+        $desde = self::OFICIAL_DESDE_ANO[$banca] ?? null;
+        return $desde === null || $ano === null || $ano >= $desde;
     }
 }
