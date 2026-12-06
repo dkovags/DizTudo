@@ -227,6 +227,7 @@ igual([$ap('Tribunal de Contas do Estado da Paraíba'), $ap('TCE-PB'), $ap('Trib
 igual([$ap('MPE', null, 'AL'), $ap('MPE-AL'), $ap('TRE'), $ap('Supremo Tribunal Federal', 'STF'), $ap('Câmara de Belo Horizonte', null, 'MG'), $ap('Tribunal de Justiça do Estado de Pernambuco')],
     [['mpeal'], ['mpeal'], [], ['supremotribunalfederal', 'stf'], ['camaradebelohorizontemg'], ['tribunaldejusticadoestadodepernambuco', 'tjepe', 'tjpe']],
     'apelidos: UF junto da sigla, sigla ambígua sem UF descartada, órgão municipal só pelo nome');
+igual(array_map([\DizTudo\Domain\RegrasQuestoes::class, 'resposta'], ['a', ' C ', 'X', 'F', '', null, 'CERTO']), ['A', 'C', 'X', null, null, null, null], 'gabarito: só A a E e X, em maiúscula');
 igual([$ap('2019'), $ap('123', '45')], [[], []], 'apelidos: só algarismos não identificam órgão (e não viram chave numérica)');
 
 confere(RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/images/provas/prova-x.pdf') && !RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/minha-conta/'), 'agregador: só os arquivos públicos de provas');

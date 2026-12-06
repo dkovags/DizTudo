@@ -95,9 +95,10 @@ final class ClassificacaoService
             }
             $r['cadernos']++;
             $r['questoes'] += count($lista);
-            // piloto do caderno de questões: guarda o texto das questões das disciplinas com assuntos, com o gabarito se já houver
+            // caderno de questões: guarda o texto de todas as questões com disciplina reconhecida (antes, só as das disciplinas com
+            // lista de assuntos), com o gabarito se já houver
             if ($this->itens) {
-                $doPiloto = array_values(array_filter($lista, fn($q) => isset(RegrasQuestoes::assuntos()[$q['disciplina'] ?? ''])));
+                $doPiloto = array_values(array_filter($lista, fn($q) => isset(RegrasQuestoes::disciplinas()[$q['disciplina'] ?? ''])));
                 if ($doPiloto) {
                     $resp = $this->gabarito($c, array_column($lista, 'n'));
                     foreach ($doPiloto as $k => $q) $doPiloto[$k]['gabarito'] = $resp[$q['n']] ?? null;

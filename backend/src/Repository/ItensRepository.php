@@ -10,7 +10,7 @@ use DizTudo\Infra\Db\Database;
 use DizTudo\Infra\Db\Json;
 
 /**
- * Texto e gabarito das questões do piloto (questoes_texto, nas bases das bancas), agrupadas em famílias de questões
+ * Texto e gabarito das questões (questoes_texto, nas bases das bancas), agrupadas em famílias de questões
  * parecidas. A família tem numeração única do banco central (acervo_familia_seq), e o resumo de cada família fica no
  * central (FamiliasRepository). O id de uma questão para a interface é "<base>:<id>".
  */
@@ -51,7 +51,7 @@ final class ItensRepository
             $json = Json::codificar(array_map(fn($q) => [
                 'n' => (int)$q['n'], 'e' => mb_substr($q['enunciado'], 0, 2000), 'a' => array_values($q['alternativas']),
                 'c' => mb_substr($q['contexto'] ?? '', 0, 300) ?: null, 'b' => ($q['base'] ?? '') !== '' ? (int)$ids[$q['base']] : null,
-                'g' => $q['gabarito'] ?? null, 's' => self::busca($q['enunciado'], $q['alternativas']),
+                'g' => RegrasQuestoes::resposta($q['gabarito'] ?? null), 's' => self::busca($q['enunciado'], $q['alternativas']),
             ], $lote));
             $novos += (int)($base->one(
                 'with ins as (
@@ -149,7 +149,12 @@ final class ItensRepository
         if (!$respostas || !$base) return;
         $valores = [];
         $params = [];
-        foreach ($respostas as $n => $r) { $valores[] = '(?::smallint, ?)'; array_push($params, $n, $r); }
+        foreach ($respostas as $n => $r) {
+            if (($r = RegrasQuestoes::resposta($r)) === null) continue;
+            $valores[] = '(?::smallint, ?)';
+            array_push($params, $n, $r);
+        }
+        if (!$valores) return;
         $params[] = $arquivoId;
         $base->execute('update diztudo.questoes_texto t set gabarito = v.g from diztudo.questoes q, (values ' . implode(', ', $valores) . ') as v(n, g)
             where q.id = t.questao_id and q.numero = v.n and q.arquivo_id = ? and t.gabarito is null', $params);

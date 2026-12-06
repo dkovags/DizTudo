@@ -97,6 +97,16 @@ final class RegrasQuestoes
         return self::taxonomia()[1];
     }
 
+    /** Respostas aceitas no gabarito (as mesmas da restrição do banco, migração bancas/004). */
+    public const RESPOSTAS = ['A', 'B', 'C', 'D', 'E', 'X'];
+
+    /** Resposta do gabarito na forma gravada: A a E (C e E também como Certo/Errado) e X (anulada); qualquer outra coisa → null. */
+    public static function resposta(mixed $r): ?string
+    {
+        $r = is_string($r) ? strtoupper(trim($r)) : null;
+        return in_array($r, self::RESPOSTAS, true) ? $r : null;
+    }
+
     /** Separa um caderno conforme o formato da banca. @return list<array{n:int, texto:string, contexto:string}> */
     public static function separar(string $banca, string $texto): array
     {
