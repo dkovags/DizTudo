@@ -239,22 +239,34 @@ final class AcervoService
         if (!$cliente) return $r;
         $inicio = time();
         $recentes = $retomar ? $this->acervo->atualizadosDesde(48, $banca) : [];
+        $vistos = $this->acervo->oficialVistos($banca);   // deixados de fora há menos de 30 dias
         $antigos = 0;
-        foreach ($cliente->listar() as $id => ['nome' => $nome, 'fase' => $fase]) {
+        $fora = [];
+        try {
+            $lista = $cliente->listar();
+        } catch (\Throwable $e) {
+            // site fora do ar ou recusando: registra e deixa o agregador seguir
+            $log("falha ao ler a lista do site oficial de $banca: " . $e->getMessage());
+            $r['falhas'][] = 'lista: ' . $e->getMessage();
+            return $r;
+        }
+        foreach ($lista as $id => ['nome' => $nome, 'fase' => $fase]) {
             if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
             $codigo = 'portal-' . $id;
-            if (isset($recentes[$codigo])) continue;
+            if (isset($recentes[$codigo]) || isset($vistos[(string)$id])) continue;
+            if (count($fora) >= 50) { $this->acervo->marcarOficialVistos($banca, $fora); $fora = []; }
             try {
                 $dados = $cliente instanceof ComDadosDoConcurso ? $cliente->concurso((string)$id) : null;
-                if ($cliente instanceof ComDadosDoConcurso && $dados === null) continue;   // número sem concurso
+                if ($cliente instanceof ComDadosDoConcurso && $dados === null) { $fora[(string)$id] = 'inexistente'; continue; }   // número sem concurso
                 $arquivos = $dados['arquivos'] ?? $cliente->arquivos((string)$id);
-                if (!$arquivos && trim((string)$nome) === '' && !$dados) continue;   // código sem concurso (lista percorrida por número)
+                if (!$arquivos && trim((string)$nome) === '' && !$dados) { $fora[(string)$id] = 'inexistente'; continue; }   // código sem concurso
                 $nome = ($dados['nome'] ?? '') ?: $nome;
                 $fase = ($dados['fase'] ?? '') ?: $fase;
                 $anos = array_map(fn($a) => (int)substr((string)$a['data'], 0, 4), array_filter($arquivos, fn($a) => !empty($a['data'])));
                 $anos = array_filter($anos, fn($a) => $a >= 1990 && $a <= (int)date('Y') + 1);
                 $ano = $dados['ano'] ?? ($anos ? min($anos) : null);
                 if (!RegrasAcervo::aceitaDoOficial($banca, $ano)) {
+                    $fora[(string)$id] = 'anterior';
                     // lista por número (do mais novo ao mais antigo): muitos seguidos fora do período = acabaram os recentes
                     if ($cliente instanceof ComDadosDoConcurso && ++$antigos >= 30) break;
                     continue;
@@ -274,6 +286,7 @@ final class AcervoService
                 $log("falha em $banca/$codigo: " . $e->getMessage());
             }
         }
+        if ($fora) $this->acervo->marcarOficialVistos($banca, $fora);
         return $r;
     }
 

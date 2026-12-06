@@ -72,6 +72,31 @@ final class AcervoRepository
     }
 
     /** Concursos já atualizados nas últimas $horas horas (para retomar o catálogo de onde parou). @return array<string,true> */
+    /** Concursos do site oficial deixados de fora há menos de 30 dias. @return array<string, true> */
+    public function oficialVistos(string $banca): array
+    {
+        $r = [];
+        try {
+            foreach ($this->db->query("select id_site from diztudo.acervo_oficial_vistos where banca = ? and visto_em > now() - interval '30 days'", [$banca]) as $l) $r[$l['id_site']] = true;
+        } catch (\Throwable) {
+            // sem a migração 019: relê tudo, como antes
+        }
+        return $r;
+    }
+
+    /** @param array<string, string> $ids id no site => motivo */
+    public function marcarOficialVistos(string $banca, array $ids): void
+    {
+        if (!$ids) return;
+        $v = []; $p = [];
+        foreach ($ids as $id => $motivo) { $v[] = '(?, ?, ?)'; array_push($p, $banca, (string)$id, $motivo); }
+        try {
+            $this->db->execute('insert into diztudo.acervo_oficial_vistos (banca, id_site, motivo) values ' . implode(', ', $v)
+                . ' on conflict (banca, id_site) do update set motivo = excluded.motivo, visto_em = now()', $p);
+        } catch (\Throwable) {
+        }
+    }
+
     public function atualizadosDesde(int $horas, string $banca = 'cebraspe'): array
     {
         $r = [];

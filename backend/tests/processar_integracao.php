@@ -95,6 +95,20 @@ confere($s3->lotes >= 4, 'gravação no armazenamento em lotes (PDFs e textos)',
 $r2 = $serv->processar(50, fn($m) => null, 120, 'fundatec', 3);
 confere($r2['pdfs'] === 0 && $r2['textos'] === 0 && $r2['falhas'] === 2, 'segunda rodada: só os que falharam voltam', json_encode($r2));
 
+
+// site oficial com a lista fora do ar: registra a falha e não derruba a tarefa (o agregador segue)
+$db->execute('create table diztudo.acervo_eventos (banca text, codigo text, atualizado_em timestamptz default now(), primary key (banca, codigo))');
+final class SiteForaDoAr implements ClienteOficial
+{
+    public function listar(): array { throw new \RuntimeException('AOCP respondeu 403'); }
+    public function arquivos(string $id): array { return []; }
+    public function atende(string $url): bool { return false; }
+    public function baixar(string $url): array { return ['bytes' => '', 'tipo' => null]; }
+}
+$serv2 = new AcervoService(new ClienteCebraspe(), $repo, $pdfx, [], oficiais: ['aocp' => new SiteForaDoAr()]);
+$logs = [];
+$ro = $serv2->sincronizarOficial('aocp', function ($m) use (&$logs) { $logs[] = $m; }, 60, true);
+confere($ro['eventos'] === 0 && str_contains(implode(' ', $ro['falhas']), '403') && str_contains(implode(' ', $logs), 'lista do site oficial'), 'lista do site oficial fora do ar: falha registrada, sem derrubar a tarefa', json_encode($ro));
 $adm->execute('drop database processar_teste with (force)');
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);
