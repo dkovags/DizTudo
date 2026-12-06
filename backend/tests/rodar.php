@@ -140,7 +140,7 @@ foreach ([['prova-advogado-afap-2019.pdf', 'prova_objetiva'], ['gabarito-prova-a
     ['26678-fcc-2013-al-rn-tecnico-legislativo-taquigrafia-gabarito.pdf', 'gabarito']] as [$n, $t]) igual(RegrasAcervo::tipoAgregador($n), $t, "tipo no agregador: $n");
 igual([RegrasAcervo::tagsAgregador('cebraspe'), RegrasAcervo::tagsAgregador('ufg'), RegrasAcervo::tagsAgregador('fcc')], [['cespe'], ['cs-ufg', 'ufg'], ['fcc']], 'tags da banca no agregador');
 igual([RegrasAcervo::aceitaDoAgregador('cebraspe', 2014), RegrasAcervo::aceitaDoAgregador('cebraspe', 2015), RegrasAcervo::aceitaDoAgregador('cebraspe', null),
-    RegrasAcervo::aceitaDoAgregador('fundatec', 2019), RegrasAcervo::aceitaDoAgregador('aocp', null)], [true, false, false, true, true],
+    RegrasAcervo::aceitaDoAgregador('fundatec', 2019), RegrasAcervo::aceitaDoAgregador('fundatec', null)], [true, false, false, true, true],
     'agregador: Cebraspe só até 2014 (o site oficial cobre de 2015 em diante); demais bancas sem corte');
 confere(count(array_diff(RegrasAcervo::AGREGADOR, RegrasAcervo::BANCAS)) === 0 && count(array_diff(array_keys(RegrasAcervo::TAGS_AGREGADOR), RegrasAcervo::BANCAS)) === 0,
     'bancas do agregador e tags fazem parte das bancas do acervo');
@@ -187,6 +187,21 @@ igual([$cIbgp[0]['url'], $cIbgp[0]['data'], $cIbgp[0]['rotulo'], $cIbgp[7]['nome
     'IBGP: endereço do arquivo, data, rótulo e nome no acervo');
 confere(RegrasAcervo::urlPermitida($cIbgp[4]['url']) && !RegrasAcervo::urlPermitida('https://novo.ibgpconcursos.com.br/candidato/'), 'IBGP: só os anexos publicados');
 igual(array_keys(\DizTudo\Infra\Ibgp\ClienteIbgp::lerLista('<div><div><span>EDITAL Nº 01/2024 HOMOLOGADOS PBH ATIVOS</span><p><a href="concurso.jsp?cod=495">SAIBA MAIS</a></p></div></div>')), [495], 'IBGP: lista de concursos');
+// AOCP: API pública de cada concurso (nome, status, datas e publicações)
+$cAocp = \DizTudo\Infra\Aocp\ClienteAocp::lerConcurso(json_encode([['id' => 2538, 'nome' => 'SAD/PE - SECRETARIA DE ADMINISTRAÇÃO', 'status' => 'finalizado',
+    'dataInicioInscricao' => '2026-04-08 09:00:00', 'publicacoes' => [
+    ['nome' => '16/06/2026 - Edital De Homologação do Resultado Final', 'url' => 'https://arquivos-site.institutoaocp.org.br/publicacoes/6c8c.pdf'],
+    ['nome' => '20/05/2026 - Gabarito Definitivo da Prova Objetiva', 'url' => 'https://arquivos-site.institutoaocp.org.br/publicacoes/aa01.pdf'],
+    ['nome' => '12/05/2026 - Gabarito Preliminar da Prova Objetiva', 'url' => 'https://arquivos-site.institutoaocp.org.br/publicacoes/aa02.pdf'],
+    ['nome' => '11/05/2026 - Caderno de Questões - Enfermeiro', 'url' => 'https://arquivos-site.institutoaocp.org.br/publicacoes/aa03.pdf'],
+    ['nome' => '15/04/2026 - Edital de Retificação nº 01', 'url' => 'https://arquivos-site.institutoaocp.org.br/publicacoes/aa04.pdf'],
+    ['nome' => '08/04/2026 - Anexo I do Edital de Abertura', 'url' => 'https://arquivos-site.institutoaocp.org.br/publicacoes/aa05.pdf'],
+    ['nome' => '08/04/2026 - Edital de Abertura nº 01/2026', 'url' => 'https://arquivos-site.institutoaocp.org.br/publicacoes/aa06.pdf'],
+    ['nome' => 'fora', 'url' => 'https://outro.site/a.pdf']]]], JSON_UNESCAPED_UNICODE));
+igual([$cAocp['nome'], $cAocp['fase'], $cAocp['ano'], array_column($cAocp['arquivos'], 'tipo')],
+    ['SAD/PE - SECRETARIA DE ADMINISTRAÇÃO', 'encerrado', 2026, ['edital_outro', 'gabarito_definitivo', 'gabarito_preliminar', 'prova_objetiva', 'edital_retificacao', 'edital_outro', 'edital_abertura']],
+    'AOCP: dados do concurso e tipo de cada publicação');
+igual([\DizTudo\Infra\Aocp\ClienteAocp::lerConcurso('[]'), \DizTudo\Infra\Aocp\ClienteAocp::maiorNumero('<a href="/concursos/708">a</a><a href="/concursos/99">b</a>')], [null, 708], 'AOCP: concurso inexistente e maior número da lista');
 confere(RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/images/provas/prova-x.pdf') && !RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/minha-conta/'), 'agregador: só os arquivos públicos de provas');
 foreach ([['Provas aplicadas', 'prova_objetiva'], ['Gabarito definitivo (prova objetiva)', 'gabarito_definitivo'],
     ['Gabarito preliminar (prova objetiva)', 'gabarito_preliminar'], ['Edital nº 1 (abertura)', 'edital_abertura'],

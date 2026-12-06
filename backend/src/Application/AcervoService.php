@@ -11,6 +11,7 @@ use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
 use DizTudo\Infra\Fgv\ClienteFgv;
 use DizTudo\Infra\Ibfc\ClienteIbfc;
 use DizTudo\Infra\Oficial\ClienteOficial;
+use DizTudo\Infra\Oficial\ComDadosDoConcurso;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Infra\Quadrix\ClienteQuadrix;
 use DizTudo\Repository\AcervoRepository;
@@ -237,17 +238,27 @@ final class AcervoService
         if (!$cliente) return $r;
         $inicio = time();
         $recentes = $retomar ? $this->acervo->atualizadosDesde(48, $banca) : [];
+        $antigos = 0;
         foreach ($cliente->listar() as $id => ['nome' => $nome, 'fase' => $fase]) {
             if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
             $codigo = 'portal-' . $id;
             if (isset($recentes[$codigo])) continue;
             try {
-                $arquivos = $cliente->arquivos((string)$id);
-                if (!$arquivos && trim((string)$nome) === '') continue;   // código sem concurso (lista percorrida por número)
+                $dados = $cliente instanceof ComDadosDoConcurso ? $cliente->concurso((string)$id) : null;
+                if ($cliente instanceof ComDadosDoConcurso && $dados === null) continue;   // número sem concurso
+                $arquivos = $dados['arquivos'] ?? $cliente->arquivos((string)$id);
+                if (!$arquivos && trim((string)$nome) === '' && !$dados) continue;   // código sem concurso (lista percorrida por número)
+                $nome = ($dados['nome'] ?? '') ?: $nome;
+                $fase = ($dados['fase'] ?? '') ?: $fase;
                 $anos = array_map(fn($a) => (int)substr((string)$a['data'], 0, 4), array_filter($arquivos, fn($a) => !empty($a['data'])));
                 $anos = array_filter($anos, fn($a) => $a >= 1990 && $a <= (int)date('Y') + 1);
-                $ano = $anos ? min($anos) : null;
-                if (!RegrasAcervo::aceitaDoOficial($banca, $ano)) continue;
+                $ano = $dados['ano'] ?? ($anos ? min($anos) : null);
+                if (!RegrasAcervo::aceitaDoOficial($banca, $ano)) {
+                    // lista por número (do mais novo ao mais antigo): muitos seguidos fora do período = acabaram os recentes
+                    if ($cliente instanceof ComDadosDoConcurso && ++$antigos >= 30) break;
+                    continue;
+                }
+                $antigos = 0;
                 $lista = [];
                 foreach ($arquivos as $a) {
                     $lista[] = ['nome_arquivo' => $a['nome_arquivo'], 'descricao' => $a['rotulo'], 'tipo' => $a['tipo'],

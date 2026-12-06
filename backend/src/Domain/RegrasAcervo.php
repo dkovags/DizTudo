@@ -22,9 +22,9 @@ final class RegrasAcervo
      * Último ano buscado no agregador, para bancas cujo site oficial cobre os concursos recentes: evita o mesmo concurso
      * duas vezes (o que inflaria as questões "repetidas"). O site da Cebraspe lista os concursos a partir de 2015.
      */
-    public const AGREGADOR_ATE_ANO = ['cebraspe' => 2014, 'iades' => 2019, 'ibgp' => 2019];
+    public const AGREGADOR_ATE_ANO = ['cebraspe' => 2014, 'iades' => 2019, 'ibgp' => 2019, 'aocp' => 2019];
     /** Primeiro ano lido no site oficial das bancas que também vêm do agregador (o agregador cobre até o ano anterior). */
-    public const OFICIAL_DESDE_ANO = ['iades' => 2020, 'ibgp' => 2020];
+    public const OFICIAL_DESDE_ANO = ['iades' => 2020, 'ibgp' => 2020, 'aocp' => 2020];
 
     /** @return list<string> */
     public static function tagsAgregador(string $banca): array
@@ -108,6 +108,7 @@ final class RegrasAcervo
             || (in_array($u['host'] ?? '', ['anexos-r2.selecao.net.br', 'anexos.cdn.selecao.net.br'], true) && str_starts_with($u['path'] ?? '', '/uploads/'))
             || (in_array($u['host'] ?? '', ['www.iades.com.br', 'iades.com.br'], true) && str_starts_with($u['path'] ?? '', '/inscricao/upload/'))
             || ((bool)preg_match('/^arquivos\d*\.ibgpconcursos\.com\.br$/', $u['host'] ?? '') && str_starts_with($u['path'] ?? '', '/site/anexos/'))
+            || (($u['host'] ?? '') === 'arquivos-site.institutoaocp.org.br' && preg_match('/\.pdf$/i', $u['path'] ?? ''))
             || (($u['host'] ?? '') === 'concursos.cesgranrio.org.br' && str_starts_with($u['path'] ?? '', '/media/') && preg_match('/\.pdf$/i', $u['path'] ?? ''));
     }
 
@@ -256,6 +257,28 @@ final class RegrasAcervo
             if (preg_match('/RETIFICA/u', $r) && !preg_match('/^\S*\s*ANEXO/u', $r)) return 'edital_retificacao';
             if (preg_match('/EDITAL/u', $r) && !preg_match('/ANEXO|RESULTADO|CONVOCA/u', $r)) return 'edital_abertura';
         }
+        return 'edital_outro';
+    }
+
+    /**
+     * Tipo de uma publicação do Instituto AOCP pelo rótulo ("Edital de Abertura nº 01/2026", "Gabarito Preliminar da Prova
+     * Objetiva", "Caderno de Questões - Cargo X", "Edital de Retificação nº 02"). Anexos, resultados, convocações e
+     * listas ficam só no catálogo.
+     */
+    public static function tipoAocp(string $rotulo): string
+    {
+        $r = mb_strtoupper($rotulo);
+        if (str_contains($r, 'GABARITO') && !preg_match('/RESULTADO|RECURSO CONTRA|RESPOSTA AOS? RECURSO/u', $r)) {
+            return preg_match('/DEFINITIV|FINAL|AP[ÓO]S RECURSO|P[ÓO]S.RECURSO|OFICIAL/u', $r) ? 'gabarito_definitivo' : 'gabarito_preliminar';
+        }
+        if (preg_match('/^ANEXO|RESULTADO|CONVOCA|HOMOLOGA|CLASSIFICA|COMUNICADO|AVISO|RELA[ÇC][ÃA]O|LOCA(L|IS) D|INSCRI|ISEN[ÇC]|T[ÍI]TULOS|HETEROIDENT|PER[ÍI]CIA|PR[ÁA]TICA|APTID[ÃA]O|CRONOGRAMA|RECURSO|NOMEA|PRORROGA|SUSPENS|CANCELA/u', $r)) return 'edital_outro';
+        if (str_contains($r, 'PADR') && str_contains($r, 'RESPOSTA')) return 'padrao_resposta';
+        if (preg_match('/\bPROVAS?\b|CADERNO/u', $r)) return preg_match('/DISCURSIVA|REDA[ÇC][ÃA]O/u', $r) ? 'discursiva' : 'prova_objetiva';
+        if (str_contains($r, 'EDITAL')) {
+            if (preg_match('/RETIFICA/u', $r)) return 'edital_retificacao';
+            if (preg_match('/ABERTURA|NORMATIVO/u', $r)) return 'edital_abertura';
+        }
+        if (preg_match('/^RETIFICA/u', $r)) return 'edital_retificacao';
         return 'edital_outro';
     }
 }
