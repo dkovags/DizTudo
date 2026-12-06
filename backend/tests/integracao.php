@@ -63,7 +63,7 @@ confere($rc === 0, 'migração 004_acervo.sql');
 passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
     escapeshellarg(__DIR__ . '/../migrations/005_acervo_pdfs.sql')), $rc);
 confere($rc === 0, 'migração 005_acervo_pdfs.sql');
-foreach (['006_acervo_armazenamentos.sql', '007_acervo_depositos_e_texto_compactado.sql'] as $m) {
+foreach (['006_acervo_armazenamentos.sql', '007_acervo_depositos_e_texto_compactado.sql', '008_acervo_organizadora.sql'] as $m) {
     passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
         escapeshellarg(__DIR__ . "/../migrations/$m")), $rc);
     confere($rc === 0, "migração $m");
