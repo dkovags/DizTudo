@@ -106,8 +106,9 @@ switch ($cmd) {
             foreach ($listaBancas as $b) {
                 $marcaBanca = __DIR__ . "/../acervo_catalogo_$b.txt";
                 $atual = is_file($marcaBanca) ? (string)file_get_contents($marcaBanca) : '';
-                // catálogo completo há menos de um dia: só refaz se houver concursos marcados para revisitar (sem atualização há 2 dias)
-                if (str_starts_with($atual, 'completo') && filemtime($marcaBanca) >= time() - 86400 && $repo->desatualizados($b) === 0) continue;
+                // catálogo completo há menos de um dia: só refaz se houver concursos marcados para revisitar (sem atualização além do
+                // ciclo normal: 2 dias nos sites oficiais, 22 dias no agregador, que é revisitado a cada 20 dias)
+                if (str_starts_with($atual, 'completo') && filemtime($marcaBanca) >= time() - 86400 && $repo->desatualizados($b, in_array($b, RegrasAcervo::AGREGADOR, true) ? 24 * 22 : 48) === 0) continue;
                 $retomar = $atual !== '';
                 $r = match (true) {
                     $b === 'cebraspe' => $servico->sincronizarCatalogo($log, $tempo, $retomar),
