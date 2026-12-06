@@ -140,7 +140,7 @@ foreach ([['prova-advogado-afap-2019.pdf', 'prova_objetiva'], ['gabarito-prova-a
     ['26678-fcc-2013-al-rn-tecnico-legislativo-taquigrafia-gabarito.pdf', 'gabarito']] as [$n, $t]) igual(RegrasAcervo::tipoAgregador($n), $t, "tipo no agregador: $n");
 igual([RegrasAcervo::tagsAgregador('cebraspe'), RegrasAcervo::tagsAgregador('ufg'), RegrasAcervo::tagsAgregador('fcc')], [['cespe'], ['cs-ufg', 'ufg'], ['fcc']], 'tags da banca no agregador');
 igual([RegrasAcervo::aceitaDoAgregador('cebraspe', 2014), RegrasAcervo::aceitaDoAgregador('cebraspe', 2015), RegrasAcervo::aceitaDoAgregador('cebraspe', null),
-    RegrasAcervo::aceitaDoAgregador('fundatec', 2019), RegrasAcervo::aceitaDoAgregador('fundatec', null)], [true, false, false, true, true],
+    RegrasAcervo::aceitaDoAgregador('vunesp', 2019), RegrasAcervo::aceitaDoAgregador('vunesp', null)], [true, false, false, true, true],
     'agregador: Cebraspe só até 2014 (o site oficial cobre de 2015 em diante); demais bancas sem corte');
 confere(count(array_diff(RegrasAcervo::AGREGADOR, RegrasAcervo::BANCAS)) === 0 && count(array_diff(array_keys(RegrasAcervo::TAGS_AGREGADOR), RegrasAcervo::BANCAS)) === 0,
     'bancas do agregador e tags fazem parte das bancas do acervo');
@@ -202,6 +202,17 @@ igual([$cAocp['nome'], $cAocp['fase'], $cAocp['ano'], array_column($cAocp['arqui
     ['SAD/PE - SECRETARIA DE ADMINISTRAÇÃO', 'encerrado', 2026, ['edital_outro', 'gabarito_definitivo', 'gabarito_preliminar', 'prova_objetiva', 'edital_retificacao', 'edital_outro', 'edital_abertura']],
     'AOCP: dados do concurso e tipo de cada publicação');
 igual([\DizTudo\Infra\Aocp\ClienteAocp::lerConcurso('[]'), \DizTudo\Infra\Aocp\ClienteAocp::maiorNumero('<a href="/concursos/708">a</a><a href="/concursos/99">b</a>')], [null, 708], 'AOCP: concurso inexistente e maior número da lista');
+// Fundatec: publicações (data em linha própria, PDF dentro de janelagrande) e provas anteriores (POST do formulário)
+$pubF = \DizTudo\Infra\Fundatec\ClienteFundatec::lerPublicacoes('<div><p>13/11/2026</p><a href="javascript:janelagrande(\'https://concursos-publicacoes.s3.amazonaws.com/1115/publico/1115_Edital_133-2026_GabaritosDefinitivos_6af7.pdf?idpub=510934\')"><span>Edital Nº 133/2026 – Divulgação do Gabarito Definitivo e Justificativas</span></a>'
+    . '<p>20/10/2026</p><a href="javascript:janelagrande(\'https://concursos-publicacoes.s3.amazonaws.com/1115/publico/1115_Edital_126-2026_Gabarito_Prelim_6ad7.pdf?idpub=510555\')">Edital Nº 126/2026 – Divulgação do Gabarito Preliminar da Prova Teórico-objetiva</a>'
+    . '<p>16/10/2026</p><a href="javascript:janelagrande(\'https://minha.fundatec.org.br/form\')">Formulário Online de Atendimento</a>'
+    . '<p>15/09/2026</p><a href="javascript:janelagrande(\'https://concursos-publicacoes.s3.amazonaws.com/1115/publico/1115_Retif_6a9.pdf?idpub=1\')">Edital nº 102/2026 - Retificação do Edital de Abertura nº 96/2026</a>'
+    . '<p>17/08/2026</p><a href="javascript:janelagrande(\'https://concursos-publicacoes.s3.amazonaws.com/1115/publico/1115_Edital_de_Abertura_6a84.pdf?idpub=509547\')">Edital de Abertura - Primeira Versão Publicada</a></div>');
+igual(array_map(fn($p) => [$p['tipo'], substr((string)$p['data'], 0, 10)], $pubF), [['gabarito_definitivo', '2026-11-13'], ['gabarito_preliminar', '2026-10-20'],
+    ['edital_retificacao', '2026-09-15'], ['edital_abertura', '2026-08-17']], 'Fundatec: tipo e data de cada publicação');
+$provF = \DizTudo\Infra\Fundatec\ClienteFundatec::lerProvas('<form><select name="nome_prova"><option value="">Selecione um cargo</option><option value="1115.001_BASE_NS_DM_POS-PRELO.PDF">1 - Contador</option></select></form>');
+igual([count($provF), $provF[0]['rotulo'], $provF[0]['url']], [1, 'Prova – 1 - Contador', \DizTudo\Infra\Fundatec\ClienteFundatec::PROVA . '1115.001_BASE_NS_DM_POS-PRELO.PDF'], 'Fundatec: provas por cargo');
+confere(RegrasAcervo::urlPermitida($provF[0]['url']) && RegrasAcervo::urlPermitida($pubF[0]['url']) && !RegrasAcervo::urlPermitida('https://concursos-publicacoes.s3.amazonaws.com/x/privado/a.pdf'), 'Fundatec: só publicações e provas públicas');
 confere(RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/images/provas/prova-x.pdf') && !RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/minha-conta/'), 'agregador: só os arquivos públicos de provas');
 foreach ([['Provas aplicadas', 'prova_objetiva'], ['Gabarito definitivo (prova objetiva)', 'gabarito_definitivo'],
     ['Gabarito preliminar (prova objetiva)', 'gabarito_preliminar'], ['Edital nº 1 (abertura)', 'edital_abertura'],

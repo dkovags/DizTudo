@@ -22,9 +22,9 @@ final class RegrasAcervo
      * Último ano buscado no agregador, para bancas cujo site oficial cobre os concursos recentes: evita o mesmo concurso
      * duas vezes (o que inflaria as questões "repetidas"). O site da Cebraspe lista os concursos a partir de 2015.
      */
-    public const AGREGADOR_ATE_ANO = ['cebraspe' => 2014, 'iades' => 2019, 'ibgp' => 2019, 'aocp' => 2019];
+    public const AGREGADOR_ATE_ANO = ['cebraspe' => 2014, 'iades' => 2019, 'ibgp' => 2019, 'aocp' => 2019, 'fundatec' => 2019];
     /** Primeiro ano lido no site oficial das bancas que também vêm do agregador (o agregador cobre até o ano anterior). */
-    public const OFICIAL_DESDE_ANO = ['iades' => 2020, 'ibgp' => 2020, 'aocp' => 2020];
+    public const OFICIAL_DESDE_ANO = ['iades' => 2020, 'ibgp' => 2020, 'aocp' => 2020, 'fundatec' => 2020];
 
     /** @return list<string> */
     public static function tagsAgregador(string $banca): array
@@ -109,6 +109,8 @@ final class RegrasAcervo
             || (in_array($u['host'] ?? '', ['www.iades.com.br', 'iades.com.br'], true) && str_starts_with($u['path'] ?? '', '/inscricao/upload/'))
             || ((bool)preg_match('/^arquivos\d*\.ibgpconcursos\.com\.br$/', $u['host'] ?? '') && str_starts_with($u['path'] ?? '', '/site/anexos/'))
             || (($u['host'] ?? '') === 'arquivos-site.institutoaocp.org.br' && preg_match('/\.pdf$/i', $u['path'] ?? ''))
+            || (($u['host'] ?? '') === 'concursos-publicacoes.s3.amazonaws.com' && preg_match('#^/\d+/publico/[^?]+\.pdf$#i', $u['path'] ?? ''))
+            || (($u['host'] ?? '') === 'www.fundatec.org.br' && ($u['path'] ?? '') === '/portal/concursos/provas_anteriores_action.php' && str_starts_with($u['fragment'] ?? '', 'nome_prova='))
             || (($u['host'] ?? '') === 'concursos.cesgranrio.org.br' && str_starts_with($u['path'] ?? '', '/media/') && preg_match('/\.pdf$/i', $u['path'] ?? ''));
     }
 
@@ -279,6 +281,22 @@ final class RegrasAcervo
             if (preg_match('/ABERTURA|NORMATIVO/u', $r)) return 'edital_abertura';
         }
         if (preg_match('/^RETIFICA/u', $r)) return 'edital_retificacao';
+        return 'edital_outro';
+    }
+
+    /**
+     * Tipo de uma publicação da Fundatec ("Edital de Abertura - Primeira Versão Publicada", "Edital nº 102/2026 - Retificação do
+     * Edital de Abertura", "Edital Nº 126/2026 – Divulgação do Gabarito Preliminar", "... Gabarito Definitivo e Justificativas").
+     * As provas vêm da página de provas anteriores. Formulários, homologações, notas e resultados ficam só no catálogo.
+     */
+    public static function tipoFundatec(string $rotulo): string
+    {
+        $r = mb_strtoupper($rotulo);
+        if (preg_match('/FORMUL[ÁA]RIO|CONSULTA|DENSIDADE|NOMINATA|AVISO/u', $r)) return 'edital_outro';
+        if (str_contains($r, 'GABARITO') && !preg_match('/RECURSO CONTRA/u', $r)) return preg_match('/DEFINITIV|FINAL|AP[ÓO]S RECURSO/u', $r) ? 'gabarito_definitivo' : 'gabarito_preliminar';
+        if (str_contains($r, 'PADR') && str_contains($r, 'RESPOSTA')) return 'padrao_resposta';
+        if (preg_match('/RETIFICA[ÇC][ÃA]O DO EDITAL DE ABERTURA|RETIFICA.*ABERTURA/u', $r)) return 'edital_retificacao';
+        if (preg_match('/^EDITAL DE ABERTURA|EDITAL DE ABERTURA (CONSOLIDADO|-)/u', $r) && !preg_match('/RESULTADO|HOMOLOGA|IMPUGNA/u', $r)) return 'edital_abertura';
         return 'edital_outro';
     }
 }
