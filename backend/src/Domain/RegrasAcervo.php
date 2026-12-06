@@ -22,9 +22,9 @@ final class RegrasAcervo
      * Último ano buscado no agregador, para bancas cujo site oficial cobre os concursos recentes: evita o mesmo concurso
      * duas vezes (o que inflaria as questões "repetidas"). O site da Cebraspe lista os concursos a partir de 2015.
      */
-    public const AGREGADOR_ATE_ANO = ['cebraspe' => 2014, 'iades' => 2019];
+    public const AGREGADOR_ATE_ANO = ['cebraspe' => 2014, 'iades' => 2019, 'ibgp' => 2019];
     /** Primeiro ano lido no site oficial das bancas que também vêm do agregador (o agregador cobre até o ano anterior). */
-    public const OFICIAL_DESDE_ANO = ['iades' => 2020];
+    public const OFICIAL_DESDE_ANO = ['iades' => 2020, 'ibgp' => 2020];
 
     /** @return list<string> */
     public static function tagsAgregador(string $banca): array
@@ -107,6 +107,7 @@ final class RegrasAcervo
             || (($u['host'] ?? '') === 'www.estudegratis.com.br' && str_starts_with($u['path'] ?? '', '/images/provas/'))
             || (in_array($u['host'] ?? '', ['anexos-r2.selecao.net.br', 'anexos.cdn.selecao.net.br'], true) && str_starts_with($u['path'] ?? '', '/uploads/'))
             || (in_array($u['host'] ?? '', ['www.iades.com.br', 'iades.com.br'], true) && str_starts_with($u['path'] ?? '', '/inscricao/upload/'))
+            || ((bool)preg_match('/^arquivos\d*\.ibgpconcursos\.com\.br$/', $u['host'] ?? '') && str_starts_with($u['path'] ?? '', '/site/anexos/'))
             || (($u['host'] ?? '') === 'concursos.cesgranrio.org.br' && str_starts_with($u['path'] ?? '', '/media/') && preg_match('/\.pdf$/i', $u['path'] ?? ''));
     }
 
@@ -236,5 +237,25 @@ final class RegrasAcervo
     {
         $desde = self::OFICIAL_DESDE_ANO[$banca] ?? null;
         return $desde === null || $ano === null || $ano >= $desde;
+    }
+
+    /**
+     * Tipo de um arquivo do site do IBGP pela seção da página (EDITAL, PROVAS, GABARITO, COMUNICADOS...) e pelo rótulo ou
+     * nome do arquivo. Fora das seções de edital, provas e gabaritos, tudo fica só no catálogo (resultados, convocações...).
+     */
+    public static function tipoIbgp(string $secao, string $rotulo): string
+    {
+        $s = mb_strtoupper($secao);
+        $r = mb_strtoupper($rotulo);
+        if (str_starts_with($s, 'PROVA')) return preg_match('/DISCURSIVA|REDA[ÇC][ÃA]O/u', $r) ? 'discursiva' : 'prova_objetiva';
+        if (str_starts_with($s, 'GABARITO')) {
+            if (preg_match('/CHAVE DE CORRE|RESPOSTA|PADR[ÃA]O/u', $r)) return 'padrao_resposta';
+            return preg_match('/DEFINITIV|AP[ÓO]S RECURSO|FINAL/u', $r) ? 'gabarito_definitivo' : 'gabarito_preliminar';
+        }
+        if ($s === 'EDITAL') {
+            if (preg_match('/RETIFICA/u', $r) && !preg_match('/^\S*\s*ANEXO/u', $r)) return 'edital_retificacao';
+            if (preg_match('/EDITAL/u', $r) && !preg_match('/ANEXO|RESULTADO|CONVOCA/u', $r)) return 'edital_abertura';
+        }
+        return 'edital_outro';
     }
 }

@@ -170,6 +170,23 @@ confere(RegrasAcervo::urlPermitida($cIades[4]['url']) && !RegrasAcervo::urlPermi
 igual([RegrasAcervo::aceitaDoOficial('iades', 2019), RegrasAcervo::aceitaDoOficial('iades', 2020), RegrasAcervo::aceitaDoOficial('iades', null),
     RegrasAcervo::aceitaDoAgregador('iades', 2019), RegrasAcervo::aceitaDoAgregador('iades', 2020)], [false, true, true, true, false],
     'IADES: site oficial de 2020 em diante e agregador até 2019, sem repetir concursos');
+// IBGP: seções da página do concurso e links de arquivo (diretos ou pelo rest/...?file=)
+$cIbgp = \DizTudo\Infra\Ibgp\ClienteIbgp::lerConcurso('<div><a href="#collapseTwo">EDITAL</a>'
+    . '<div><div><span>09/10/2024 EDITAL CONCURSO PBH ATIVOS</span><a href="rest/concurso/download/edital/15369/?file=site/anexos/495/00 - EDITAL CONCURSO PBH ATIVOS.pdf"></a></div></div>'
+    . '<div><div><span>09/10/2024 ANEXO I - REQUISITOS</span><a href="rest/concurso/download/edital/15370/?file=site/anexos/495/01 - ANEXO I.pdf"></a></div></div>'
+    . '<div><div><span>02/11/2024 EDITAL Nº 02 - RETIFICAÇÃO Nº 01</span><a href="rest/concurso/download/edital/15400/?file=site/anexos/495/RETIFICACAO 01.pdf"></a></div></div>'
+    . '<a href="#collapse6">RESULTADOS</a><div><div><span>18/03/2025 RESULTADO PRELIMINAR DA 1ª ETAPA - PROVA OBJETIVA</span><a href="rest/concurso/download/edital/17453/?file=site/anexos/495/RESULTADO.pdf"></a></div></div>'
+    . '<a href="#collapsegabaritos">GABARITO</a><div><div><a href="https://arquivos1.ibgpconcursos.com.br/site/anexos/495/GABARITO PRELIMINAR.pdf"></a></div></div>'
+    . '<div><div><a href="https://arquivos1.ibgpconcursos.com.br/site/anexos/495/GABARITO APÓS RECURSO-.pdf"></a></div></div>'
+    . '<div><div><a href="https://arquivos1.ibgpconcursos.com.br/site/anexos/495/CHAVE DE CORREÇÃO 502.pdf"></a></div></div>'
+    . '<a href="#collapseProva">PROVAS</a><div><div><span>16/03/2025 PROVA OBJETIVA - ANALISTA</span><a href="https://arquivos1.ibgpconcursos.com.br/site/anexos/495/PROVA 501.pdf"></a></div></div></div>');
+igual(array_column($cIbgp, 'tipo'), ['edital_abertura', 'edital_outro', 'edital_retificacao', 'edital_outro', 'gabarito_preliminar', 'gabarito_definitivo', 'padrao_resposta', 'prova_objetiva'],
+    'IBGP: tipo pela seção e pelo nome do arquivo');
+igual([$cIbgp[0]['url'], $cIbgp[0]['data'], $cIbgp[0]['rotulo'], $cIbgp[7]['nome_arquivo']],
+    ['https://arquivos1.ibgpconcursos.com.br/site/anexos/495/00%20-%20EDITAL%20CONCURSO%20PBH%20ATIVOS.pdf', '2024-10-09 00:00:00-03', 'EDITAL CONCURSO PBH ATIVOS', '495_PROVA_501.pdf'],
+    'IBGP: endereço do arquivo, data, rótulo e nome no acervo');
+confere(RegrasAcervo::urlPermitida($cIbgp[4]['url']) && !RegrasAcervo::urlPermitida('https://novo.ibgpconcursos.com.br/candidato/'), 'IBGP: só os anexos publicados');
+igual(array_keys(\DizTudo\Infra\Ibgp\ClienteIbgp::lerLista('<div><div><span>EDITAL Nº 01/2024 HOMOLOGADOS PBH ATIVOS</span><p><a href="concurso.jsp?cod=495">SAIBA MAIS</a></p></div></div>')), [495], 'IBGP: lista de concursos');
 confere(RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/images/provas/prova-x.pdf') && !RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/minha-conta/'), 'agregador: só os arquivos públicos de provas');
 foreach ([['Provas aplicadas', 'prova_objetiva'], ['Gabarito definitivo (prova objetiva)', 'gabarito_definitivo'],
     ['Gabarito preliminar (prova objetiva)', 'gabarito_preliminar'], ['Edital nº 1 (abertura)', 'edital_abertura'],
