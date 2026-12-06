@@ -6,8 +6,10 @@ namespace DizTudo\Application;
 use DizTudo\Domain\RegrasAcervo;
 use DizTudo\Infra\Armazenamento\ClienteS3;
 use DizTudo\Infra\Cebraspe\ClienteCebraspe;
+use DizTudo\Infra\Cesgranrio\ClienteCesgranrio;
 use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
 use DizTudo\Infra\Fgv\ClienteFgv;
+use DizTudo\Infra\Ibfc\ClienteIbfc;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Infra\Quadrix\ClienteQuadrix;
 use DizTudo\Repository\AcervoRepository;
@@ -34,6 +36,8 @@ final class AcervoService
         private readonly ?ClienteEstudeGratis $agregador = null,
         private readonly ?ClienteQuadrix $quadrix = null,
         private readonly int $limiteBytes = 4_700_000_000,
+        private readonly ?ClienteCesgranrio $cesgranrio = null,
+        private readonly ?ClienteIbfc $ibfc = null,
     ) {
     }
 
@@ -144,6 +148,76 @@ final class AcervoService
     }
 
     /**
+     * Catálogo oficial da Cesgranrio (portal com API JSON, concursos de 2023 em diante). Código do evento: "portal-{id}",
+     * para não se confundir com os códigos do agregador, que cobre os concursos antigos da mesma banca.
+     * @return array{eventos:int, arquivos:int, falhas:list<string>}
+     */
+    public function sincronizarCesgranrio(callable $log, int $limiteSegundos = 3000, bool $retomar = true): array
+    {
+        $r = ['eventos' => 0, 'arquivos' => 0, 'falhas' => []];
+        if (!$this->cesgranrio) return $r;
+        $inicio = time();
+        $recentes = $retomar ? $this->acervo->atualizadosDesde(20, 'cesgranrio') : [];
+        foreach ($this->cesgranrio->listar() as $c) {
+            if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
+            $codigo = 'portal-' . $c['id'];
+            if (isset($recentes[$codigo])) continue;
+            try {
+                $lista = [];
+                foreach ($this->cesgranrio->arquivos($c['id']) as $a) {
+                    $lista[] = ['nome_arquivo' => $a['nome_arquivo'], 'descricao' => $a['rotulo'], 'tipo' => $a['tipo'],
+                        'data_arquivo' => $a['data'], 'url' => $a['url']] + RegrasAcervo::statusInicial($a['tipo'], $a['nome_arquivo']);
+                }
+                $ano = $c['inicio'] ? (int)substr($c['inicio'], 0, 4) : null;
+                $this->acervo->gravarEvento(['codigo' => $codigo, 'id_evento' => (string)$c['id'], 'nome' => $c['nome'] ?: $codigo,
+                    'nome_abreviado' => null, 'ano' => $ano, 'fase' => 'encerrado', 'cargos' => null], $lista, 'cesgranrio');
+                $r['eventos']++;
+                $r['arquivos'] += count($lista);
+            } catch (\Throwable $e) {
+                $r['falhas'][] = "$codigo: " . $e->getMessage();
+                $log("falha em cesgranrio/$codigo: " . $e->getMessage());
+            }
+        }
+        return $r;
+    }
+
+    /**
+     * Catálogo oficial do IBFC (concursos finalizados do portal selecao.net.br). Concursos sem anexos (os anteriores a 2023)
+     * entram vazios, só para não serem relidos a cada execução: as provas deles vêm do agregador. Código do evento: "portal-{id}".
+     * @return array{eventos:int, arquivos:int, falhas:list<string>}
+     */
+    public function sincronizarIbfc(callable $log, int $limiteSegundos = 3000, bool $retomar = true): array
+    {
+        $r = ['eventos' => 0, 'arquivos' => 0, 'falhas' => []];
+        if (!$this->ibfc) return $r;
+        $inicio = time();
+        $recentes = $retomar ? $this->acervo->atualizadosDesde(20, 'ibfc') : [];
+        foreach ($this->ibfc->listar() as $id) {
+            if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
+            $codigo = 'portal-' . $id;
+            if (isset($recentes[$codigo])) continue;
+            try {
+                $d = $this->ibfc->concurso($id);
+                $lista = [];
+                $anos = [];
+                foreach ($d['arquivos'] as $a) {
+                    if ($a['data']) $anos[] = (int)substr($a['data'], 0, 4);
+                    $lista[] = ['nome_arquivo' => $a['nome_arquivo'], 'descricao' => $a['rotulo'], 'tipo' => $a['tipo'],
+                        'data_arquivo' => $a['data'], 'url' => $a['url']] + RegrasAcervo::statusInicial($a['tipo'], $a['nome_arquivo']);
+                }
+                $this->acervo->gravarEvento(['codigo' => $codigo, 'id_evento' => (string)$id, 'nome' => $d['nome'],
+                    'nome_abreviado' => null, 'ano' => $anos ? min($anos) : null, 'fase' => 'encerrado', 'cargos' => null], $lista, 'ibfc');
+                $r['eventos']++;
+                $r['arquivos'] += count($lista);
+            } catch (\Throwable $e) {
+                $r['falhas'][] = "$codigo: " . $e->getMessage();
+                $log("falha em ibfc/$codigo: " . $e->getMessage());
+            }
+        }
+        return $r;
+    }
+
+    /**
      * Catálogo de uma banca pelo agregador Estude Grátis (para bancas que não publicam as provas, como a FCC).
      * Cada prova do agregador vira um "evento" (código = endereço da prova no agregador).
      */
@@ -201,6 +275,8 @@ final class AcervoService
                 $cliente = match (true) {
                     $banca === 'fgv' && $this->fgv !== null => $this->fgv,
                     $banca === 'quadrix' && $this->quadrix !== null => $this->quadrix,
+                    (bool)preg_match('#^https://anexos(-r2|\.cdn)\.selecao\.net\.br/#', (string)$a['url']) && $this->quadrix !== null => $this->quadrix,   // IBFC: mesma plataforma
+                    str_starts_with((string)$a['url'], 'https://concursos.cesgranrio.org.br/') && $this->cesgranrio !== null => $this->cesgranrio,
                     str_starts_with((string)$a['url'], 'https://www.estudegratis.com.br/') && $this->agregador !== null => $this->agregador,
                     default => $this->banca,
                 };

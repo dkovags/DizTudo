@@ -142,6 +142,51 @@ foreach ([['Provas aplicadas', 'prova_objetiva'], ['Gabarito definitivo (prova o
     ['Resultado definitivo (prova objetiva)', 'edital_outro'], ['Análise de recursos (gabarito preliminar prova objetiva)', 'edital_outro'],
     ['Padrão definitivo de resposta (prova discursiva)', 'padrao_resposta'], ['Comunicado (local de prova)', 'edital_outro'],
     ['Edital nº 5 (convocação para a perícia)', 'edital_outro']] as [$rot, $t]) igual(RegrasAcervo::tipoQuadrix($rot), $t, "tipo Quadrix: $rot");
+
+// Cesgranrio (portal oficial): título da publicação + texto do link
+foreach ([[['PROVAS', 'PROVA 3 - ENGENHEIRO CIVIL'], 'prova_objetiva'],
+    [['Provas - 25/02/2024', 'PROVA 12 - P I - GESTÃO E LOGÍSTICA'], 'prova_objetiva'],
+    [['GABARITO FINAL', 'Acesse aqui'], 'gabarito_definitivo'],
+    [['GABARITOS', 'Acesse aqui'], 'gabarito_preliminar'],
+    [['Gabarito Preliminar', 'Acesse o Gabarito Preliminar'], 'gabarito_preliminar'],
+    [['GABARITOS APÓS RECURSO', 'GABARITO - PROVA 01'], 'gabarito_definitivo'],
+    [['PADRÃO DE RESPOSTA - DISCURSIVA', 'PROVA 1 - Padrão de resposta - ARQUITETO'], 'padrao_resposta'],
+    [['EDITAL Nº01/2025/NS', 'Acesse aqui'], 'edital_abertura'],
+    [['EDITAL Nº 02/2024 - RETIFICAÇÃO', 'Acesse aqui'], 'edital_retificacao'],
+    [['EDITAL DE CONVOCAÇÃO PARA O PROCEDIMENTO DE HETEROIDENTIFICAÇÃO', 'Acesse aqui'], 'edital_outro'],
+    [['LISTAGEM FINAL - RESULTADO DO DIA 26/05/2026', 'DEMAIS CARGOS'], 'edital_outro'],
+    [['RESPOSTA AOS RECURSOS - OBJETIVA', 'Acesse aqui'], 'edital_outro'],
+    [['QUANTITATIVO DE INSCRITOS', 'Acesse aqui'], 'edital_outro']] as [[$ti, $ro], $t]) igual(RegrasAcervo::tipoCesgranrio($ti, $ro), $t, "tipo Cesgranrio: $ti / $ro");
+confere(RegrasAcervo::urlPermitida('https://concursos.cesgranrio.org.br/media/gpoweb-prd-hibrido3/eventos/19/conteudos/a.pdf?sv=1&sig=x'), 'PDF do portal da Cesgranrio é permitido');
+confere(!RegrasAcervo::urlPermitida('https://concursos.cesgranrio.org.br/portal/login?sv=1'), 'login da Cesgranrio não é permitido');
+// IBFC (mesma plataforma da Quadrix)
+foreach ([['Caderno de Questões', 'prova_objetiva'], ['Gabarito Preliminar', 'gabarito_preliminar'],
+    ['Gabarito Pós Recurso', 'gabarito_definitivo'], ['Edital de Abertura nº 02 - Retificado', 'edital_abertura'],
+    ['Retificação nº 01', 'edital_retificacao'], ['Resultado dos Recursos contra gabarito preliminar e questões da prova objetiva', 'edital_outro'],
+    ['Resultado Preliminar da Prova Objetiva - Ampla Concorrência - Habilitados', 'edital_outro'],
+    ['Espelho de Correção - Prova Discursiva', 'edital_outro'], ['Folha de Resposta - Prova Discursiva - Candidatos Sub Judice', 'edital_outro'],
+    ['Convocação das Provas Objetiva e Discursiva', 'edital_outro']] as [$rot, $t]) igual(RegrasAcervo::tipoIbfc($rot), $t, "tipo IBFC: $rot");
+// leitura da página de um concurso do IBFC (trecho real de /informacoes/465/): só anexos públicos; links do login ficam de fora
+$ibfc = \DizTudo\Infra\Ibfc\ClienteIbfc::lerConcurso('<html><body><h5>Secretaria de Estado da Administração de Goiás</h5><h5>Policial Penal do Estado de Goiás</h5>'
+    . '<a href="/leitor-rybena?pdf=https://anexos.cdn.selecao.net.br/uploads/747/concursos/465/anexos/c84b687f.pdf"></a>'
+    . '<a href="https://anexos.cdn.selecao.net.br/uploads/747/concursos/465/anexos/c84b687f.pdf">Retificação nº 04 12/05/2025</a>'
+    . '<a href="https://anexos.cdn.selecao.net.br/uploads/747/concursos/465/anexos/ebaffb4d.pdf">Edital de Abertura nº 02 - Retificado 02/07/2024</a>'
+    . '<a href="https://anexos.cdn.selecao.net.br/uploads/747/concursos/290/anexos/iPUarkvzko485">Edital nº 131 – Cumprimento de Decisão Judicial 12/04/2023</a>'
+    . '<a href="https://concursos.ibfc.org.br/login/?redir=%2Fpainel">Caderno de Questões 15/09/2024</a></body></html>', 465);
+igual($ibfc['nome'], 'Secretaria de Estado da Administração de Goiás – Policial Penal do Estado de Goiás', 'IBFC: nome do concurso');
+igual(array_column($ibfc['arquivos'], 'tipo'), ['edital_retificacao', 'edital_abertura', 'edital_outro'], 'IBFC: anexos públicos e tipos');
+igual($ibfc['arquivos'][1]['data'], RegrasAcervo::data('02/07/2024'), 'IBFC: data do anexo');
+igual($ibfc['arquivos'][2]['nome_arquivo'], 'iPUarkvzko485.pdf', 'IBFC: anexo antigo sem extensão vira .pdf');
+// leitura da API da Cesgranrio (formato real de /api/PortalEventoConteudos/publico/19)
+$cg = \DizTudo\Infra\Cesgranrio\ClienteCesgranrio::lerArquivos(['success' => true, 'data' => [
+    ['titulo' => 'PROVAS', 'texto' => '<a href="https://concursos.cesgranrio.org.br/media/x/eventos/19/conteudos/aa.pdf?sv=2025&amp;sig=z" target="_blank">PROVA 1 - ARQUITETO</a><br><a href="https://concursos.cesgranrio.org.br/media/x/eventos/19/conteudos/bb.pdf?sv=2025&amp;sig=z">PROVA 2 - ENGENHEIRO ELETRICISTA</a>'],
+    ['titulo' => 'GABARITO FINAL', 'texto' => '<a href="https://concursos.cesgranrio.org.br/media/x/eventos/19/conteudos/cc.pdf?sv=2025&sig=z">Acesse aqui</a>'],
+    ['titulo' => 'RESULTADO DO DIA 26/05/2026', 'texto' => '<a href="https://concursos.cesgranrio.org.br/portal/login?sv=2025">Acesse aqui</a>'],
+    ['titulo' => 'LISTAGEM FINAL - RESULTADO DO DIA 26/05/2026', 'texto' => '<a href="https://concursos.cesgranrio.org.br/media/x/eventos/19/conteudos/dd.pdf?sv=2025">DEMAIS CARGOS</a>']]]);
+igual(array_column($cg, 'tipo'), ['prova_objetiva', 'prova_objetiva', 'gabarito_definitivo', 'edital_outro'], 'Cesgranrio: tipos dos PDFs e login de fora');
+igual($cg[0]['nome_arquivo'], 'aa.pdf', 'Cesgranrio: nome do arquivo sem a assinatura');
+confere(str_contains($cg[0]['url'], '&sig=z'), 'Cesgranrio: endereço assinado preservado e decodificado');
+igual($cg[3]['data'], RegrasAcervo::data('26/05/2026'), 'Cesgranrio: data pelo título');
 confere(RegrasAcervo::urlPermitida('https://anexos-r2.selecao.net.br/uploads/861/concursos/3050/anexos/x.zip') && RegrasAcervo::urlPermitida('https://anexos.cdn.selecao.net.br/uploads/861/concursos/11/anexos/y.pdf') && !RegrasAcervo::urlPermitida('https://anexos-r2.selecao.net.br/admin'), 'Quadrix: só os anexos públicos (dois CDNs)');
 igual(RegrasAcervo::statusInicial('prova_objetiva', 'x.zip'), ['status' => 'pendente', 'pdf_status' => 'pendente'], 'ZIP de provas entra na fila');
 igual(RegrasAcervo::statusInicial('gabarito', 'x.zip'), ['status' => 'ignorado', 'pdf_status' => 'ignorado'], 'outros ZIPs só no catálogo');

@@ -8,7 +8,8 @@ declare(strict_types=1);
 //   php bin/acervo.php trabalhar [bancas] – catálogo uma vez por dia e extração do que couber; com uma banca (ou
 //                                          várias separadas por vírgula, como vunesp,funrio,consulplan), só elas, com
 //                                          trava própria: uma tarefa agendada por banca (ou grupo) roda em paralelo
-//   Bancas: cebraspe, fgv e quadrix pelos sites oficiais; fcc, vunesp, funrio e consulplan pelo Estude Grátis.
+//   Bancas: cebraspe, fgv e quadrix pelos sites oficiais; fcc, vunesp, funrio e consulplan pelo Estude Grátis;
+//   cesgranrio e ibfc pelos portais oficiais (concursos de 2023 em diante) e pelo Estude Grátis (os anteriores).
 //   php bin/acervo.php resumo
 require __DIR__ . '/../src/bootstrap.php';
 
@@ -18,8 +19,10 @@ use DizTudo\Application\Config;
 use DizTudo\Domain\RegrasAcervo;
 use DizTudo\Infra\Armazenamento\ClienteS3;
 use DizTudo\Infra\Cebraspe\ClienteCebraspe;
+use DizTudo\Infra\Cesgranrio\ClienteCesgranrio;
 use DizTudo\Infra\Fgv\ClienteFgv;
 use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
+use DizTudo\Infra\Ibfc\ClienteIbfc;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Infra\Quadrix\ClienteQuadrix;
 use DizTudo\Repository\AcervoRepository;
@@ -73,7 +76,8 @@ foreach ($repo->armazenamentosDoBanco() as $a) {
 foreach ($armazenamentos as $b => $lista) ksort($armazenamentos[$b]);
 @file_put_contents(__DIR__ . '/../acervo_disparar.txt', implode("\n", array_values($disparar)));
 $pdf = ExtratorPdf::doServidor();
-$servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix());
+$servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
+    cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc());
 $marca = __DIR__ . '/../acervo_catalogo.txt';
 
 switch ($cmd) {
@@ -114,6 +118,12 @@ switch ($cmd) {
                     $b === 'cebraspe' => $servico->sincronizarCatalogo($log, $tempo, $retomar),
                     $b === 'fgv' => $servico->sincronizarFgv($log, $tempo, $retomar),
                     $b === 'quadrix' => $servico->sincronizarQuadrix($log, $tempo, $retomar),
+                    // portal oficial (concursos recentes) e agregador (os antigos), dividindo o tempo
+                    $b === 'cesgranrio', $b === 'ibfc' => (function () use ($servico, $b, $log, $tempo, $retomar) {
+                        $o = $b === 'cesgranrio' ? $servico->sincronizarCesgranrio($log, intdiv($tempo, 3), $retomar) : $servico->sincronizarIbfc($log, intdiv($tempo, 3), $retomar);
+                        $a = $servico->sincronizarAgregador($b, $log, $tempo - intdiv($tempo, 3), $retomar);
+                        return ['eventos' => $o['eventos'] + $a['eventos'], 'arquivos' => $o['arquivos'] + $a['arquivos'], 'falhas' => array_merge($o['falhas'], $a['falhas'])];
+                    })(),
                     default => $servico->sincronizarAgregador($b, $log, $tempo, $retomar),
                 };
                 $completo = !in_array('tempo esgotado', $r['falhas'], true);

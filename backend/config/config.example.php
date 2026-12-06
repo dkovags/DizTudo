@@ -75,6 +75,20 @@ return [
         'chave'    => 'nak_live_...',
         'segredo'  => 'nsk_live_...',
     ],
+    'armazenamento_cesgranrio' => [              // PDFs da Cesgranrio (portal oficial e Estude Grátis), num projeto próprio
+        'endpoint' => 'https://br-lingering-pond-bbpwhnw7.storage.c-15.us-east-1.aws.neon.tech',
+        'regiao'   => 'us-east-1',
+        'bucket'   => 'provas',
+        'chave'    => 'nak_live_...',
+        'segredo'  => 'nsk_live_...',
+    ],
+    'armazenamento_ibfc' => [                    // PDFs do IBFC (portal oficial e Estude Grátis), num projeto próprio
+        'endpoint' => 'https://br-rough-forest-bc77sdof.storage.c-16.us-east-1.aws.neon.tech',
+        'regiao'   => 'us-east-1',
+        'bucket'   => 'provas',
+        'chave'    => 'nak_live_...',
+        'segredo'  => 'nsk_live_...',
+    ],
     'sessao' => [
         'cookie' => 'diztudo_sessao',
         'dias'   => 30,

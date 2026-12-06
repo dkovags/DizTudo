@@ -10,8 +10,8 @@ final class RegrasAcervo
     /** Editais que não interessam ao estudo e costumam trazer dados pessoais de candidatos: só ficam no catálogo. */
     public const TIPOS_SO_CATALOGO = ['edital_outro', 'prova_outro_tipo'];   // outros tipos (2, 3, 4...) da FGV repetem a prova do tipo 1
     /** Bancas cujas provas vêm do agregador Estude Grátis (a tag do agregador é o próprio nome da banca). */
-    public const AGREGADOR = ['fcc', 'vunesp', 'funrio', 'consulplan'];
-    public const BANCAS = ['cebraspe', 'fgv', 'quadrix', 'fcc', 'vunesp', 'funrio', 'consulplan'];
+    public const AGREGADOR = ['fcc', 'vunesp', 'funrio', 'consulplan', 'cesgranrio', 'ibfc'];
+    public const BANCAS = ['cebraspe', 'fgv', 'quadrix', 'fcc', 'vunesp', 'funrio', 'consulplan', 'cesgranrio', 'ibfc'];
 
     public static function tipo(string $descricao): string
     {
@@ -65,7 +65,8 @@ final class RegrasAcervo
         return ($u['host'] ?? '') === 'cdn.cebraspe.org.br'
             || (($u['host'] ?? '') === 'conhecimento.fgv.br' && str_starts_with($u['path'] ?? '', '/sites/default/files/'))
             || (($u['host'] ?? '') === 'www.estudegratis.com.br' && str_starts_with($u['path'] ?? '', '/images/provas/'))
-            || (in_array($u['host'] ?? '', ['anexos-r2.selecao.net.br', 'anexos.cdn.selecao.net.br'], true) && str_starts_with($u['path'] ?? '', '/uploads/'));
+            || (in_array($u['host'] ?? '', ['anexos-r2.selecao.net.br', 'anexos.cdn.selecao.net.br'], true) && str_starts_with($u['path'] ?? '', '/uploads/'))
+            || (($u['host'] ?? '') === 'concursos.cesgranrio.org.br' && str_starts_with($u['path'] ?? '', '/media/') && preg_match('/\.pdf$/i', $u['path'] ?? ''));
     }
 
     /**
@@ -84,6 +85,48 @@ final class RegrasAcervo
             if (str_contains($r, 'ABERTURA') && !str_contains($r, 'REABERTURA')) return 'edital_abertura';   // inclui o consolidado
             if (str_contains($r, 'RETIFICA')) return 'edital_retificacao';
         }
+        return 'edital_outro';
+    }
+
+    /**
+     * Tipo de um PDF do portal da Cesgranrio, pelo título da publicação ("PROVAS", "GABARITO FINAL", "EDITAL Nº 01/2026")
+     * e pelo texto do link ("PROVA 3 - ENGENHEIRO CIVIL", "Acesse aqui"). Resultados, listagens, convocações e consultas
+     * ficam só no catálogo, por trazerem dados de candidatos.
+     */
+    public static function tipoCesgranrio(string $titulo, string $rotulo): string
+    {
+        $t = mb_strtoupper($titulo);
+        $r = mb_strtoupper($rotulo);
+        if (preg_match('/RESULTADO|LISTAGEM|LISTA |CONVOCA|CONSULTA|INSCRITOS|HETEROIDENT|COMISS[ÃA]O|CRONOGRAMA|RECURSO|ISEN[ÇC][ÃA]O|SORTEIO|DOU\b|DOE\b|TAC\b|APOSTILA|COMUNICADO/u', $t)
+            && !preg_match('/^GABARITOS? (AP[ÓO]S|P[ÓO]S)/u', $t)) return 'edital_outro';
+        if (str_contains($t . ' ' . $r, 'PADR') && str_contains($t . ' ' . $r, 'RESPOSTA')) return 'padrao_resposta';
+        if (preg_match('/^PROVA\s*\d|^PROVAS?\b/u', $r) && !str_contains($r, 'GABARITO')) return str_contains($r, 'DISCURSIVA') ? 'discursiva' : 'prova_objetiva';
+        if (str_contains($r, 'GABARITO') || str_contains($t, 'GABARITO')) {
+            $tudo = $t . ' ' . $r;
+            return preg_match('/FINAL|DEFINITIV|AP[ÓO]S RECURSO|P[ÓO]S.RECURSO/u', $tudo) ? 'gabarito_definitivo' : 'gabarito_preliminar';
+        }
+        if (preg_match('/^PROVAS\b/u', $t)) return str_contains($t . ' ' . $r, 'DISCURSIVA') ? 'discursiva' : 'prova_objetiva';
+        if (preg_match('/RETIFICA/u', $t . ' ' . $r)) return 'edital_retificacao';
+        if (preg_match('/^(EDITAL|ACESSO AOS EDITAIS)/u', $t) && !preg_match('/PRORROGA/u', $t)) return 'edital_abertura';
+        return 'edital_outro';
+    }
+
+    /**
+     * Tipo de um anexo do portal do IBFC (ibfc.selecao.net.br, mesma plataforma da Quadrix), pelo rótulo: "Caderno de
+     * Questões", "Gabarito Preliminar", "Gabarito Pós Recurso", "Edital de Abertura nº 02 - Retificado", "Retificação nº 01".
+     */
+    public static function tipoIbfc(string $rotulo): string
+    {
+        $r = mb_strtoupper($rotulo);
+        if (str_contains($r, 'GABARITO')) {
+            if (preg_match('/RESULTADO D(O|OS) RECURSO|RECURSO CONTRA/u', $r)) return 'edital_outro';
+            return preg_match('/P[ÓO]S.RECURSO|AP[ÓO]S RECURSO|DEFINITIV|OFICIAL|FINAL/u', $r) ? 'gabarito_definitivo' : 'gabarito_preliminar';
+        }
+        if (preg_match('/RESULTADO|RELA[ÇC][ÃA]O|CONVOCA|RECURSO|HOMOLOGA|CLASSIFICA|COMUNICADO|CRONOGRAMA|LOCA(L|IS) D|INSCRI|VISTA|FOLHA DE RESPOSTA|ESPELHO|CART[ÃA]O|FORMUL[ÁA]RIO|ATO\b|SUB JUDICE/u', $r)) return 'edital_outro';
+        if (preg_match('/CADERNO|PROVAS? APLICADA|^PROVAS? OBJETIVA/u', $r)) return str_contains($r, 'DISCURSIVA') ? 'discursiva' : 'prova_objetiva';
+        if (str_contains($r, 'PADR') && str_contains($r, 'RESPOSTA')) return 'padrao_resposta';
+        if (str_contains($r, 'RETIFICA') && !str_contains($r, 'ABERTURA')) return 'edital_retificacao';
+        if (preg_match('/^EDITAL/u', $r) && str_contains($r, 'ABERTURA')) return 'edital_abertura';
         return 'edital_outro';
     }
 
