@@ -119,6 +119,12 @@ $db = App::conectar($config);
 $repo = new AcervoRepository($db);
 // Armazenamento por banca (config.php e diztudo.acervo_armazenamentos): ver Depositos.
 ['armazenamentos' => $armazenamentos, 'disparar' => $disparar] = Depositos::montar($config, $repo);
+// Cebraspe, FCC e FGV têm o primeiro depósito no config.php (não no banco) e rodavam todas no processo principal: assim não
+// tinham prioridade própria nem chegavam à classificação das questões (que só a tarefa de uma banca faz). Agora também têm
+// tarefa própria; acervo.tarefas_proprias ajusta a lista.
+foreach ((array)$config->get('acervo.tarefas_proprias', ['cebraspe', 'fcc', 'fgv']) as $b) {
+    if (in_array($b, RegrasAcervo::BANCAS, true) && isset($armazenamentos[$b])) $disparar[$b] = $b;
+}
 @file_put_contents(__DIR__ . '/../acervo_disparar.txt', implode("\n", array_values($disparar)));
 // Texto extraído (editais, provas e gabaritos) no armazenamento, ao lado do PDF; acervo.editais_no_armazenamento = false mantém os editais no banco.
 $repo->usarArmazenamento($armazenamentos, (bool)$config->get('acervo.editais_no_armazenamento', true));
@@ -313,6 +319,9 @@ switch ($cmd) {
         } catch (\Throwable $e) {
             $log('órgãos e concursos: ' . $e->getMessage());
         }
+        // com tarefa própria para Cebraspe, FCC e FGV, o processo principal só despacha (e lê os órgãos): catálogo e fila
+        // dessas bancas ficam com as tarefas delas, sem trabalho em dobro
+        if (!array_diff(['cebraspe', 'fgv', 'fcc'], array_values($disparar))) break;
         // Versões do catálogo: v2 trouxe os editais da Cebraspe; v3, a FGV; v4, a FCC pelo Estude Grátis.
         $versao = 'catalogo-v4';
         $atual = is_file($marca) ? (string)file_get_contents($marca) : '';
