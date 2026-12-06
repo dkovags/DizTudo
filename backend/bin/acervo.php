@@ -9,8 +9,8 @@ declare(strict_types=1);
 //                                          várias separadas por vírgula, como vunesp,funrio,consulplan), só elas, com
 //                                          trava própria: uma tarefa agendada por banca (ou grupo) roda em paralelo
 //   Bancas: cebraspe pelo site oficial (2015 em diante) e pelo Estude Grátis (até 2014); fgv e quadrix pelos sites oficiais;
-//   iades e ibgp pelos sites oficiais (2020 em diante) e pelo Estude Grátis (até 2019); fcc, vunesp, funrio, consulplan,
-//   aocp, idecan, fundatec e ufg pelo Estude Grátis; cesgranrio e ibfc pelos
+//   iades, ibgp e aocp pelos sites oficiais (2020 em diante) e pelo Estude Grátis (até 2019); fcc, vunesp, funrio,
+//   consulplan, idecan, fundatec e ufg pelo Estude Grátis; cesgranrio e ibfc pelos
 //   portais oficiais (concursos de 2023 em diante) e pelo Estude Grátis (os anteriores).
 //   php bin/acervo.php backup [segundos] – copia para o Dropbox os PDFs ainda sem cópia; com o backup autorizado, o
 //                                          'trabalhar' dispara esta tarefa em segundo plano (trava própria), ao lado da coleta
@@ -37,6 +37,7 @@ use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
 use DizTudo\Infra\Ibfc\ClienteIbfc;
 use DizTudo\Infra\Iades\ClienteIades;
 use DizTudo\Infra\Ibgp\ClienteIbgp;
+use DizTudo\Infra\Aocp\ClienteAocp;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Infra\Quadrix\ClienteQuadrix;
 use DizTudo\Repository\AcervoRepository;
@@ -87,7 +88,7 @@ $repo->usarArmazenamento($armazenamentos, (bool)$config->get('acervo.editais_no_
 $basesQ = BasesQuestoes::doConfig($config, $db);
 $pdf = ExtratorPdf::doServidor();
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
-    cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc(), oficiais: ['iades' => new ClienteIades(), 'ibgp' => new ClienteIbgp()]);
+    cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc(), oficiais: ['iades' => new ClienteIades(), 'ibgp' => new ClienteIbgp(), 'aocp' => new ClienteAocp()]);
 $marca = __DIR__ . '/../acervo_catalogo.txt';
 @file_put_contents(__DIR__ . '/../acervo_backup_ativo.txt', BackupService::dropbox($config, __DIR__ . '/../config') !== null
     && (int)$config->get('backup_dropbox.segundos_processo', 540) > 0 ? '1' : '0');
