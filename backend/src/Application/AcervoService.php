@@ -243,6 +243,7 @@ final class AcervoService
             if (isset($recentes[$codigo])) continue;
             try {
                 $arquivos = $cliente->arquivos((string)$id);
+                if (!$arquivos && trim((string)$nome) === '') continue;   // código sem concurso (lista percorrida por número)
                 $anos = array_map(fn($a) => (int)substr((string)$a['data'], 0, 4), array_filter($arquivos, fn($a) => !empty($a['data'])));
                 $anos = array_filter($anos, fn($a) => $a >= 1990 && $a <= (int)date('Y') + 1);
                 $ano = $anos ? min($anos) : null;
