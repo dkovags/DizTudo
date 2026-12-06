@@ -151,6 +151,9 @@ igual(RegrasAcervo::data('ontem'), null, 'data inválida');
 confere(RegrasAcervo::urlPermitida('https://cdn.cebraspe.org.br/concursos/X/arquivos/a.pdf') && !RegrasAcervo::urlPermitida('https://cdn.cebraspe.org.br.malicioso.example/a.pdf')
     && !RegrasAcervo::urlPermitida('http://cdn.cebraspe.org.br/a.pdf'), 'só baixa do domínio oficial, por HTTPS');
 
+$txt = str_repeat("Questão 1. Julgue o item a seguir, relativo ao princípio da legalidade. ", 200);
+igual(DizTudo\Repository\AcervoRepository::descompactar(DizTudo\Repository\AcervoRepository::compactar($txt)), $txt, 'texto compactado volta igual');
+confere(strlen(DizTudo\Repository\AcervoRepository::compactar($txt)) < strlen($txt) / 4, 'texto compactado ocupa bem menos');
 igual(DizTudo\Infra\Pdf\ExtratorPdf::limpar("a\0b\x01c\nd\fe"), "abc\nd\fe", 'texto do PDF sem NUL e controles soltos');
 
 // ------------------------------------------------------------------ roteador

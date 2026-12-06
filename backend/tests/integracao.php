@@ -63,6 +63,11 @@ confere($rc === 0, 'migração 004_acervo.sql');
 passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
     escapeshellarg(__DIR__ . '/../migrations/005_acervo_pdfs.sql')), $rc);
 confere($rc === 0, 'migração 005_acervo_pdfs.sql');
+foreach (['006_acervo_armazenamentos.sql', '007_acervo_depositos_e_texto_compactado.sql'] as $m) {
+    passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
+        escapeshellarg(__DIR__ . "/../migrations/$m")), $rc);
+    confere($rc === 0, "migração $m");
+}
 
 $urlApi = preg_replace('#//[^@]+@#', '//diztudo_api:api@', $urlDono);
 $api = new PdoDatabase($urlApi);
@@ -190,8 +195,8 @@ $p = $acervo->pendentes(10, []);
 confere(count($p) === 2 && $p[0]['nome_arquivo'] === 'P1.PDF', 'fila de extração começa pelas provas objetivas');
 $acervo->gravarTexto((string)$p[0]['id'], 'Texto da prova', 3, 1234, str_repeat('a', 64));
 $acervo->gravarEvento($ev, $arqs);
-$r = $dono->one("select status, texto from diztudo.acervo_arquivos where nome_arquivo = 'P1.PDF'");
-confere($r['status'] === 'extraido' && $r['texto'] === 'Texto da prova', 'atualizar o catálogo não apaga o texto extraído');
+$r = $dono->one("select id, status, texto from diztudo.acervo_arquivos where nome_arquivo = 'P1.PDF'");
+confere($r['status'] === 'extraido' && $r['texto'] === null && $acervo->texto((string)$r['id']) === 'Texto da prova', 'atualizar o catálogo não apaga o texto extraído (guardado compactado)');
 confere(isset($acervo->atualizadosDesde(1)['TST_23']), 'catálogo retoma de onde parou');
 $acervo->registrarFalha((string)$p[1]['id'], 'x'); $acervo->registrarFalha((string)$p[1]['id'], 'x'); $acervo->registrarFalha((string)$p[1]['id'], 'x');
 confere(($dono->one("select status from diztudo.acervo_arquivos where nome_arquivo = 'G1.PDF'")['status'] ?? '') === 'falhou', 'três falhas tiram o arquivo da fila');
@@ -205,6 +210,10 @@ $id2 = $dono->one("select id from diztudo.acervo_arquivos where evento = 'p2'")[
 $acervo->reaproveitar((string)$id2, 'https://www.estudegratis.com.br/images/provas/edital.pdf');
 $r2 = $dono->one("select status, pdf_status, objeto, texto from diztudo.acervo_arquivos where evento = 'p2'");
 confere($r2['pdf_status'] === 'guardado' && $r2['objeto'] === 'fcc/p1/edital.pdf' && $r2['texto'] === 'Edital' && $r2['status'] === 'extraido', 'edital repetido no agregador é aproveitado sem baixar de novo');
+confere($acervo->compactarAntigos(10) === 2 && $acervo->texto((string)$id2) === 'Edital'
+    && $dono->one("select count(*) as n from diztudo.acervo_arquivos where texto is not null")['n'] == 0, 'textos antigos convertidos para o formato compactado');
+$dono->execute("update diztudo.acervo_arquivos set deposito = 2 where objeto = 'fcc/p1/edital.pdf'");
+confere($acervo->bytesGuardados('fcc', 2) === 10 && $acervo->bytesGuardados('fcc', 1) === 0, 'espaço usado contado por depósito');
 $dono->execute("insert into diztudo.acervo_eventos (banca, codigo) values ('fcc', 'p3')");
 $dono->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, tipo, url, status, pdf_status) values
   ('fcc', 'p3', 'a.pdf', 'prova_objetiva', 'https://www.estudegratis.com.br/images/provas/a.pdf', 'pendente', 'pendente'),

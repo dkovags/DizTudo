@@ -71,8 +71,9 @@ final class AcervoRepository
     public function gravarTexto(string $id, string $texto, int $paginas, int $bytes, string $sha256): void
     {
         $this->db->execute(
-            "update diztudo.acervo_arquivos set status = 'extraido', texto = ?, paginas = ?, bytes = ?, sha256 = ?, erro = null,
-               extraido_em = now(), tentativas = tentativas + 1 where id = ?", [$texto, $paginas, $bytes, $sha256, $id]);
+            "update diztudo.acervo_arquivos set status = 'extraido', texto = null, texto_gz = decode(?, 'base64'), paginas = ?, bytes = ?,
+               sha256 = ?, erro = null, extraido_em = now(), tentativas = tentativas + 1 where id = ?",
+            [self::compactar($texto), $paginas, $bytes, $sha256, $id]);
     }
 
     public function registrarFalha(string $id, string $erro): void
@@ -93,16 +94,51 @@ final class AcervoRepository
             "update diztudo.acervo_arquivos a set pdf_status = o.pdf_status, objeto = o.objeto, bytes = o.bytes, sha256 = o.sha256,
                status = case when a.status = 'pendente' and o.status = 'extraido' then 'extraido' else a.status end,
                texto = case when a.status = 'pendente' and o.status = 'extraido' then o.texto else a.texto end,
+               texto_gz = case when a.status = 'pendente' and o.status = 'extraido' then o.texto_gz else a.texto_gz end,
+               deposito = o.deposito,
                paginas = coalesce(o.paginas, a.paginas), extraido_em = case when o.status = 'extraido' then now() else a.extraido_em end
              from (select * from diztudo.acervo_arquivos where url = ? and id <> ? and pdf_status = 'guardado' limit 1) o
              where a.id = ? returning a.id", [$url, $id, $id]);
     }
 
-    public function gravarPdf(string $id, string $objeto, int $bytes, string $sha256): void
+    public function gravarPdf(string $id, string $objeto, int $bytes, string $sha256, int $deposito = 1): void
     {
         $this->db->execute(
-            "update diztudo.acervo_arquivos set pdf_status = 'guardado', objeto = ?, bytes = ?, sha256 = ?, pdf_tentativas = pdf_tentativas + 1
-             where id = ?", [$objeto, $bytes, $sha256, $id]);
+            "update diztudo.acervo_arquivos set pdf_status = 'guardado', objeto = ?, bytes = ?, sha256 = ?, deposito = ?,
+               pdf_tentativas = pdf_tentativas + 1 where id = ?", [$objeto, $bytes, $sha256, $deposito, $id]);
+    }
+
+    /** Texto compactado (gzip) em base64, para gravar com decode(?, 'base64') sem depender de parâmetro binário. */
+    public static function compactar(string $texto): string
+    {
+        return base64_encode((string)gzcompress($texto, 9));
+    }
+
+    public static function descompactar(?string $base64): ?string
+    {
+        if ($base64 === null || $base64 === '') return null;
+        $t = @gzuncompress((string)base64_decode($base64, true));
+        return $t === false ? null : $t;
+    }
+
+    /** Texto extraído de um arquivo (compactado ou, nos registros antigos ainda não convertidos, em texto puro). */
+    public function texto(string $id): ?string
+    {
+        $l = $this->db->one("select texto, encode(texto_gz, 'base64') as gz from diztudo.acervo_arquivos where id = ?", [$id]);
+        if (!$l) return null;
+        return $l['gz'] !== null ? self::descompactar((string)$l['gz']) : ($l['texto'] ?? null);
+    }
+
+    /** Converte até $n textos antigos para o formato compactado. @return int quantos converteu */
+    public function compactarAntigos(int $n): int
+    {
+        $feitos = 0;
+        foreach ($this->db->query('select id, texto from diztudo.acervo_arquivos where texto is not null and texto_gz is null limit ?', [$n]) as $l) {
+            $this->db->execute("update diztudo.acervo_arquivos set texto_gz = decode(?, 'base64'), texto = null where id = ? and texto_gz is null",
+                [self::compactar((string)$l['texto']), $l['id']]);
+            $feitos++;
+        }
+        return $feitos;
     }
 
     public function falhaPdf(string $id, string $erro, bool $semEspaco = false): void
@@ -113,18 +149,18 @@ final class AcervoRepository
             [mb_substr($erro, 0, 500), $semEspaco, $id]);
     }
 
-    public function bytesGuardados(string $banca): int
+    public function bytesGuardados(string $banca, int $deposito = 1): int
     {
         // cada objeto conta uma vez (o mesmo edital pode estar ligado a várias provas)
         return (int)($this->db->one("select coalesce(sum(b), 0) as b from (select distinct on (objeto) bytes as b from diztudo.acervo_arquivos
-            where banca = ? and pdf_status = 'guardado') x", [$banca])['b'] ?? 0);
+            where banca = ? and deposito = ? and pdf_status = 'guardado') x", [$banca, $deposito])['b'] ?? 0);
     }
 
     /** Armazenamentos cadastrados no banco (bancas ligadas sem editar o config.php). @return list<array<string,mixed>> */
     public function armazenamentosDoBanco(): array
     {
         try {
-            return $this->db->query('select banca, endpoint, regiao, bucket, chave, segredo, disparar from diztudo.acervo_armazenamentos order by banca');
+            return $this->db->query('select banca, ordem, endpoint, regiao, bucket, chave, segredo, disparar from diztudo.acervo_armazenamentos order by banca, ordem');
         } catch (\Throwable) {
             return [];   // tabela ainda não criada
         }
@@ -135,7 +171,7 @@ final class AcervoRepository
         return [
             'eventos' => (int)($this->db->one('select count(*) as n from diztudo.acervo_eventos')['n'] ?? 0),
             'arquivos' => $this->db->query(
-                'select banca, tipo, status, pdf_status, count(*) as n, coalesce(sum(length(texto)), 0) as caracteres, coalesce(sum(bytes), 0) as bytes
+                'select banca, tipo, status, pdf_status, count(*) as n, coalesce(sum(coalesce(length(texto), octet_length(texto_gz) * 4)), 0) as caracteres, coalesce(sum(bytes), 0) as bytes
                  from diztudo.acervo_arquivos group by banca, tipo, status, pdf_status order by banca, tipo, status, pdf_status'),
         ];
     }

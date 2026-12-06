@@ -24,7 +24,11 @@ final class AcervoService
         private readonly ClienteCebraspe $banca,
         private readonly AcervoRepository $acervo,
         private readonly ExtratorPdf $pdf,
-        /** @var array<string,ClienteS3> armazenamento por banca (cada projeto do Neon guarda até 5 GB no plano gratuito) */
+        /**
+         * Armazenamento por banca (cada projeto do Neon guarda até 5 GB no plano gratuito): um ClienteS3 ou, para bancas
+         * grandes, vários depósitos em sequência ([1 => ClienteS3, 2 => ClienteS3]), usados à medida que o anterior enche.
+         * @var array<string, ClienteS3|array<int,ClienteS3>>
+         */
         private readonly array $armazenamentos = [],
         private readonly ?ClienteFgv $fgv = null,
         private readonly ?ClienteEstudeGratis $agregador = null,
@@ -179,14 +183,17 @@ final class AcervoService
         $inicio = time();
         $r = ['pdfs' => 0, 'textos' => 0, 'falhas' => 0];
         // bancas podem dividir o mesmo armazenamento (mesmo objeto ClienteS3): o espaço usado é somado por armazenamento
+        $depositos = [];
+        foreach ($this->armazenamentos as $b => $s) $depositos[$b] = $s instanceof ClienteS3 ? [1 => $s] : $s;
         $usados = [];
-        foreach ($this->armazenamentos as $b => $s) $usados[spl_object_id($s)] = ($usados[spl_object_id($s)] ?? 0) + $this->acervo->bytesGuardados($b);
+        foreach ($depositos as $b => $lista) {
+            foreach ($lista as $num => $s) $usados[spl_object_id($s)] = ($usados[spl_object_id($s)] ?? 0) + $this->acervo->bytesGuardados($b, $num);
+        }
         foreach ($this->acervo->pendentes($n, array_keys($this->armazenamentos), $this->pdf->disponivel(), $soBanca) as $a) {
             if (time() - $inicio > $limiteSegundos) break;
             $id = (string)$a['id'];
             $banca = (string)$a['banca'];
-            $s3 = $this->armazenamentos[$banca] ?? null;
-            $querPdf = $s3 !== null && $a['pdf_status'] === 'pendente';
+            $querPdf = !empty($depositos[$banca]) && $a['pdf_status'] === 'pendente';
             $querTexto = $a['status'] === 'pendente' && $this->pdf->disponivel();
             if (!$querPdf && !$querTexto) continue;
             if ($querPdf && $this->acervo->reaproveitar($id, (string)$a['url'])) { $r['pdfs']++; continue; }
@@ -209,15 +216,20 @@ final class AcervoService
             }
             $sha = hash('sha256', $b);
             if ($querPdf) {
-                $chaveUso = spl_object_id($s3);
-                if ($usados[$chaveUso] + strlen($b) > $this->limiteBytes) {
+                // primeiro depósito da banca com espaço para este arquivo
+                $num = null;
+                foreach ($depositos[$banca] as $n => $cand) {
+                    if ($usados[spl_object_id($cand)] + strlen($b) <= $this->limiteBytes) { $num = $n; break; }
+                }
+                if ($num === null) {
                     $this->acervo->falhaPdf($id, 'limite de armazenamento atingido', true);
                 } else {
                     try {
                         $objeto = $banca . '/' . $a['evento'] . '/' . $a['nome_arquivo'];
+                        $s3 = $depositos[$banca][$num];
                         $s3->guardar($objeto, $b, $ehZip ? 'application/zip' : 'application/pdf');
-                        $this->acervo->gravarPdf($id, $objeto, strlen($b), $sha);
-                        $usados[$chaveUso] += strlen($b);
+                        $this->acervo->gravarPdf($id, $objeto, strlen($b), $sha, $num);
+                        $usados[spl_object_id($s3)] += strlen($b);
                         $r['pdfs']++;
                     } catch (\Throwable $e) {
                         $this->acervo->falhaPdf($id, $e->getMessage());

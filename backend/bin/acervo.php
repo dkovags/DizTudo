@@ -60,15 +60,18 @@ foreach (RegrasAcervo::BANCAS as $banca) {
 }
 $repo = new AcervoRepository($db);
 // Bancas ligadas pelo banco (sem editar o config.php): o config.php tem precedência.
+// Cada linha é um depósito (ordem 1, 2, ...): o depósito 1 do config.php prevalece; os seguintes são usados quando o anterior enche.
 $disparar = [];
+foreach ($armazenamentos as $b => $s) $armazenamentos[$b] = [1 => $s];
 foreach ($repo->armazenamentosDoBanco() as $a) {
     $b = (string)$a['banca'];
+    $ordem = (int)($a['ordem'] ?? 1);
     if (!in_array($b, RegrasAcervo::BANCAS, true)) continue;
-    $armazenamentos[$b] ??= new ClienteS3((string)$a['endpoint'], (string)$a['regiao'], (string)$a['chave'], (string)$a['segredo'], (string)$a['bucket']);
-    if (in_array($a['disparar'], [true, 't', 'true', 1, '1'], true)) $disparar[] = $b;
+    $armazenamentos[$b][$ordem] ??= new ClienteS3((string)$a['endpoint'], (string)$a['regiao'], (string)$a['chave'], (string)$a['segredo'], (string)$a['bucket']);
+    if (in_array($a['disparar'], [true, 't', 'true', 1, '1'], true)) $disparar[$b] = $b;
 }
-@file_put_contents(__DIR__ . '/../acervo_disparar.txt', implode("\n", $disparar));
-$s3 = $armazenamentos['cebraspe'] ?? null;
+foreach ($armazenamentos as $b => $lista) ksort($armazenamentos[$b]);
+@file_put_contents(__DIR__ . '/../acervo_disparar.txt', implode("\n", array_values($disparar)));
 $pdf = ExtratorPdf::doServidor();
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix());
 $marca = __DIR__ . '/../acervo_catalogo.txt';
@@ -77,9 +80,9 @@ switch ($cmd) {
     case 'sondar':
         $log('extrator: ' . $pdf->descricao() . '; proc_open: ' . (function_exists('proc_open') ? 'sim' : 'não')
             . '; armazenamento: ' . (implode(', ', array_keys($armazenamentos)) ?: 'não'));
-        foreach ($armazenamentos as $banca => $s) {
-            try { $s->guardar('sonda/ok.txt', 'ok ' . date('c'), 'text/plain'); $log("armazenamento $banca: gravação ok, leitura " . ($s->existe('sonda/ok.txt') ? 'ok' : 'falhou')); }
-            catch (\Throwable $e) { $log("armazenamento $banca: " . $e->getMessage()); }
+        foreach ($armazenamentos as $banca => $lista) foreach ($lista as $num => $s) {
+            try { $s->guardar('sonda/ok.txt', 'ok ' . date('c'), 'text/plain'); $log("armazenamento $banca/$num: gravação ok, leitura " . ($s->existe('sonda/ok.txt') ? 'ok' : 'falhou')); }
+            catch (\Throwable $e) { $log("armazenamento $banca/$num: " . $e->getMessage()); }
         }
         $log('concursos encerrados na banca: ' . count((new ClienteCebraspe())->listar('encerrado')));
         $log('banco: ' . json_encode($repo->resumo(), JSON_UNESCAPED_UNICODE));
@@ -116,6 +119,10 @@ switch ($cmd) {
                 $log("catálogo $b: " . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas']), 'completo' => $completo]));
             }
             $log("processamento $soBanca: " . json_encode($servico->processar(300, $log, 540, $soBanca)));
+            if ($soBanca === 'cebraspe') {   // uma tarefa só converte os textos antigos para o formato compactado, aos poucos
+                $c = $repo->compactarAntigos(400);
+                if ($c) $log("textos compactados: $c");
+            }
             break;
         }
         // Versões do catálogo: v2 trouxe os editais da Cebraspe; v3, a FGV; v4, a FCC pelo Estude Grátis.
