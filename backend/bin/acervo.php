@@ -171,7 +171,8 @@ switch ($cmd) {
                 file_put_contents($marcaBanca, ($completo ? 'completo' : 'parcial') . ' ' . date('c'));
                 $log("catálogo $b: " . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas']), 'completo' => $completo]));
             }
-            $proc = $servico->processar(300, $log, 540, $soBanca);
+            // lotes em paralelo (downloads e armazenamento); acervo.simultaneos ajusta (a CPU da hospedagem é o limite: a extração é em sequência)
+            $proc = $servico->processar(2000, $log, 540, $soBanca, max(1, (int)$config->get('acervo.simultaneos', 4)));
             $log("processamento $soBanca: " . json_encode($proc));
             // fila da banca vazia: a tarefa ajuda a separar e classificar as questões dos cadernos (uma de cada vez)
             if ($proc['pdfs'] + $proc['textos'] + $proc['falhas'] === 0) {

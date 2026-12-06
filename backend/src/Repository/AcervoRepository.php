@@ -90,8 +90,8 @@ final class AcervoRepository
         // Revezamento entre bancas: numera a fila de cada banca pela prioridade e intercala (1º de cada, 2º de cada...),
         // para todas avançarem juntas em vez de uma esperar a outra terminar.
         return $this->db->query(
-            "select id, banca, url, evento, nome_arquivo, status, pdf_status from (
-               select id, banca, url, evento, nome_arquivo, status, pdf_status,
+            "select id, banca, url, evento, nome_arquivo, status, pdf_status, tipo, objeto, deposito from (
+               select id, banca, url, evento, nome_arquivo, status, pdf_status, tipo, objeto, deposito,
                       row_number() over (partition by banca order by
                         case tipo when 'prova_objetiva' then 0 when 'edital_abertura' then 1 when 'gabarito_definitivo' then 2 when 'gabarito' then 2
                                   when 'edital_retificacao' then 3 when 'gabarito_preliminar' then 4 when 'discursiva' then 5
@@ -104,6 +104,57 @@ final class AcervoRepository
              ) f
              order by ordem, banca
              limit ?", [$comTexto, implode(',', $bancasComPdf), $soBanca, $soBanca, $n]);
+    }
+
+    /**
+     * Vários PDFs guardados numa consulta só. @param list<array{id:string, objeto:string, bytes:int, sha256:string, deposito:int}> $l
+     */
+    public function gravarPdfs(array $l): void
+    {
+        if (!$l) return;
+        $valores = [];
+        $p = [];
+        foreach ($l as $x) { $valores[] = '(?::bigint, ?, ?::bigint, ?, ?::int)'; array_push($p, $x['id'], $x['objeto'], $x['bytes'], $x['sha256'], $x['deposito']); }
+        $this->db->execute(
+            "update diztudo.acervo_arquivos a set pdf_status = 'guardado', objeto = v.objeto, bytes = v.bytes, sha256 = v.sha256, deposito = v.deposito,
+               pdf_tentativas = a.pdf_tentativas + 1
+             from (values " . implode(', ', $valores) . ") as v(id, objeto, bytes, sha256, deposito) where a.id = v.id", $p);
+    }
+
+    /**
+     * Vários textos de uma vez: os que têm PDF guardado vão para o armazenamento em paralelo (o objeto do texto é o do PDF
+     * com SUFIXO_TEXTO) e são marcados numa consulta só; os demais, e os que o armazenamento recusar, seguem por gravarTexto.
+     * @param list<array{id:string, texto:string, paginas:int, bytes:int, sha256:string, banca:string, tipo:?string, objeto:?string, deposito:int}> $l
+     */
+    public function gravarTextos(array $l, int $simultaneos = 6): void
+    {
+        $porDeposito = [];
+        $resto = [];
+        foreach ($l as $x) {
+            $s3 = ($x['objeto'] !== null && $this->vaiParaArmazenamento($x['tipo'])) ? $this->deposito($x['banca'], $x['deposito']) : null;
+            if ($s3 === null || !method_exists($s3, 'guardarVarios')) { $resto[] = $x; continue; }
+            $porDeposito[spl_object_id($s3)]['s3'] = $s3;
+            $porDeposito[spl_object_id($s3)]['itens'][] = $x;
+        }
+        $ok = [];
+        foreach ($porDeposito as ['s3' => $s3, 'itens' => $itens]) {
+            $objetos = [];
+            foreach ($itens as $x) $objetos[$x['objeto'] . self::SUFIXO_TEXTO] = [(string)gzencode($x['texto'], 9), 'application/gzip'];
+            $res = $s3->guardarVarios($objetos, $simultaneos);
+            foreach ($itens as $x) {
+                if (($res[$x['objeto'] . self::SUFIXO_TEXTO] ?? null) === true) $ok[] = $x; else $resto[] = $x;
+            }
+        }
+        if ($ok) {
+            $valores = [];
+            $p = [];
+            foreach ($ok as $x) { $valores[] = '(?::bigint, ?::int, ?::bigint, ?)'; array_push($p, $x['id'], $x['paginas'], $x['bytes'], $x['sha256']); }
+            $this->db->execute(
+                "update diztudo.acervo_arquivos a set status = 'extraido', texto = null, texto_gz = null, texto_armazenado = true, paginas = v.paginas,
+                   bytes = v.bytes, sha256 = v.sha256, erro = null, extraido_em = now(), tentativas = a.tentativas + 1
+                 from (values " . implode(', ', $valores) . ") as v(id, paginas, bytes, sha256) where a.id = v.id", $p);
+        }
+        foreach ($resto as $x) $this->gravarTexto($x['id'], $x['texto'], $x['paginas'], $x['bytes'], $x['sha256']);
     }
 
     public function gravarTexto(string $id, string $texto, int $paginas, int $bytes, string $sha256): void

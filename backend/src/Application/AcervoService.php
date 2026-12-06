@@ -6,6 +6,7 @@ namespace DizTudo\Application;
 use DizTudo\Domain\RegrasAcervo;
 use DizTudo\Infra\Armazenamento\ClienteS3;
 use DizTudo\Infra\Cebraspe\ClienteCebraspe;
+use DizTudo\Infra\Download\Baixador;
 use DizTudo\Infra\Cesgranrio\ClienteCesgranrio;
 use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
 use DizTudo\Infra\Fgv\ClienteFgv;
@@ -310,13 +311,19 @@ final class AcervoService
     }
 
     /**
-     * Processa até $n arquivos da fila: guarda o PDF no armazenamento (todos os tipos) e extrai o texto
-     * (provas objetivas e gabaritos). Baixa cada arquivo uma vez. @return array{pdfs:int, textos:int, falhas:int}
+     * Processa até $n arquivos da fila: guarda o PDF no armazenamento (todos os tipos) e extrai o texto (provas objetivas,
+     * gabaritos e editais). Trabalha em lotes de $simultaneos arquivos: downloads e gravações no armazenamento em paralelo,
+     * extração em sequência e banco em lote. Arquivos com endereço especial (com "#", como as provas da Fundatec, que saem
+     * de um formulário) são baixados pelo cliente da banca, um de cada vez.
+     * @return array{pdfs:int, textos:int, falhas:int, tempos:array<string,float>}
      */
-    public function processar(int $n, callable $log, int $limiteSegundos = 240, ?string $soBanca = null): array
+    public function processar(int $n, callable $log, int $limiteSegundos = 240, ?string $soBanca = null, int $simultaneos = 6): array
     {
         $inicio = time();
         $r = ['pdfs' => 0, 'textos' => 0, 'falhas' => 0];
+        $tempos = ['fila' => 0.0, 'baixar' => 0.0, 'guardar' => 0.0, 'extrair' => 0.0, 'banco' => 0.0];
+        $marca = microtime(true);
+        $passo = function (string $etapa) use (&$tempos, &$marca): void { $agora = microtime(true); $tempos[$etapa] += $agora - $marca; $marca = $agora; };
         // bancas podem dividir o mesmo armazenamento (mesmo objeto ClienteS3): o espaço usado é somado por armazenamento
         $depositos = [];
         foreach ($this->armazenamentos as $b => $s) $depositos[$b] = $s instanceof ClienteS3 ? [1 => $s] : $s;
@@ -324,71 +331,150 @@ final class AcervoService
         foreach ($depositos as $b => $lista) {
             foreach ($lista as $num => $s) $usados[spl_object_id($s)] = ($usados[spl_object_id($s)] ?? 0) + $this->acervo->bytesGuardados($b, $num);
         }
-        foreach ($this->acervo->pendentes($n, array_keys($this->armazenamentos), $this->pdf->disponivel(), $soBanca) as $a) {
+        $fila = $this->acervo->pendentes($n, array_keys($this->armazenamentos), $this->pdf->disponivel(), $soBanca);
+        $passo('fila');
+        foreach (array_chunk($fila, max(1, $simultaneos)) as $lote) {
             if (time() - $inicio > $limiteSegundos) break;
-            $id = (string)$a['id'];
-            $banca = (string)$a['banca'];
-            $querPdf = !empty($depositos[$banca]) && $a['pdf_status'] === 'pendente';
-            $querTexto = $a['status'] === 'pendente' && $this->pdf->disponivel();
-            if (!$querPdf && !$querTexto) continue;
-            if ($querPdf && $this->acervo->reaproveitar($id, (string)$a['url'])) { $r['pdfs']++; continue; }
-            try {
-                $oficial = $this->oficiais[$banca] ?? null;
-                $cliente = match (true) {
-                    $oficial !== null && $oficial->atende((string)$a['url']) => $oficial,
-                    $banca === 'fgv' && $this->fgv !== null => $this->fgv,
-                    $banca === 'quadrix' && $this->quadrix !== null => $this->quadrix,
-                    (bool)preg_match('#^https://anexos(-r2|\.cdn)\.selecao\.net\.br/#', (string)$a['url']) && $this->quadrix !== null => $this->quadrix,   // IBFC: mesma plataforma
-                    str_starts_with((string)$a['url'], 'https://concursos.cesgranrio.org.br/') && $this->cesgranrio !== null => $this->cesgranrio,
-                    str_starts_with((string)$a['url'], 'https://www.estudegratis.com.br/') && $this->agregador !== null => $this->agregador,
-                    default => $this->banca,
-                };
-                $b = $cliente->baixar($a['url'])['bytes'];
-                $ehZip = str_starts_with($b, "PK\x03\x04");
-                if (!$ehZip && !str_starts_with($b, '%PDF')) throw new \RuntimeException('o arquivo não é um PDF');
-            } catch (\Throwable $e) {
-                if ($querTexto) $this->acervo->registrarFalha($id, $e->getMessage());
-                if ($querPdf) $this->acervo->falhaPdf($id, $e->getMessage());
-                $log("falha ao baixar {$a['evento']}/{$a['nome_arquivo']}: " . $e->getMessage());
-                $r['falhas']++;
-                continue;
+            // 1. o que cada arquivo precisa e quem baixa
+            $itens = [];
+            foreach ($lote as $a) {
+                $id = (string)$a['id'];
+                $banca = (string)$a['banca'];
+                $querPdf = !empty($depositos[$banca]) && $a['pdf_status'] === 'pendente';
+                $querTexto = $a['status'] === 'pendente' && $this->pdf->disponivel();
+                if (!$querPdf && !$querTexto) continue;
+                if ($querPdf && $this->acervo->reaproveitar($id, (string)$a['url'])) { $r['pdfs']++; continue; }
+                $itens[$id] = ['a' => $a, 'querPdf' => $querPdf, 'querTexto' => $querTexto, 'cliente' => $this->clienteDe($banca, (string)$a['url'])];
             }
-            $sha = hash('sha256', $b);
-            if ($querPdf) {
-                // primeiro depósito da banca com espaço para este arquivo
+            $passo('banco');
+            if (!$itens) continue;
+            // 2. downloads: em paralelo os endereços comuns; os especiais pelo cliente da banca
+            $pedidos = [];
+            $baixados = [];
+            foreach ($itens as $id => $it) {
+                $id = (string)$id;
+                $url = (string)$it['a']['url'];
+                if (!RegrasAcervo::urlPermitida($url)) { $baixados[$id] = new \RuntimeException('endereço fora do site permitido'); continue; }
+                if (str_contains($url, '#')) {
+                    try { $baixados[$id] = $it['cliente']->baixar($url)['bytes']; } catch (\Throwable $e) { $baixados[$id] = $e; }
+                    continue;
+                }
+                $pedidos[$id] = ['url' => $url, 'seguir' => $it['cliente'] instanceof ClienteOficial];
+            }
+            $baixados += Baixador::varios($pedidos, $simultaneos);
+            $passo('baixar');
+            // 3. conferência do conteúdo e falhas de download
+            foreach ($itens as $id => $it) {
+                $id = (string)$id;
+                $b = $baixados[$id] ?? new \RuntimeException('não baixado');
+                if (is_string($b) && !str_starts_with($b, "PK\x03\x04") && !str_starts_with($b, '%PDF')) $b = new \RuntimeException('o arquivo não é um PDF');
+                if ($b instanceof \Throwable) {
+                    if ($it['querTexto']) $this->acervo->registrarFalha($id, $b->getMessage());
+                    if ($it['querPdf']) $this->acervo->falhaPdf($id, $b->getMessage());
+                    $log("falha ao baixar {$it['a']['evento']}/{$it['a']['nome_arquivo']}: " . $b->getMessage());
+                    $r['falhas']++;
+                    unset($itens[$id]);
+                    continue;
+                }
+                $itens[$id]['bytes'] = $b;
+                $itens[$id]['zip'] = str_starts_with($b, "PK\x03\x04");
+                $itens[$id]['sha'] = hash('sha256', $b);
+            }
+            $passo('banco');
+            // 4. PDFs no armazenamento, em paralelo por depósito
+            $porDeposito = [];
+            foreach ($itens as $id => $it) {
+                $id = (string)$id;
+                if (!$it['querPdf']) continue;
+                $banca = (string)$it['a']['banca'];
                 $num = null;
-                foreach ($depositos[$banca] as $n => $cand) {
-                    if ($usados[spl_object_id($cand)] + strlen($b) <= $this->limiteBytes) { $num = $n; break; }
+                foreach ($depositos[$banca] as $k => $cand) {
+                    if ($usados[spl_object_id($cand)] + strlen($it['bytes']) <= $this->limiteBytes) { $num = $k; break; }
                 }
-                if ($num === null) {
-                    $this->acervo->falhaPdf($id, 'limite de armazenamento atingido', true);
-                } else {
-                    try {
-                        $objeto = $banca . '/' . $a['evento'] . '/' . $a['nome_arquivo'];
-                        $s3 = $depositos[$banca][$num];
-                        $s3->guardar($objeto, $b, $ehZip ? 'application/zip' : 'application/pdf');
-                        $this->acervo->gravarPdf($id, $objeto, strlen($b), $sha, $num);
-                        $usados[spl_object_id($s3)] += strlen($b);
-                        $r['pdfs']++;
-                    } catch (\Throwable $e) {
-                        $this->acervo->falhaPdf($id, $e->getMessage());
-                        $log("falha ao guardar {$a['evento']}/{$a['nome_arquivo']}: " . $e->getMessage());
-                        $r['falhas']++;
-                    }
-                }
+                if ($num === null) { $this->acervo->falhaPdf($id, 'limite de armazenamento atingido', true); continue; }
+                $s3 = $depositos[$banca][$num];
+                $usados[spl_object_id($s3)] += strlen($it['bytes']);   // reserva o espaço já; devolve se falhar
+                $objeto = $banca . '/' . $it['a']['evento'] . '/' . $it['a']['nome_arquivo'];
+                $itens[$id]['objeto'] = $objeto;
+                $itens[$id]['deposito'] = $num;
+                $porDeposito[spl_object_id($s3)]['s3'] = $s3;
+                $porDeposito[spl_object_id($s3)]['itens'][$id] = $objeto;
             }
-            if ($querTexto) {
-                try {
-                    $t = $ehZip ? $this->extrairZip($b) : $this->pdf->extrair($b);
-                    if (mb_strlen($t['texto']) < 50) throw new \RuntimeException('PDF sem texto (provavelmente digitalizado)');
-                    $this->acervo->gravarTexto($id, $t['texto'], $t['paginas'], strlen($b), $sha);
-                    $r['textos']++;
-                } catch (\Throwable $e) {
-                    $this->acervo->registrarFalha($id, $e->getMessage());
-                    $log("falha ao extrair {$a['evento']}/{$a['nome_arquivo']}: " . $e->getMessage());
+            $guardados = [];
+            foreach ($porDeposito as ['s3' => $s3, 'itens' => $objs]) {
+                $corpos = [];
+                foreach ($objs as $id => $o) $corpos[$o] = [$itens[$id]['bytes'], $itens[$id]['zip'] ? 'application/zip' : 'application/pdf'];
+                $res = method_exists($s3, 'guardarVarios') ? $s3->guardarVarios($corpos, $simultaneos) : self::guardarUmAUm($s3, $corpos);
+                foreach ($objs as $id => $o) {
+                    $id = (string)$id;
+                    if (($res[$o] ?? null) === true) {
+                        $guardados[] = ['id' => (string)$id, 'objeto' => $o, 'bytes' => strlen($itens[$id]['bytes']), 'sha256' => $itens[$id]['sha'], 'deposito' => $itens[$id]['deposito']];
+                        continue;
+                    }
+                    $erro = $res[$o] instanceof \Throwable ? $res[$o]->getMessage() : 'falha ao guardar';
+                    $usados[spl_object_id($s3)] -= strlen($itens[$id]['bytes']);
+                    $itens[$id]['objeto'] = null;
+                    $this->acervo->falhaPdf((string)$id, $erro);
+                    $log("falha ao guardar {$itens[$id]['a']['evento']}/{$itens[$id]['a']['nome_arquivo']}: $erro");
                     $r['falhas']++;
                 }
             }
+            $passo('guardar');
+            $this->acervo->gravarPdfs($guardados);
+            $r['pdfs'] += count($guardados);
+            $passo('banco');
+            // 5. extração (em sequência: usa o processador) e textos em lote
+            $textos = [];
+            foreach ($itens as $id => $it) {
+                $id = (string)$id;
+                if (!$it['querTexto']) continue;
+                try {
+                    $t = $it['zip'] ? $this->extrairZip($it['bytes']) : $this->pdf->extrair($it['bytes']);
+                    if (mb_strlen($t['texto']) < 50) throw new \RuntimeException('PDF sem texto (provavelmente digitalizado)');
+                    $textos[] = ['id' => (string)$id, 'texto' => $t['texto'], 'paginas' => $t['paginas'], 'bytes' => strlen($it['bytes']), 'sha256' => $it['sha'],
+                        'banca' => (string)$it['a']['banca'], 'tipo' => $it['a']['tipo'] ?? null,
+                        'objeto' => $it['objeto'] ?? ($it['a']['objeto'] ?? null), 'deposito' => (int)($it['deposito'] ?? ($it['a']['deposito'] ?? 1))];
+                } catch (\Throwable $e) {
+                    $this->acervo->registrarFalha((string)$id, $e->getMessage());
+                    $log("falha ao extrair {$it['a']['evento']}/{$it['a']['nome_arquivo']}: " . $e->getMessage());
+                    $r['falhas']++;
+                }
+            }
+            $passo('extrair');
+            try {
+                $this->acervo->gravarTextos($textos, $simultaneos);
+                $r['textos'] += count($textos);
+            } catch (\Throwable $e) {
+                $log('falha ao gravar textos do lote: ' . $e->getMessage());
+                $r['falhas'] += count($textos);
+            }
+            $passo('guardar');
+        }
+        $r['tempos'] = array_map(fn($t) => round($t, 1), $tempos);
+        return $r;
+    }
+
+    /** Cliente que baixa um endereço da banca (site oficial, portal próprio ou agregador). */
+    private function clienteDe(string $banca, string $url): object
+    {
+        $oficial = $this->oficiais[$banca] ?? null;
+        return match (true) {
+            $oficial !== null && $oficial->atende($url) => $oficial,
+            $banca === 'fgv' && $this->fgv !== null => $this->fgv,
+            $banca === 'quadrix' && $this->quadrix !== null => $this->quadrix,
+            (bool)preg_match('#^https://anexos(-r2|\.cdn)\.selecao\.net\.br/#', $url) && $this->quadrix !== null => $this->quadrix,   // IBFC: mesma plataforma
+            str_starts_with($url, 'https://concursos.cesgranrio.org.br/') && $this->cesgranrio !== null => $this->cesgranrio,
+            str_starts_with($url, 'https://www.estudegratis.com.br/') && $this->agregador !== null => $this->agregador,
+            default => $this->banca,
+        };
+    }
+
+    /** @param array<string, array{0:string,1:string}> $corpos @return array<string, true|\Throwable> */
+    private static function guardarUmAUm(object $s3, array $corpos): array
+    {
+        $r = [];
+        foreach ($corpos as $o => [$corpo, $tipo]) {
+            try { $s3->guardar($o, $corpo, $tipo); $r[$o] = true; } catch (\Throwable $e) { $r[$o] = $e; }
         }
         return $r;
     }

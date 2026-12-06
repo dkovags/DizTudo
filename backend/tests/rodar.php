@@ -213,6 +213,9 @@ igual(array_map(fn($p) => [$p['tipo'], substr((string)$p['data'], 0, 10)], $pubF
 $provF = \DizTudo\Infra\Fundatec\ClienteFundatec::lerProvas('<form><select name="nome_prova"><option value="">Selecione um cargo</option><option value="1115.001_BASE_NS_DM_POS-PRELO.PDF">1 - Contador</option></select></form>');
 igual([count($provF), $provF[0]['rotulo'], $provF[0]['url']], [1, 'Prova – 1 - Contador', \DizTudo\Infra\Fundatec\ClienteFundatec::PROVA . '1115.001_BASE_NS_DM_POS-PRELO.PDF'], 'Fundatec: provas por cargo');
 confere(RegrasAcervo::urlPermitida($provF[0]['url']) && RegrasAcervo::urlPermitida($pubF[0]['url']) && !RegrasAcervo::urlPermitida('https://concursos-publicacoes.s3.amazonaws.com/x/privado/a.pdf'), 'Fundatec: só publicações e provas públicas');
+confere(\DizTudo\Infra\Download\Baixador::ehCdn('https://cdn.cebraspe.org.br/concursos/x/a.pdf') && \DizTudo\Infra\Download\Baixador::ehCdn('https://concursos-publicacoes.s3.amazonaws.com/1/publico/a.pdf')
+    && !\DizTudo\Infra\Download\Baixador::ehCdn('https://www.estudegratis.com.br/images/provas/a.pdf') && !\DizTudo\Infra\Download\Baixador::ehCdn('https://evil-amazonaws.com/a.pdf'),
+    'download: servidores de arquivos (sem pausa, várias conexões) e sites das bancas (duas por vez)');
 confere(RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/images/provas/prova-x.pdf') && !RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/minha-conta/'), 'agregador: só os arquivos públicos de provas');
 foreach ([['Provas aplicadas', 'prova_objetiva'], ['Gabarito definitivo (prova objetiva)', 'gabarito_definitivo'],
     ['Gabarito preliminar (prova objetiva)', 'gabarito_preliminar'], ['Edital nº 1 (abertura)', 'edital_abertura'],

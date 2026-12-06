@@ -65,6 +65,34 @@ final class ClienteS3
         return $r;
     }
 
+    /**
+     * Grava vários objetos ao mesmo tempo (até $simultaneos conexões).
+     * @param array<string, array{0:string, 1:string}> $objetos objeto => [conteúdo, tipo]
+     * @return array<string, true|\RuntimeException> objeto => true, ou o erro daquele objeto
+     */
+    public function guardarVarios(array $objetos, int $simultaneos = 6): array
+    {
+        $r = [];
+        foreach (array_chunk($objetos, max(1, $simultaneos), true) as $grupo) {
+            $mh = curl_multi_init();
+            $hs = [];
+            foreach ($grupo as $o => [$corpo, $tipo]) { $hs[$o] = $this->preparar('PUT', (string)$o, $corpo, ['content-type' => $tipo]); curl_multi_add_handle($mh, $hs[$o]); }
+            do {
+                $st = curl_multi_exec($mh, $ativos);
+                if ($ativos) curl_multi_select($mh, 1.0);
+            } while ($ativos && $st === CURLM_OK);
+            foreach ($hs as $o => $ch) {
+                $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+                $r[$o] = $status === 200 ? true : new \RuntimeException('armazenamento recusou (' . ($status ?: curl_error($ch)) . '): '
+                    . mb_substr(strip_tags((string)curl_multi_getcontent($ch)), 0, 200));
+                curl_multi_remove_handle($mh, $ch);
+                curl_close($ch);
+            }
+            curl_multi_close($mh);
+        }
+        return $r;
+    }
+
     /** @return array{0:int,1:string} */
     private function requisitar(string $metodo, string $objeto, string $corpo, array $extra = []): array
     {
