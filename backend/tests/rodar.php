@@ -224,5 +224,25 @@ igual(RCA::palavras('Analista Judiciário 100% a'), ['%analista%', '%judiciario%
 igual(RCA::cargos('Provas aplicadas – Analista Técnico || PROVA OBJETIVA || PROVA 3 - ENGENHEIRO CIVIL || Caderno de provas - Conhecimentos Básicos - cargo 2: analista judiciário (Superampliada) || Caderno de provas - Conhecimentos Básicos - cargos 1 e 4 || Acesse aqui'),
     ['Analista Técnico', 'ENGENHEIRO CIVIL', 'analista judiciário'], 'consulta: cargos tirados das descrições das provas');
 
+// questões: separação dos cadernos e classificação
+use DizTudo\Domain\RegrasQuestoes as RQ;
+$ce = RQ::separar('cebraspe', file_get_contents(__DIR__ . '/amostras/cebraspe.txt'));
+igual(array_column($ce, 'n'), [1, 2, 3, 4, 5, 6], 'Cebraspe: itens em sequência, sem confundir "2026" no meio do texto');
+confere(str_starts_with($ce[0]['contexto'], 'Julgue os itens a seguir, relativos ao texto CB2A1') && str_starts_with($ce[2]['contexto'], 'Em relação a aspectos linguísticos')
+    && str_starts_with($ce[4]['contexto'], 'No que diz respeito ao sistema operacional Windows'), 'Cebraspe: cada item com o comando que o antecede');
+confere(!str_contains($ce[2]['texto'], 'CEBRASPE') && !str_contains($ce[5]['texto'], 'Espaço livre'), 'Cebraspe: cabeçalho de página e "Espaço livre" fora do texto');
+$me = RQ::separar('fgv', file_get_contents(__DIR__ . '/amostras/fgv.txt'));
+igual(array_column($me, 'n'), [1, 2, 3, 4], 'múltipla escolha: número sozinho na linha ou com ponto');
+igual(array_column($me, 'contexto'), ['Língua Portuguesa', 'Língua Portuguesa', 'Direito Constitucional', 'Direito Constitucional'], 'múltipla escolha: título da seção vira contexto');
+confere(!str_contains($me[1]['texto'], 'Direito Constitucional'), 'múltipla escolha: título da próxima seção não entra na questão anterior');
+igual(RQ::hash('O  texto, igual!'), RQ::hash('o texto igual'), 'hash ignora pontuação, espaços e maiúsculas');
+$p = RQ::prompt('cebraspe', $ce);
+confere(str_contains($p, 'p09=Crase') && str_contains($p, '[contexto: Julgue os itens') && substr_count($p, '[contexto:') === 3, 'pedido à IA com os códigos e cada comando uma vez');
+igual(RQ::lerClassificacao(RQ::json("```json\n[{\"n\":1,\"d\":\"por\",\"a\":\"p01\"},{\"n\":2,\"d\":\"con\",\"a\":\"p01\"},{\"n\":9,\"d\":\"por\"},{\"n\":3,\"d\":\"xxx\"}]\n```"), [1, 2, 3]),
+    [1 => ['disciplina' => 'por', 'assunto' => 'p01'], 2 => ['disciplina' => 'con', 'assunto' => null]], 'resposta da IA conferida: só códigos válidos e assunto da disciplina certa');
+igual(RCA::filtrosIncidencia(['banca' => 'fgv', 'anos' => '5', 'disciplina' => 'adm'], 2026), ['banca' => 'fgv', 'anos' => 5, 'desde' => 2022, 'disciplina' => 'adm'], 'incidência: últimos 5 anos a partir do ano atual');
+lanca(fn() => RCA::filtrosIncidencia(['banca' => 'fgv', 'anos' => '4'], 2026), \DizTudo\Domain\ErroValidacao::class, 'incidência: período fora da lista');
+lanca(fn() => RCA::filtrosIncidencia([], 2026), \DizTudo\Domain\ErroValidacao::class, 'incidência: banca obrigatória');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

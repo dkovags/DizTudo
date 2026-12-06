@@ -29,6 +29,7 @@ use DizTudo\Repository\SessaoRepository;
 use DizTudo\Repository\UsoIaRepository;
 use DizTudo\Repository\UsuarioRepository;
 use DizTudo\Repository\AcervoConsultaRepository;
+use DizTudo\Repository\QuestoesRepository;
 use DizTudo\Controller\AcervoController;
 
 /**
@@ -60,7 +61,7 @@ final class App
         $authC = new AuthController($this->auth, $this->cookies, $iaServ->disponivel());
         $estadoC = new EstadoController(new EstadoService(new EstadoRepository($db), (bool)$config->get('migracao.legado', true)));
         $iaC = new IaController($iaServ);
-        $acervoC = new AcervoController(new AcervoConsultaRepository($db));
+        $acervoC = new AcervoController(new AcervoConsultaRepository($db), new QuestoesRepository($db));
 
         $r = $this->router = new Router();
         $r->add('GET', '/saude', fn() => Response::json(['ok' => true]), true);
@@ -77,6 +78,7 @@ final class App
         $r->add('POST', '/ia', [$iaC, 'responder']);
         $r->add('GET', '/acervo/concursos', [$acervoC, 'concursos']);
         $r->add('GET', '/acervo/editais/{id}', [$acervoC, 'edital']);
+        $r->add('GET', '/acervo/incidencia', [$acervoC, 'incidencia']);
     }
 
     /** Modelo de IA conforme ia.provedor ('gemini', padrão, ou 'anthropic'); sem chave, IA desligada. */

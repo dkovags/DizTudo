@@ -46,6 +46,16 @@
     <div class="row"><button class="btn alt" id="acMais" type="button" hidden>Mostrar mais</button></div>
     <p class="note" id="acAlvo" hidden></p>
   </div>
+  <div id="incBox">
+    <h3>O que a banca mais cobra</h3>
+    <div class="grid">
+      <div><label for="incBanca">Banca</label><select id="incBanca"></select></div>
+      <div><label for="incAnos">Período</label><select id="incAnos"><option value="1">Último ano</option><option value="2">Últimos 2 anos</option><option value="3">Últimos 3 anos</option><option value="5" selected>Últimos 5 anos</option><option value="10">Últimos 10 anos</option><option value="">Todo o acervo</option></select></div>
+      <div><label for="incDisc">Disciplina</label><select id="incDisc"><option value="">Todas (por disciplina)</option></select></div>
+    </div>
+    <div class="row"><button class="btn alt" id="incVer" type="button">Ver incidência</button><span id="incMsg" class="small mute" role="status"></span></div>
+    <div id="incRes"></div>
+  </div>
   <p class="note" id="acSemApi" hidden>A busca no acervo de provas funciona no portal (diztudo.kovags.com), que tem o banco de concursos. Aqui, use os editais estruturados abaixo ou carregue o seu.</p>
   <label for="buscaEd">Editais já estruturados no DizTudo</label>
   <input id="buscaEd" type="search" placeholder="Órgão, cargo ou banca – ex.: Câmara" autocomplete="off">

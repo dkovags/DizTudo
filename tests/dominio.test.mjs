@@ -242,3 +242,19 @@ test('alvo: prova ainda não aplicada não inventa data; banca fora da lista nã
 test('bancas: as nove bancas do acervo têm perfil', () => {
   for (const b of ['cebraspe', 'fgv', 'fcc', 'vunesp', 'cesgranrio', 'quadrix', 'ibfc', 'funrio', 'consulplan']) assert.ok(BANCAS[b] && BANCAS[b].tipo, b);
 });
+
+test('incidência: soma por disciplina, lista assuntos e avisa amostra pequena', async () => {
+  const { resumirIncidencia } = await import('../js/dominio/incidencia.js');
+  const r = { questoes: 10, cadernos: 4, concursos: 2, anos: [2024, 2026], comAssuntos: ['por'], linhas: [
+    { disciplina: 'por', assunto: 'p09', n: 4, nomeDisciplina: 'Língua Portuguesa', nomeAssunto: 'Crase' },
+    { disciplina: 'por', assunto: null, n: 1, nomeDisciplina: 'Língua Portuguesa', nomeAssunto: null },
+    { disciplina: 'inf', assunto: null, n: 5, nomeDisciplina: 'Informática', nomeAssunto: null }] };
+  const v = resumirIncidencia(r);
+  assert.deepEqual(v.itens.map(i => [i.codigo, i.n, i.temAssuntos]), [['inf', 5, false], ['por', 5, true]]);
+  assert.equal(v.itens[0].frac, 0.5);
+  assert.equal(v.anos, '2024 a 2026');
+  assert.equal(v.amostraPequena, true);
+  const p = resumirIncidencia({ ...r, linhas: r.linhas.filter(l => l.disciplina === 'por') }, 'por');
+  assert.deepEqual(p.itens.map(i => [i.nome, i.n]), [['Crase', 4], ['Sem assunto identificado', 1]]);
+  assert.equal(p.temAssuntos, true);
+});

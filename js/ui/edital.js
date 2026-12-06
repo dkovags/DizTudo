@@ -6,6 +6,7 @@ import { isoParaBR } from '../dominio/datas.js';
 import { EDITAIS, EXEMPLO } from '../dados/catalogo.js';
 import { lerTexto, semTexto } from '../servicos/pdf.js';
 import * as acervo from './acervo.js';
+import * as incidencia from './incidencia.js';
 
 function estadoAplicar(ctx) {
   const S = ctx.S;
@@ -119,6 +120,7 @@ export function montar(ctx) {
   });
 
   acervo.montar(ctx);
+  incidencia.montar(ctx);
   rBusca(); rLink(); estadoAplicar(ctx);
 }
 

@@ -38,6 +38,25 @@ final class RegrasConsultaAcervo
         return ['situacao' => $situacao, 'banca' => $banca ?: null, 'orgao' => $texto('orgao'), 'cargo' => $texto('cargo'), 'pagina' => $pagina];
     }
 
+    public const PERIODOS = [1, 2, 3, 5, 10];
+
+    /**
+     * Filtros da incidência: banca (obrigatória), período em anos (vazio = todo o acervo) e disciplina (código).
+     * @return array{banca:string, desde:?int, anos:?int, disciplina:?string}
+     */
+    public static function filtrosIncidencia(array $q, int $anoAtual): array
+    {
+        $banca = (string)($q['banca'] ?? '');
+        if (!in_array($banca, RegrasAcervo::BANCAS, true)) throw new ErroValidacao('Escolha uma banca.');
+        $anos = (string)($q['anos'] ?? '');
+        if ($anos !== '' && !in_array((int)$anos, self::PERIODOS, true)) throw new ErroValidacao('Período deve ser 1, 2, 3, 5 ou 10 anos.');
+        $disc = (string)($q['disciplina'] ?? '');
+        if ($disc !== '' && !isset(RegrasQuestoes::DISCIPLINAS[$disc])) throw new ErroValidacao('Disciplina desconhecida.');
+        // "últimos N anos" = o ano atual e os N - 1 anteriores (o acervo guarda o ano do concurso, não o mês)
+        return ['banca' => $banca, 'anos' => $anos === '' ? null : (int)$anos, 'desde' => $anos === '' ? null : $anoAtual - (int)$anos + 1,
+            'disciplina' => $disc === '' ? null : $disc];
+    }
+
     /** Termo de busca sem acentos e em minúsculas, como a expressão SQL de dobra() faz com as colunas. */
     public static function dobrar(string $s): string
     {

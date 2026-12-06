@@ -63,7 +63,7 @@ confere($rc === 0, 'migração 004_acervo.sql');
 passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
     escapeshellarg(__DIR__ . '/../migrations/005_acervo_pdfs.sql')), $rc);
 confere($rc === 0, 'migração 005_acervo_pdfs.sql');
-foreach (['006_acervo_armazenamentos.sql', '007_acervo_depositos_e_texto_compactado.sql', '008_acervo_organizadora.sql'] as $m) {
+foreach (['006_acervo_armazenamentos.sql', '007_acervo_depositos_e_texto_compactado.sql', '008_acervo_organizadora.sql', '009_acervo_questoes.sql'] as $m) {
     passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
         escapeshellarg(__DIR__ . "/../migrations/$m")), $rc);
     confere($rc === 0, "migração $m");
@@ -243,6 +243,37 @@ $ed = json_decode($app->tratar(new Request('GET', '/acervo/editais/' . $ab['iten
 confere(($ed['texto'] ?? '') === 'CONTEÚDO PROGRAMÁTICO: Direito Civil', 'texto do edital para a extração');
 $espera(404, $app->tratar(new Request('GET', '/acervo/editais/999999', [], ['origin' => $ORIGEM], $s2, '', '127.0.0.1')), 'edital inexistente');
 $espera(401, $app->tratar(new Request('GET', '/acervo/concursos', [], ['origin' => $ORIGEM], [], '', '127.0.0.1')), 'consulta do acervo exige sessão');
+
+// questões: separar e classificar com a IA (dublê), sem repetir a mesma questão de dois cadernos do mesmo concurso
+final class ModeloClassificador implements Modelo
+{
+    public int $pedidos = 0;
+    public function enviar(string $prompt): array
+    {
+        $this->pedidos++;
+        preg_match_all('/^(\d+)\) /m', $prompt, $m);
+        $r = array_map(fn($n) => ['n' => (int)$n, 'd' => (int)$n % 2 ? 'por' : 'con', 'a' => (int)$n % 2 ? 'p09' : 'c02'], $m[1]);
+        return ['texto' => json_encode($r), 'entrada' => 1, 'saida' => 1];
+    }
+}
+$itens = implode("\n\n", array_map(fn($n) => "$n Afirmação número $n sobre o tema " . str_repeat('x', $n), range(1, 12)));
+$dono->execute("insert into diztudo.acervo_eventos (banca, codigo, nome, ano) values ('cebraspe', 'Q_25', 'Concurso Q', 2025)");
+foreach (['q1.pdf', 'q2.pdf'] as $arq) {
+    $dono->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, tipo, url, status, pdf_status) values ('cebraspe', 'Q_25', ?, 'prova_objetiva', ?, 'extraido', 'guardado')",
+        [$arq, "https://cdn.cebraspe.org.br/Q/$arq"]);
+    $acervo->gravarTexto((string)$dono->one('select id from diztudo.acervo_arquivos where nome_arquivo = ?', [$arq])['id'], "Julgue os itens a seguir.\n\n$itens", 1, 1, str_repeat('b', 64));
+}
+$dono->execute("update diztudo.acervo_arquivos set questoes_status = 'ignorar' where evento <> 'Q_25'");
+$mc = new ModeloClassificador();
+$cls = new DizTudo\Application\ClassificacaoService(new DizTudo\Repository\QuestoesRepository($api), $acervo, $mc, 10);
+$rc = $cls->processar(fn($m) => null);
+confere($rc['cadernos'] === 2 && $rc['questoes'] === 24 && $mc->pedidos === 1, 'dois cadernos classificados com um pedido só (o segundo repete as questões do primeiro)');
+$inc = json_decode($app->tratar(new Request('GET', '/acervo/incidencia', ['banca' => 'cebraspe', 'anos' => '5'], ['origin' => $ORIGEM], $s2, '', '127.0.0.1'))->corpo, true);
+confere($inc['questoes'] === 12 && $inc['cadernos'] === 2 && $inc['linhas'][0]['n'] === 6 && $inc['linhas'][0]['nomeAssunto'] !== null, 'incidência conta cada questão uma vez, com nome do assunto');
+confere(json_decode($app->tratar(new Request('GET', '/acervo/incidencia', ['banca' => 'cebraspe', 'anos' => '1'], ['origin' => $ORIGEM], $s2, '', '127.0.0.1'))->corpo, true)['questoes'] === 0, 'período curto exclui concursos antigos');
+$dono->execute("insert into diztudo.acervo_uso_ia (dia, pedidos) values (current_date, 10) on conflict (dia) do update set pedidos = 10");
+$dono->execute("update diztudo.acervo_arquivos set questoes_status = null where evento = 'Q_25'");
+confere($cls->processar(fn($m) => null)['motivo'] === 'limite diário' || $mc->pedidos === 1, 'limite diário de pedidos respeitado');
 
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

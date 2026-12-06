@@ -15,6 +15,7 @@ require __DIR__ . '/../src/bootstrap.php';
 
 use DizTudo\App;
 use DizTudo\Application\AcervoService;
+use DizTudo\Application\ClassificacaoService;
 use DizTudo\Application\Config;
 use DizTudo\Domain\RegrasAcervo;
 use DizTudo\Infra\Armazenamento\ClienteS3;
@@ -26,6 +27,7 @@ use DizTudo\Infra\Ibfc\ClienteIbfc;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Infra\Quadrix\ClienteQuadrix;
 use DizTudo\Repository\AcervoRepository;
+use DizTudo\Repository\QuestoesRepository;
 
 $cmd = $argv[1] ?? 'resumo';
 $log = fn(string $m) => print(date('Y-m-d H:i:s') . " $m\n");
@@ -130,7 +132,16 @@ switch ($cmd) {
                 file_put_contents($marcaBanca, ($completo ? 'completo' : 'parcial') . ' ' . date('c'));
                 $log("catálogo $b: " . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas']), 'completo' => $completo]));
             }
-            $log("processamento $soBanca: " . json_encode($servico->processar(300, $log, 540, $soBanca)));
+            $proc = $servico->processar(300, $log, 540, $soBanca);
+            $log("processamento $soBanca: " . json_encode($proc));
+            // fila da banca vazia: a tarefa ajuda a separar e classificar as questões dos cadernos (uma de cada vez)
+            if ($proc['pdfs'] + $proc['textos'] + $proc['falhas'] === 0) {
+                $travaQ = fopen(sys_get_temp_dir() . '/diztudo_questoes.lock', 'c');
+                if ($travaQ && flock($travaQ, LOCK_EX | LOCK_NB)) {
+                    $cls = new ClassificacaoService(new QuestoesRepository($db), $repo, App::modelo($config), (int)$config->get('ia.classificacao_diaria', 400));
+                    $log('questões: ' . json_encode($cls->processar($log, 420), JSON_UNESCAPED_UNICODE));
+                }
+            }
             if ($soBanca === 'cebraspe') {   // uma tarefa só converte os textos antigos para o formato compactado, aos poucos
                 $c = $repo->compactarAntigos(400);
                 if ($c) $log("textos compactados: $c");
