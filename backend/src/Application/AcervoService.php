@@ -227,9 +227,9 @@ final class AcervoService
         $inicio = time();
         $r = ['eventos' => 0, 'arquivos' => 0, 'falhas' => []];
         $recentes = $retomar ? $this->acervo->atualizadosDesde(20 * 24, $banca) : [];   // a lista do agregador muda pouco
-        foreach ($this->agregador->listar($banca) as $p) {
+        foreach ($this->agregador->listar(RegrasAcervo::tagAgregador($banca)) as $p) {
             if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
-            if (isset($recentes[$p['slug']])) continue;
+            if (isset($recentes[$p['slug']]) || !RegrasAcervo::aceitaDoAgregador($banca, $p['ano'])) continue;
             try {
                 $lista = [];
                 foreach ($this->agregador->arquivos($p['slug']) as $a) {

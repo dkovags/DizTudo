@@ -9,9 +9,29 @@ final class RegrasAcervo
     public const TIPOS_EXTRAIR = ['prova_objetiva', 'gabarito_definitivo', 'gabarito_preliminar', 'edital_abertura', 'edital_retificacao', 'gabarito'];
     /** Editais que não interessam ao estudo e costumam trazer dados pessoais de candidatos: só ficam no catálogo. */
     public const TIPOS_SO_CATALOGO = ['edital_outro', 'prova_outro_tipo'];   // outros tipos (2, 3, 4...) da FGV repetem a prova do tipo 1
-    /** Bancas cujas provas vêm do agregador Estude Grátis (a tag do agregador é o próprio nome da banca). */
-    public const AGREGADOR = ['fcc', 'vunesp', 'funrio', 'consulplan', 'cesgranrio', 'ibfc'];
-    public const BANCAS = ['cebraspe', 'fgv', 'quadrix', 'fcc', 'vunesp', 'funrio', 'consulplan', 'cesgranrio', 'ibfc'];
+    /** Bancas cujas provas vêm do agregador Estude Grátis (a tag do agregador é o nome da banca, salvo TAGS_AGREGADOR). */
+    public const AGREGADOR = ['fcc', 'vunesp', 'funrio', 'consulplan', 'cesgranrio', 'ibfc', 'iades', 'aocp', 'idecan', 'ibgp', 'fundatec'];
+    public const BANCAS = ['cebraspe', 'fgv', 'quadrix', 'fcc', 'vunesp', 'funrio', 'consulplan', 'cesgranrio', 'ibfc',
+        'iades', 'aocp', 'idecan', 'ibgp', 'fundatec'];
+    /** Tag da banca no agregador, quando difere do nome (as provas antigas da Cebraspe estão como "cespe"). */
+    public const TAGS_AGREGADOR = ['cebraspe' => 'cespe'];
+    /**
+     * Último ano buscado no agregador, para bancas cujo site oficial cobre os concursos recentes: evita o mesmo concurso
+     * duas vezes (o que inflaria as questões "repetidas"). O site da Cebraspe lista os concursos a partir de 2015.
+     */
+    public const AGREGADOR_ATE_ANO = ['cebraspe' => 2014];
+
+    public static function tagAgregador(string $banca): string
+    {
+        return self::TAGS_AGREGADOR[$banca] ?? $banca;
+    }
+
+    /** O concurso do agregador entra no acervo? (fora do intervalo que o site oficial da banca já cobre) */
+    public static function aceitaDoAgregador(string $banca, ?int $ano): bool
+    {
+        $ate = self::AGREGADOR_ATE_ANO[$banca] ?? null;
+        return $ate === null || ($ano !== null && $ano > 0 && $ano <= $ate);
+    }
 
     /** Tipos aceitos (lista fechada também no banco) e a categoria de cada um: edital, prova, gabarito ou outro. */
     public const CATEGORIAS = [

@@ -138,6 +138,13 @@ confere(RegrasAcervo::urlPermitida('https://conhecimento.fgv.br/sites/default/fi
 foreach ([['prova-advogado-afap-2019.pdf', 'prova_objetiva'], ['gabarito-prova-advogado-afap-2019.pdf', 'gabarito'],
     ['edital-al-rn-2013-analista-e-tecnico-legislativo.pdf', 'edital_abertura'], ['26678-fcc-2013-al-rn-tecnico-legislativo-taquigrafia-prova.pdf', 'prova_objetiva'],
     ['26678-fcc-2013-al-rn-tecnico-legislativo-taquigrafia-gabarito.pdf', 'gabarito']] as [$n, $t]) igual(RegrasAcervo::tipoAgregador($n), $t, "tipo no agregador: $n");
+igual([RegrasAcervo::tagAgregador('cebraspe'), RegrasAcervo::tagAgregador('iades'), RegrasAcervo::tagAgregador('fcc')], ['cespe', 'iades', 'fcc'], 'tag da banca no agregador');
+igual([RegrasAcervo::aceitaDoAgregador('cebraspe', 2014), RegrasAcervo::aceitaDoAgregador('cebraspe', 2015), RegrasAcervo::aceitaDoAgregador('cebraspe', null),
+    RegrasAcervo::aceitaDoAgregador('fundatec', 2019), RegrasAcervo::aceitaDoAgregador('aocp', null)], [true, false, false, true, true],
+    'agregador: Cebraspe só até 2014 (o site oficial cobre de 2015 em diante); demais bancas sem corte');
+confere(count(array_diff(RegrasAcervo::AGREGADOR, RegrasAcervo::BANCAS)) === 0 && count(array_diff(array_keys(RegrasAcervo::TAGS_AGREGADOR), RegrasAcervo::BANCAS)) === 0,
+    'bancas do agregador e tags fazem parte das bancas do acervo');
+confere(count(array_diff(RegrasAcervo::BANCAS, array_keys(\DizTudo\Domain\RegrasBackup::NOMES))) === 0, 'backup: nome de pasta para todas as bancas');
 confere(RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/images/provas/prova-x.pdf') && !RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/minha-conta/'), 'agregador: só os arquivos públicos de provas');
 foreach ([['Provas aplicadas', 'prova_objetiva'], ['Gabarito definitivo (prova objetiva)', 'gabarito_definitivo'],
     ['Gabarito preliminar (prova objetiva)', 'gabarito_preliminar'], ['Edital nº 1 (abertura)', 'edital_abertura'],

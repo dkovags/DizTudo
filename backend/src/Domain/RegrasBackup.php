@@ -17,7 +17,8 @@ final class RegrasBackup
     public const SUBPASTAS = ['prova' => 'Provas', 'gabarito' => 'Gabaritos', 'outro' => 'Outros'];
 
     public const NOMES = ['cebraspe' => 'Cebraspe', 'fgv' => 'FGV', 'fcc' => 'FCC', 'vunesp' => 'Vunesp', 'funrio' => 'Funrio',
-        'quadrix' => 'Quadrix', 'consulplan' => 'Consulplan', 'cesgranrio' => 'Cesgranrio', 'ibfc' => 'IBFC'];
+        'quadrix' => 'Quadrix', 'consulplan' => 'Consulplan', 'cesgranrio' => 'Cesgranrio', 'ibfc' => 'IBFC',
+        'iades' => 'IADES', 'aocp' => 'AOCP', 'idecan' => 'Idecan', 'ibgp' => 'IBGP', 'fundatec' => 'Fundatec'];
 
     /**
      * @param array{banca:string,tipo:?string,evento:string,ano:?string,nome:?string,nome_arquivo:?string,objeto:string,repetido?:mixed} $a

@@ -10,6 +10,11 @@ export const BANCAS = {
   ibfc: { nome: 'IBFC', tipo: 'ME', estilo: 'múltipla escolha com 4 ou 5 alternativas; enunciados curtos e diretos; literalidade da lei e conceitos' },
   funrio: { nome: 'Funrio', tipo: 'ME', estilo: 'múltipla escolha com 5 alternativas (A a E); enunciados objetivos; literalidade da lei' },
   consulplan: { nome: 'Consulplan', tipo: 'ME', estilo: 'múltipla escolha com 4 ou 5 alternativas; textos longos em português; literalidade da lei e situações práticas' },
+  iades: { nome: 'IADES', tipo: 'ME', estilo: 'múltipla escolha com 5 alternativas (A a E); muitos concursos do Distrito Federal e de conselhos; literalidade da lei e situações práticas' },
+  aocp: { nome: 'AOCP', tipo: 'ME', estilo: 'múltipla escolha com 5 alternativas (A a E); enunciados objetivos; literalidade da lei e conceitos' },
+  idecan: { nome: 'Idecan', tipo: 'ME', estilo: 'múltipla escolha com 4 ou 5 alternativas; enunciados diretos; literalidade da lei' },
+  ibgp: { nome: 'IBGP', tipo: 'ME', estilo: 'múltipla escolha com 4 ou 5 alternativas; muitos concursos municipais de Minas Gerais; literalidade da lei e conceitos' },
+  fundatec: { nome: 'Fundatec', tipo: 'ME', estilo: 'múltipla escolha com 5 alternativas (A a E); muitos concursos do Rio Grande do Sul; literalidade da lei e interpretação de textos' },
 };
 
 // Tipos de erro que o candidato informa ao errar uma questão.
