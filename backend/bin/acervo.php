@@ -9,7 +9,7 @@ declare(strict_types=1);
 //                                          várias separadas por vírgula, como vunesp,funrio,consulplan), só elas, com
 //                                          trava própria: uma tarefa agendada por banca (ou grupo) roda em paralelo
 //   Bancas: cebraspe pelo site oficial (2015 em diante) e pelo Estude Grátis (até 2014); fgv e quadrix pelos sites oficiais;
-//   fcc, vunesp, funrio, consulplan, iades, aocp, idecan, ibgp e fundatec pelo Estude Grátis; cesgranrio e ibfc pelos
+//   fcc, vunesp, funrio, consulplan, iades, aocp, idecan, ibgp, fundatec e ufg pelo Estude Grátis; cesgranrio e ibfc pelos
 //   portais oficiais (concursos de 2023 em diante) e pelo Estude Grátis (os anteriores).
 //   php bin/acervo.php backup [segundos] – copia para o Dropbox os PDFs ainda sem cópia; com o backup autorizado, o
 //                                          'trabalhar' dispara esta tarefa em segundo plano (trava própria), ao lado da coleta

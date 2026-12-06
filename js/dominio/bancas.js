@@ -15,6 +15,7 @@ export const BANCAS = {
   idecan: { nome: 'Idecan', tipo: 'ME', estilo: 'múltipla escolha com 4 ou 5 alternativas; enunciados diretos; literalidade da lei' },
   ibgp: { nome: 'IBGP', tipo: 'ME', estilo: 'múltipla escolha com 4 ou 5 alternativas; muitos concursos municipais de Minas Gerais; literalidade da lei e conceitos' },
   fundatec: { nome: 'Fundatec', tipo: 'ME', estilo: 'múltipla escolha com 5 alternativas (A a E); muitos concursos do Rio Grande do Sul; literalidade da lei e interpretação de textos' },
+  ufg: { nome: 'UFG', tipo: 'ME', estilo: 'Centro de Seleção da UFG: múltipla escolha com 4 ou 5 alternativas; muitos concursos de Goiás; literalidade da lei e situações práticas' },
 };
 
 // Tipos de erro que o candidato informa ao errar uma questão.

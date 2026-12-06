@@ -138,7 +138,7 @@ confere(RegrasAcervo::urlPermitida('https://conhecimento.fgv.br/sites/default/fi
 foreach ([['prova-advogado-afap-2019.pdf', 'prova_objetiva'], ['gabarito-prova-advogado-afap-2019.pdf', 'gabarito'],
     ['edital-al-rn-2013-analista-e-tecnico-legislativo.pdf', 'edital_abertura'], ['26678-fcc-2013-al-rn-tecnico-legislativo-taquigrafia-prova.pdf', 'prova_objetiva'],
     ['26678-fcc-2013-al-rn-tecnico-legislativo-taquigrafia-gabarito.pdf', 'gabarito']] as [$n, $t]) igual(RegrasAcervo::tipoAgregador($n), $t, "tipo no agregador: $n");
-igual([RegrasAcervo::tagAgregador('cebraspe'), RegrasAcervo::tagAgregador('iades'), RegrasAcervo::tagAgregador('fcc')], ['cespe', 'iades', 'fcc'], 'tag da banca no agregador');
+igual([RegrasAcervo::tagsAgregador('cebraspe'), RegrasAcervo::tagsAgregador('ufg'), RegrasAcervo::tagsAgregador('fcc')], [['cespe'], ['cs-ufg', 'ufg'], ['fcc']], 'tags da banca no agregador');
 igual([RegrasAcervo::aceitaDoAgregador('cebraspe', 2014), RegrasAcervo::aceitaDoAgregador('cebraspe', 2015), RegrasAcervo::aceitaDoAgregador('cebraspe', null),
     RegrasAcervo::aceitaDoAgregador('fundatec', 2019), RegrasAcervo::aceitaDoAgregador('aocp', null)], [true, false, false, true, true],
     'agregador: Cebraspe só até 2014 (o site oficial cobre de 2015 em diante); demais bancas sem corte');
