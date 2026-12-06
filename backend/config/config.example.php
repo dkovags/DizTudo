@@ -54,13 +54,26 @@ return [
         'chave'    => 'nak_live_...',
         'segredo'  => 'nsk_live_...',
     ],
-    'armazenamento_compartilhado' => [                    // um projeto só para bancas menores (Estude Grátis)
+    'armazenamento_vunesp' => [                  // PDFs da Vunesp (vindos do Estude Grátis), num projeto próprio
         'endpoint' => 'https://br-sparkling-shadow-bcbi84nu.storage.c-16.us-east-1.aws.neon.tech',
         'regiao'   => 'us-east-1',
         'bucket'   => 'provas',
         'chave'    => 'nak_live_...',
         'segredo'  => 'nsk_live_...',
-        'bancas'   => ['vunesp', 'funrio', 'consulplan'],
+    ],
+    'armazenamento_funrio' => [                  // PDFs da Funrio (vindos do Estude Grátis), num projeto próprio
+        'endpoint' => 'https://br-withered-salad-bcr9ijm9.storage.c-16.us-east-1.aws.neon.tech',
+        'regiao'   => 'us-east-1',
+        'bucket'   => 'provas',
+        'chave'    => 'nak_live_...',
+        'segredo'  => 'nsk_live_...',
+    ],
+    'armazenamento_consulplan' => [              // PDFs da Consulplan (vindos do Estude Grátis), num projeto próprio
+        'endpoint' => 'https://br-solitary-math-bc4s04w5.storage.c-16.us-east-1.aws.neon.tech',
+        'regiao'   => 'us-east-1',
+        'bucket'   => 'provas',
+        'chave'    => 'nak_live_...',
+        'segredo'  => 'nsk_live_...',
     ],
     'sessao' => [
         'cookie' => 'diztudo_sessao',

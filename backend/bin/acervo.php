@@ -35,7 +35,7 @@ if (!flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); 
 $config = Config::carregar(__DIR__ . '/../config/config.php');
 $db = App::conectar($config);
 // Armazenamento por banca, cada um num projeto do Neon: 'armazenamento' (Cebraspe) e 'armazenamento_<banca>' (as demais).
-// Bancas pequenas podem dividir um só: 'armazenamento_compartilhado' com a lista 'bancas'.
+// Opcional: bancas pequenas podem dividir um só, 'armazenamento_compartilhado' com a lista 'bancas'.
 $armazenamentos = [];
 $s3De = fn(string $chave) => new ClienteS3((string)$config->get("$chave.endpoint"), (string)$config->get("$chave.regiao"),
     (string)$config->exigir("$chave.chave"), (string)$config->exigir("$chave.segredo"), (string)$config->get("$chave.bucket", 'provas'));
