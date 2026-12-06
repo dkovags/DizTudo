@@ -29,14 +29,32 @@
 
 <section class="band" id="edital">
   <h2>Edital e banca</h2>
-  <label for="buscaEd">Buscar edital</label>
+  <div id="acervoBox">
+    <h3>Escolher um concurso do acervo</h3>
+    <div class="row" role="radiogroup" aria-label="Tipo de concurso">
+      <label class="small"><input type="radio" name="acModo" value="abertos" checked> Prova ainda não aplicada (plano até a data da prova)</label>
+      <label class="small"><input type="radio" name="acModo" value="realizados"> Concurso já realizado (você define o prazo de estudo)</label>
+    </div>
+    <div class="grid">
+      <div><label for="acBanca">Banca</label><select id="acBanca"></select></div>
+      <div><label for="acOrgao">Órgão</label><input id="acOrgao" type="search" placeholder="Ex.: Tribunal de Justiça" autocomplete="off"></div>
+      <div><label for="acCargo">Cargo</label><input id="acCargo" type="search" placeholder="Ex.: Analista Judiciário" autocomplete="off"></div>
+      <div id="acPrazoBox" hidden><label for="acDias">Dias de estudo até a prova</label><input id="acDias" type="number" min="7" max="1095" step="1" value="180"></div>
+    </div>
+    <div class="row"><button class="btn" id="acBuscar" type="button">Buscar no acervo</button><span id="acMsg" class="small mute" role="status"></span></div>
+    <div id="acRes"></div>
+    <div class="row"><button class="btn alt" id="acMais" type="button" hidden>Mostrar mais</button></div>
+    <p class="note" id="acAlvo" hidden></p>
+  </div>
+  <p class="note" id="acSemApi" hidden>A busca no acervo de provas funciona no portal (diztudo.kovags.com), que tem o banco de concursos. Aqui, use os editais estruturados abaixo ou carregue o seu.</p>
+  <label for="buscaEd">Editais já estruturados no DizTudo</label>
   <input id="buscaEd" type="search" placeholder="Órgão, cargo ou banca – ex.: Câmara" autocomplete="off">
   <div id="buscaRes"></div>
-  <p class="small mute">Por enquanto a busca cobre os editais já estruturados no DizTudo. A busca direto na internet depende do servidor com IA. Se o seu edital não estiver aqui, preencha abaixo.</p>
+  <p class="small mute">Editais com o conteúdo programático já organizado. Se o seu não estiver no acervo nem aqui, preencha abaixo.</p>
   <div class="grid">
     <div><label for="cargo">Cargo</label><input id="cargo"></div>
     <div><label for="banca">Banca</label><select id="banca"></select></div>
-    <div><label for="prova">Data da prova</label><input id="prova" type="date"></div>
+    <div><label for="prova" id="provaRot">Data da prova</label><input id="prova" type="date"></div>
   </div>
   <label for="prog">Conteúdo programático – uma disciplina por linha: <span class="mute">Disciplina | nº de questões: tópico; tópico*; …</span> (asterisco = alta incidência na banca)</label>
   <textarea id="prog" spellcheck="false" placeholder="Língua Portuguesa | 20: Interpretação de textos*; Concordância; Crase&#10;Direito Constitucional | 15: Direitos fundamentais*; Organização do Estado"></textarea>

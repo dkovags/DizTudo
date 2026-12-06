@@ -5,6 +5,7 @@ import { parseEdital, contarTopicos, buscarEditais } from '../dominio/edital.js'
 import { isoParaBR } from '../dominio/datas.js';
 import { EDITAIS, EXEMPLO } from '../dados/catalogo.js';
 import { lerTexto, semTexto } from '../servicos/pdf.js';
+import * as acervo from './acervo.js';
 
 function estadoAplicar(ctx) {
   const S = ctx.S;
@@ -68,7 +69,7 @@ export function montar(ctx) {
     const b = ev.target.closest('[data-ed]');
     const e = b && EDITAIS.find(x => x.id === b.dataset.ed);
     if (!e) return;
-    Object.assign(S(), { cargo: e.orgao + ' – ' + e.cargo, banca: e.banca, prova: e.prova, prog: e.prog });
+    Object.assign(S(), { cargo: e.orgao + ' – ' + e.cargo, banca: e.banca, prova: e.prova, prog: e.prog, alvo: null });
     S().disc = parseEdital(e.prog, S().disc);
     $('cargo').value = S().cargo; $('banca').value = e.banca; $('prova').value = e.prova; $('prog').value = e.prog;
     ctx.replanejar();
@@ -107,7 +108,9 @@ export function montar(ctx) {
       $('prog').value = ds2.map(d => `${String(d.nome).replace(/[|:]/g, ' ')} | ${parseInt(d.questoes) || 10}: ${(d.topicos || []).map(t => String(t).replace(/;/g, ',')).join('; ')}`).join('\n');
       if (r.cargo) $('cargo').value = S().cargo = String(r.cargo);
       if (BANCAS[r.banca]) $('banca').value = S().banca = r.banca;
-      if (/^\d{4}-\d\d-\d\d$/.test(r.dataProva || '')) $('prova').value = S().prova = r.dataProva;
+      // concurso já realizado: a data do edital antigo não vale; o plano segue o prazo escolhido
+      const realizado = S().alvo && S().alvo.modo === 'realizados';
+      if (!realizado && /^\d{4}-\d\d-\d\d$/.test(r.dataProva || '') && r.dataProva >= new Date().toISOString().slice(0, 10)) $('prova').value = S().prova = r.dataProva;
       ctx.salvar();
       $('extrMsg').textContent = 'Pronto. Confira o campo acima e clique em Aplicar edital.';
       estadoAplicar(ctx);
@@ -115,6 +118,7 @@ export function montar(ctx) {
     $('extrair').disabled = false;
   });
 
+  acervo.montar(ctx);
   rBusca(); rLink(); estadoAplicar(ctx);
 }
 
@@ -122,4 +126,4 @@ export function aoMudarIA(ctx) {
   $('extrair').hidden = $('iaBox').hidden = !ctx.ia.disponivel;
 }
 
-export function render() { /* a aba se atualiza pelos próprios eventos */ }
+export function render(ctx) { acervo.render(ctx); }

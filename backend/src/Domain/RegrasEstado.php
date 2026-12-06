@@ -16,7 +16,7 @@ final class RegrasEstado
     public const MAX_DISCIPLINAS = 60;
     public const MAX_TOPICOS = 200;
     public const MAX_PROVAS = 300;
-    public const BANCAS = ['cebraspe', 'fgv', 'fcc', 'vunesp', 'cesgranrio'];
+    public const BANCAS = RegrasAcervo::BANCAS;
     public const FOCOS = ['fraco', 'equilibrio', 'cai'];
 
     private const DATA = '/^\d{4}-\d{2}-\d{2}$/';
@@ -33,6 +33,15 @@ final class RegrasEstado
         if (isset($d->foco) && !in_array($d->foco, self::FOCOS, true)) throw new ErroValidacao('Foco do plano desconhecido.');
         if (isset($d->prova) && $d->prova !== '' && !self::dataValida($d->prova)) throw new ErroValidacao('Data da prova inválida.');
 
+        if (isset($d->alvo)) {
+            $a = $d->alvo;
+            if (!is_object($a)) throw new ErroValidacao('Concurso-alvo inválido.');
+            if (!in_array($a->modo ?? null, RegrasConsultaAcervo::SITUACOES, true)) throw new ErroValidacao('Modo do concurso-alvo inválido.');
+            if (!in_array($a->banca ?? null, RegrasAcervo::BANCAS, true)) throw new ErroValidacao('Banca do concurso-alvo desconhecida.');
+            self::texto($a, 'codigo', 120);
+            self::texto($a, 'nome', 300);
+            if (isset($a->dias)) self::faixa($a->dias, 1, 3650, 'Prazo de estudo');
+        }
         if (isset($d->horas)) {
             if (!is_array($d->horas) || count($d->horas) !== 7) throw new ErroValidacao('As horas devem ter 7 dias (domingo a sábado).');
             foreach ($d->horas as $h) self::faixa($h, 0, 24, 'Horas por dia');

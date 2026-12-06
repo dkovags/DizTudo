@@ -223,5 +223,26 @@ confere(count(array_unique(array_slice($fila, 0, 2))) === 2, 'fila reveza entre 
 $dono->execute("delete from diztudo.acervo_eventos where codigo = 'p3'");
 confere($acervo->bytesGuardados('cebraspe') === 1234 && count($acervo->pendentes(10, ['cebraspe'])) === 2 && count($acervo->pendentes(10, ['fgv'])) === 0, 'PDF guardado sai da fila e conta no espaço usado (por banca)');
 
+// consulta do acervo pela interface: abertos (edital sem prova aplicada) e realizados (com caderno de prova)
+$dono->execute("insert into diztudo.acervo_eventos (banca, codigo, nome, ano, fase) values
+  ('cebraspe', 'TJ_26', 'Tribunal de Justiça do Ceará', extract(year from now())::int, 'inscricoes-abertas'),
+  ('quadrix', '1-crea', 'Conselho Regional de Engenharia', 2025, 'encerrado')");
+$dono->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, descricao, tipo, url, status, pdf_status, texto) values
+  ('cebraspe', 'TJ_26', 'ed.pdf', 'Edital de abertura', 'edital_abertura', 'https://cdn.cebraspe.org.br/concursos/TJ_26/ed.pdf', 'extraido', 'guardado', 'CONTEÚDO PROGRAMÁTICO: Direito Civil'),
+  ('quadrix', '1-crea', 'p.zip', 'Provas aplicadas – Analista Técnico', 'prova_objetiva', 'https://anexos-r2.selecao.net.br/uploads/1/p.zip', 'extraido', 'guardado', null)");
+$s2 = cookieDe(chamar($app, 'POST', '/auth/dev', '{"email":"dono@exemplo.com"}'));
+$consulta = fn(array $q) => $app->tratar(new Request('GET', '/acervo/concursos', $q, ['origin' => $ORIGEM], $s2, '', '127.0.0.1'));
+$r = $consulta(['situacao' => 'abertos']);
+$ab = json_decode($r->corpo, true);
+confere($r->status === 200 && array_column($ab['itens'], 'codigo') === ['TJ_26'] && $ab['itens'][0]['edital'] !== null, 'busca de concursos abertos traz o edital com texto');
+$re = json_decode($consulta(['situacao' => 'realizados', 'banca' => 'quadrix', 'cargo' => 'analista tecnico'])->corpo, true);
+confere(array_column($re['itens'], 'codigo') === ['1-crea'] && $re['itens'][0]['cargos'] === ['Analista Técnico'], 'realizados filtrados por banca e cargo, sem acento');
+confere(!in_array('TJ_26', array_column(json_decode($consulta(['situacao' => 'realizados', 'orgao' => 'tribunal'])->corpo, true)['itens'], 'codigo'), true), 'concurso sem prova aplicada não aparece em realizados');
+$espera(422, $consulta(['situacao' => 'todos']), 'situação inválida');
+$ed = json_decode($app->tratar(new Request('GET', '/acervo/editais/' . $ab['itens'][0]['edital'], [], ['origin' => $ORIGEM], $s2, '', '127.0.0.1'))->corpo, true);
+confere(($ed['texto'] ?? '') === 'CONTEÚDO PROGRAMÁTICO: Direito Civil', 'texto do edital para a extração');
+$espera(404, $app->tratar(new Request('GET', '/acervo/editais/999999', [], ['origin' => $ORIGEM], $s2, '', '127.0.0.1')), 'edital inexistente');
+$espera(401, $app->tratar(new Request('GET', '/acervo/concursos', [], ['origin' => $ORIGEM], [], '', '127.0.0.1')), 'consulta do acervo exige sessão');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

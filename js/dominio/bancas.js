@@ -6,6 +6,10 @@ export const BANCAS = {
   fcc: { nome: 'FCC', tipo: 'ME', estilo: 'múltipla escolha com 5 alternativas (A a E); forte cobrança da literalidade da lei; enunciados objetivos' },
   vunesp: { nome: 'Vunesp', tipo: 'ME', estilo: 'múltipla escolha com 5 alternativas (A a E); enunciados diretos; literalidade e conceitos' },
   cesgranrio: { nome: 'Cesgranrio', tipo: 'ME', estilo: 'múltipla escolha com 5 alternativas (A a E); enunciados objetivos com situações práticas' },
+  quadrix: { nome: 'Quadrix', tipo: 'ME', estilo: 'múltipla escolha com 5 alternativas (A a E) na maioria dos concursos (alguns usam itens Certo/Errado); muitos conselhos profissionais; cobra legislação do órgão e literalidade' },
+  ibfc: { nome: 'IBFC', tipo: 'ME', estilo: 'múltipla escolha com 4 ou 5 alternativas; enunciados curtos e diretos; literalidade da lei e conceitos' },
+  funrio: { nome: 'Funrio', tipo: 'ME', estilo: 'múltipla escolha com 5 alternativas (A a E); enunciados objetivos; literalidade da lei' },
+  consulplan: { nome: 'Consulplan', tipo: 'ME', estilo: 'múltipla escolha com 4 ou 5 alternativas; textos longos em português; literalidade da lei e situações práticas' },
 };
 
 // Tipos de erro que o candidato informa ao errar uma questão.

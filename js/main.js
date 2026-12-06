@@ -21,7 +21,7 @@ if (noClaude) {
     const { entrarApi } = await import('./dados/repositorio-api.js');
     const r = await entrarApi(api);
     if (r) {
-      const ctx = iniciarApp({ repo: r.repo, modo: 'portal', dados: r.dados, provas: r.provas });
+      const ctx = iniciarApp({ repo: r.repo, modo: 'portal', dados: r.dados, provas: r.provas, api });
       if (r.eu.ia) {
         const { criarSampleApi } = await import('./servicos/ia-api.js');
         ctx.definirIA(criarIA(criarSampleApi(api)));

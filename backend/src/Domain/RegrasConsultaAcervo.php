@@ -1,0 +1,80 @@
+<?php
+declare(strict_types=1);
+
+namespace DizTudo\Domain;
+
+/**
+ * Regras da consulta ao acervo pela interface: dois modos de busca.
+ *  - abertos: concursos com prova ainda não aplicada (fase aberta no site da banca, ou edital de abertura publicado e
+ *    nenhum caderno de prova ainda). O plano usa a data da prova.
+ *  - realizados: concursos que já têm caderno de prova; filtráveis por banca, órgão e cargo. O prazo de estudo é
+ *    escolhido pelo candidato, que mira aquele concurso mesmo sem edital aberto.
+ */
+final class RegrasConsultaAcervo
+{
+    public const SITUACOES = ['abertos', 'realizados'];
+    public const FASES_ABERTAS = ['inscricoes-abertas', 'em-andamento', 'novos', 'Inscrições abertas', 'Em andamento', 'Previsto'];
+    public const POR_PAGINA = 30;
+    /** Tipos de arquivo cujo texto a interface pode pedir (para extrair o conteúdo programático). */
+    public const TIPOS_TEXTO = ['edital_abertura', 'edital_retificacao'];
+    public const MAX_TEXTO = 400_000;
+
+    /**
+     * Valida e normaliza os filtros vindos da URL.
+     * @return array{situacao:string, banca:?string, orgao:string, cargo:string, pagina:int}
+     */
+    public static function filtros(array $q): array
+    {
+        $situacao = (string)($q['situacao'] ?? 'abertos');
+        if (!in_array($situacao, self::SITUACOES, true)) throw new ErroValidacao('Situação deve ser "abertos" ou "realizados".');
+        $banca = trim((string)($q['banca'] ?? ''));
+        if ($banca !== '' && !in_array($banca, RegrasAcervo::BANCAS, true)) throw new ErroValidacao('Banca desconhecida.');
+        $texto = function (string $k) use ($q): string {
+            $v = trim((string)preg_replace('/\s+/u', ' ', (string)($q[$k] ?? '')));
+            if (mb_strlen($v) > 80) throw new ErroValidacao("O filtro \"$k\" passa de 80 caracteres.");
+            return $v;
+        };
+        $pagina = max(1, min(200, (int)($q['pagina'] ?? 1)));
+        return ['situacao' => $situacao, 'banca' => $banca ?: null, 'orgao' => $texto('orgao'), 'cargo' => $texto('cargo'), 'pagina' => $pagina];
+    }
+
+    /** Termo de busca sem acentos e em minúsculas, como a expressão SQL de dobra() faz com as colunas. */
+    public static function dobrar(string $s): string
+    {
+        return strtr(mb_strtolower($s), ['á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a', 'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e',
+            'í' => 'i', 'ì' => 'i', 'î' => 'i', 'ï' => 'i', 'ó' => 'o', 'ò' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o',
+            'ú' => 'u', 'ù' => 'u', 'û' => 'u', 'ü' => 'u', 'ç' => 'c', 'ñ' => 'n']);
+    }
+
+    /** Palavras do filtro (cada uma precisa aparecer), já dobradas e com os curingas do LIKE escapados. @return list<string> */
+    public static function palavras(string $filtro): array
+    {
+        $r = [];
+        foreach (preg_split('/\s+/u', self::dobrar($filtro), -1, PREG_SPLIT_NO_EMPTY) as $p) {
+            if (mb_strlen($p) < 2) continue;
+            $r[] = '%' . strtr($p, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';   // "!" é o escape do LIKE (a barra confunde o PDO)
+        }
+        return array_slice($r, 0, 6);
+    }
+
+    /** Cargos a partir das descrições dos cadernos de prova ("PROVA 3 - ENGENHEIRO CIVIL", "Tipo 1 – Analista"). @return list<string> */
+    public static function cargos(?string $descricoes, int $max = 12): array
+    {
+        $r = [];
+        foreach (explode(' || ', (string)$descricoes) as $d) {
+            $d = (string)preg_replace('/[^\p{L}\p{N}\p{P}\p{Zs}]+/u', ' ', $d);   // caracteres corrompidos viram espaço
+            $d = trim((string)preg_replace([
+                '/^(cadernos?|provas?)( de (provas?|quest[õo]es)| aplicadas| objetivas?)?\s*[-–:]?\s*/iu',      // "Caderno de provas -", "Provas aplicadas –", "PROVA 3 -"
+                '/^\d+\s*[-–:]\s*/u',
+                '/^conhecimentos (b[áa]sicos|espec[íi]ficos|gerais)\s*[-–:]?\s*/iu',
+                '/^cargos? [\d e,]+\s*[:–-]?\s*/iu',                                       // "cargo 2:", "cargos 1 e 4"
+                '/\s*\(((super)?ampliada|braille|ledor)\)\s*$/iu',
+                '/^tipo\s*\d+\s*[-–:]\s*/iu',
+                '/\s*[-–]\s*tipo\s*\d+.*$/iu', '/\s+/u'], ['', '', '', '', '', '', '', ' '], $d));
+            if ($d === '' || mb_strlen($d) > 140 || preg_match('/^(acesse|provas?|caderno)|^(objetivas?|discursivas?|aplicadas)$/iu', $d)) continue;
+            $r[mb_strtolower($d)] ??= $d;
+            if (count($r) >= $max) break;
+        }
+        return array_values($r);
+    }
+}

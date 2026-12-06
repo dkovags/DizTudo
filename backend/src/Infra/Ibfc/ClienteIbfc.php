@@ -19,15 +19,19 @@ final class ClienteIbfc
     /** Listas do portal e a fase correspondente no acervo: 1 inscrições abertas, 2 em andamento, 3 finalizados. */
     private const LISTAS = [1 => 'inscricoes-abertas', 2 => 'em-andamento', 3 => 'encerrado'];
 
-    /** @return array<int,string> número do concurso => fase */
+    /** @return array<int, array{fase:string, nome:string}> número do concurso => fase e nome mostrado na lista */
     public function listar(int $maxPaginas = 100): array
     {
         $ids = [];
         foreach (self::LISTAS as $lista => $fase) {
             for ($p = 1; $p <= $maxPaginas; $p++) {
                 $antes = count($ids);
-                preg_match_all('#/informacoes/(\d+)/#', $this->get("/index/$lista/?&ord=&dir=&pg=$p&q=&pp=20"), $m);
-                foreach ($m[1] as $id) $ids[(int)$id] ??= $fase;
+                foreach (self::dom($this->get("/index/$lista/?&ord=&dir=&pg=$p&q=&pp=20"))->getElementsByTagName('a') as $a) {
+                    if (!preg_match('#/informacoes/(\d+)/#', (string)$a->getAttribute('href'), $m)) continue;
+                    $nome = trim((string)preg_replace('/\s+/u', ' ', $a->textContent));
+                    if (!isset($ids[(int)$m[1]])) $ids[(int)$m[1]] = ['fase' => $fase, 'nome' => mb_substr($nome, 0, 300)];
+                    elseif ($ids[(int)$m[1]]['nome'] === '' && $nome !== '') $ids[(int)$m[1]]['nome'] = mb_substr($nome, 0, 300);
+                }
                 if (count($ids) === $antes) break;   // página sem concursos novos: fim da lista
             }
         }
@@ -49,7 +53,7 @@ final class ClienteIbfc
             $t = trim((string)preg_replace('/\s+/u', ' ', $h->textContent));
             if ($t !== '' && !in_array($t, $partes, true)) $partes[] = $t;
         }
-        $nome = implode(' – ', array_slice($partes, 0, 3)) ?: "IBFC $id";
+        $nome = implode(' – ', array_slice($partes, 0, 3));
         $arquivos = [];
         foreach ($d->getElementsByTagName('a') as $a) {
             $href = (string)$a->getAttribute('href');
@@ -79,8 +83,10 @@ final class ClienteIbfc
 
     private static function dom(string $html): \DOMDocument
     {
-        // o portal às vezes declara ISO-8859-1 com conteúdo em UTF-8: a declaração abaixo força a leitura em UTF-8
+        // o portal mistura páginas em UTF-8 e em ISO-8859-1, nem sempre com a declaração certa
         if (!mb_check_encoding($html, 'UTF-8')) $html = mb_convert_encoding($html, 'UTF-8', 'ISO-8859-1');
+        // acentos como entidades numéricas: a leitura não depende da codificação que a página declara
+        $html = mb_encode_numericentity($html, [0x80, 0x10FFFF, 0, 0x1FFFFF], 'UTF-8');
         $d = new \DOMDocument();
         libxml_use_internal_errors(true);
         $d->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOWARNING | LIBXML_NOERROR);

@@ -16,10 +16,10 @@ import * as provas from './provas.js';
 
 const TELAS = { edital, perfil, plano, questoes, lacunas, provas };
 
-export function iniciarApp({ repo, modo, dados, provas: listaProvas }) {
+export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null }) {
   const { S, mudou } = normalizarEstado(dados);
   const ctx = {
-    modo, repo, S,
+    modo, repo, S, api,
     P: Array.isArray(listaProvas) ? listaProvas : [],
     ia: { disponivel: false },
     aba: 'edital',

@@ -192,7 +192,7 @@ final class AcervoService
         if (!$this->ibfc) return $r;
         $inicio = time();
         $recentes = $retomar ? $this->acervo->atualizadosDesde(20, 'ibfc') : [];
-        foreach ($this->ibfc->listar() as $id => $fase) {
+        foreach ($this->ibfc->listar() as $id => ['fase' => $fase, 'nome' => $nomeLista]) {
             if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
             $codigo = 'portal-' . $id;
             if (isset($recentes[$codigo])) continue;
@@ -205,7 +205,7 @@ final class AcervoService
                     $lista[] = ['nome_arquivo' => $a['nome_arquivo'], 'descricao' => $a['rotulo'], 'tipo' => $a['tipo'],
                         'data_arquivo' => $a['data'], 'url' => $a['url']] + RegrasAcervo::statusInicial($a['tipo'], $a['nome_arquivo']);
                 }
-                $this->acervo->gravarEvento(['codigo' => $codigo, 'id_evento' => (string)$id, 'nome' => $d['nome'],
+                $this->acervo->gravarEvento(['codigo' => $codigo, 'id_evento' => (string)$id, 'nome' => $d['nome'] ?: ($nomeLista ?: "IBFC $id"),
                     'nome_abreviado' => null, 'ano' => $anos ? min($anos) : null, 'fase' => $fase, 'cargos' => null], $lista, 'ibfc');
                 $r['eventos']++;
                 $r['arquivos'] += count($lista);

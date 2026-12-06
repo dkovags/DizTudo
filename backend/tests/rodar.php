@@ -72,6 +72,9 @@ foreach ([
     lanca(fn() => $valido($j), ErroValidacao::class, "recusa: $nome");
 }
 lanca(fn() => RegrasEstado::validarDados($dados('{}'), RegrasEstado::MAX_DADOS_BYTES + 1), ErroValidacao::class, 'recusa dados grandes demais');
+confere(is_object($valido('{"banca":"quadrix","alvo":{"modo":"realizados","banca":"quadrix","codigo":"1-crea","nome":"CREA","dias":90}}')), 'aceita concurso-alvo do acervo e banca nova');
+lanca(fn() => $valido('{"alvo":{"modo":"todos","banca":"fgv"}}'), ErroValidacao::class, 'recusa modo de concurso-alvo desconhecido');
+lanca(fn() => $valido('{"alvo":{"modo":"realizados","banca":"fgv","dias":5000}}'), ErroValidacao::class, 'recusa prazo de estudo fora da faixa');
 $muitas = '{"disc":[' . implode(',', array_fill(0, RegrasEstado::MAX_DISCIPLINAS + 1, '{"nome":"A","q":1,"auto":2,"top":[]}')) . ']}';
 lanca(fn() => $valido($muitas), ErroValidacao::class, 'recusa disciplinas demais');
 
@@ -209,6 +212,17 @@ $req = fn(string $m, string $c) => new Request($m, $c, [], [], [], '');
 igual($r->resolver($req('PUT', '/estado/dados'))[0](), 'dados', 'rota PUT');
 lanca(fn() => $r->resolver($req('GET', '/nada')), HttpException::class, 'rota inexistente');
 lanca(fn() => $r->resolver($req('DELETE', '/estado')), HttpException::class, 'método não permitido');
+
+// consulta do acervo pela interface
+use DizTudo\Domain\RegrasConsultaAcervo as RCA;
+igual(RCA::filtros(['situacao' => 'realizados', 'banca' => 'fgv', 'orgao' => '  Tribunal   de Justiça ', 'pagina' => '3'])['orgao'], 'Tribunal de Justiça', 'consulta: filtro com espaços normalizado');
+igual(RCA::filtros([])['situacao'], 'abertos', 'consulta: abertos por padrão');
+lanca(fn() => RCA::filtros(['situacao' => 'todos']), \DizTudo\Domain\ErroValidacao::class, 'consulta: situação inválida');
+lanca(fn() => RCA::filtros(['banca' => 'xyz']), \DizTudo\Domain\ErroValidacao::class, 'consulta: banca desconhecida');
+lanca(fn() => RCA::filtros(['cargo' => str_repeat('a', 81)]), \DizTudo\Domain\ErroValidacao::class, 'consulta: filtro longo demais');
+igual(RCA::palavras('Analista Judiciário 100% a'), ['%analista%', '%judiciario%', '%100!%%'], 'consulta: palavras sem acento, curinga escapado e palavra de 1 letra ignorada');
+igual(RCA::cargos('Provas aplicadas – Analista Técnico || PROVA OBJETIVA || PROVA 3 - ENGENHEIRO CIVIL || Caderno de provas - Conhecimentos Básicos - cargo 2: analista judiciário (Superampliada) || Caderno de provas - Conhecimentos Básicos - cargos 1 e 4 || Acesse aqui'),
+    ['Analista Técnico', 'ENGENHEIRO CIVIL', 'analista judiciário'], 'consulta: cargos tirados das descrições das provas');
 
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

@@ -28,6 +28,8 @@ use DizTudo\Repository\EstadoRepository;
 use DizTudo\Repository\SessaoRepository;
 use DizTudo\Repository\UsoIaRepository;
 use DizTudo\Repository\UsuarioRepository;
+use DizTudo\Repository\AcervoConsultaRepository;
+use DizTudo\Controller\AcervoController;
 
 /**
  * Monta as camadas (infra → repositórios → serviços → controllers), registra as rotas e trata cada
@@ -58,6 +60,7 @@ final class App
         $authC = new AuthController($this->auth, $this->cookies, $iaServ->disponivel());
         $estadoC = new EstadoController(new EstadoService(new EstadoRepository($db), (bool)$config->get('migracao.legado', true)));
         $iaC = new IaController($iaServ);
+        $acervoC = new AcervoController(new AcervoConsultaRepository($db));
 
         $r = $this->router = new Router();
         $r->add('GET', '/saude', fn() => Response::json(['ok' => true]), true);
@@ -72,6 +75,8 @@ final class App
         $r->add('PUT', '/estado/dados', [$estadoC, 'dados']);
         $r->add('PUT', '/estado/provas', [$estadoC, 'provas']);
         $r->add('POST', '/ia', [$iaC, 'responder']);
+        $r->add('GET', '/acervo/concursos', [$acervoC, 'concursos']);
+        $r->add('GET', '/acervo/editais/{id}', [$acervoC, 'edital']);
     }
 
     /** Modelo de IA conforme ia.provedor ('gemini', padrão, ou 'anthropic'); sem chave, IA desligada. */

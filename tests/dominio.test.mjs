@@ -210,3 +210,35 @@ test('atrasados: bloco que não cabe inteiro é dividido e o resto entra depois'
   assert.ok(P.dias.every(d => d.blocos.filter(b => b.de).reduce((a, b) => a + b.dur, 0) <= 60));
   assert.equal(S.fila.length, 0);
 });
+
+test('alvo: concurso já realizado define a data-alvo pelo prazo escolhido', async () => {
+  const { escolherConcurso, mudarPrazo, normalizarDias, dataAlvo, textoFase } = await import('../js/dominio/alvo.js');
+  const c = { banca: 'quadrix', codigo: '1-crea', nome: 'CREA-SP', ano: 2025, cargos: ['Analista Técnico'], edital: '10', editalUrl: 'https://x/ed.pdf' };
+  const r = escolherConcurso(c, 'realizados', { hoje: H0, dias: '90', bancas: BANCAS });
+  assert.equal(r.prova, ds(somarDias(H0, 90)));
+  assert.equal(r.alvo.dias, 90);
+  assert.equal(r.banca, 'quadrix');
+  assert.equal(r.cargo, 'CREA-SP – Analista Técnico');
+  assert.equal(r.cargoAlvo, 'Analista Técnico');
+  assert.equal(escolherConcurso(c, 'realizados', { hoje: H0, dias: '', cargoFiltro: 'Fiscal', bancas: BANCAS }).cargoAlvo, 'Fiscal');
+  assert.equal(normalizarDias('2'), 7);
+  assert.equal(normalizarDias(5000), 1095);
+  assert.equal(dataAlvo(H0, 30), '2027-01-06');
+  const m = mudarPrazo(r.alvo, H0, 30);
+  assert.equal(m.prova, '2027-01-06');
+  assert.equal(m.alvo.dias, 30);
+  assert.equal(textoFase('inscricoes-abertas'), 'inscrições abertas');
+});
+
+test('alvo: prova ainda não aplicada não inventa data; banca fora da lista não é aplicada', async () => {
+  const { escolherConcurso, mudarPrazo } = await import('../js/dominio/alvo.js');
+  const r = escolherConcurso({ banca: 'outra', codigo: 'x', nome: 'TJ', cargos: [] }, 'abertos', { hoje: H0, bancas: BANCAS });
+  assert.equal(r.prova, undefined);
+  assert.equal(r.banca, undefined);
+  assert.equal(r.alvo.modo, 'abertos');
+  assert.equal(mudarPrazo(r.alvo, H0, 30), null);
+});
+
+test('bancas: as nove bancas do acervo têm perfil', () => {
+  for (const b of ['cebraspe', 'fgv', 'fcc', 'vunesp', 'cesgranrio', 'quadrix', 'ibfc', 'funrio', 'consulplan']) assert.ok(BANCAS[b] && BANCAS[b].tipo, b);
+});

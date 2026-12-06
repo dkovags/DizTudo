@@ -12,6 +12,7 @@ export function estadoPadrao() {
     remanejados: {},                 // blocos atrasados já redistribuídos ou descartados
     fila: [],                        // atrasados esperando encaixe
     foco: 'fraco', link: '', cargoAlvo: '',
+    alvo: null,                      // concurso escolhido no acervo: { modo: 'abertos'|'realizados', banca, codigo, nome, dias? }
   };
 }
 
