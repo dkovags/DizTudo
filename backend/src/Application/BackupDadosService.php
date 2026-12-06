@@ -1,0 +1,168 @@
+<?php
+declare(strict_types=1);
+
+namespace DizTudo\Application;
+
+use DizTudo\Infra\Backup\ClienteGoogleDrive;
+use DizTudo\Infra\Db\Database;
+
+/**
+ * Backups no Google Drive além dos PDFs (aprovados pelo Diego em 06/12/2026), disparados pela tarefa de manutenção:
+ *   Banco (central e bases de questões, tabela por tabela em .csv.gz, mais as colunas de cada tabela):
+ *     0h, 6h, 12h e 18h → Backups/Banco/6h/<00h|06h|12h|18h> (sobrescritas todo dia)
+ *     2h                → Backups/Banco/Diarias/<data>   (guarda 7)
+ *     segunda, 4h       → Backups/Banco/Semanais/<data>  (guarda 8)
+ *     dia 1, 2h         → Backups/Banco/Mensais/<mês>    (guarda 12)
+ *   Fontes: git bundle do repositório (todas as branches e o histórico), 3h, só quando mudou → Backups/Codigo/<data>.bundle
+ *     (guarda 7 diárias, 8 semanais de segunda e 12 mensais do dia 1)
+ *   config.php: cifrado com a chave pública (sodium sealed box), no dia 1 ou quando mudar → Backups/Config/<data>.php.cifrado (guarda 12)
+ * Os textos dos arquivos (acervo_arquivos.texto/texto_gz) ficam de fora: estão no armazenamento e vão para o Drive à parte.
+ */
+final class BackupDadosService
+{
+    private const LOTE = 5000;
+    private const SEM_COLUNAS = ['acervo_arquivos' => ['texto', 'texto_gz']];
+    public const SLOTS = [0 => '00h', 6 => '06h', 12 => '12h', 18 => '18h'];
+
+    /**
+     * @param ClienteGoogleDrive|object $drive destino com enviar(caminho, corpo), listar(pasta) e lixeira(caminho)
+     * @param array<string, Database> $bases id => conexão (o central entra como 'central')
+     */
+    public function __construct(private readonly object $drive, private readonly array $bases, private readonly string $raiz = 'DizTudo')
+    {
+    }
+
+    /**
+     * O que está na hora de fazer, pela marca (arquivo JSON com a última data de cada tarefa).
+     * @return list<string> tarefas: 6h:00h… , diaria, semanal, mensal, codigo, config
+     */
+    public static function devidas(array $marca, \DateTimeImmutable $agora): array
+    {
+        $hoje = $agora->format('Y-m-d');
+        $hora = (int)$agora->format('G');
+        $r = [];
+        foreach (self::SLOTS as $h => $nome) if ($hora >= $h && $hora < $h + 6 && ($marca["6h:$nome"] ?? '') !== $hoje) $r[] = "6h:$nome";
+        if ($hora >= 2 && ($marca['diaria'] ?? '') !== $hoje) $r[] = 'diaria';
+        if ($agora->format('N') === '1' && $hora >= 4 && ($marca['semanal'] ?? '') !== $hoje) $r[] = 'semanal';
+        if ($agora->format('j') === '1' && $hora >= 2 && ($marca['mensal'] ?? '') !== $hoje) $r[] = 'mensal';
+        if ($hora >= 3 && ($marca['codigo'] ?? '') !== $hoje) $r[] = 'codigo';
+        if ($hora >= 3 && ($marca['config'] ?? '') !== $hoje) $r[] = 'config';
+        return $r;
+    }
+
+    /** Exporta todas as bases para a pasta (substituindo o que houver nela). @return array{tabelas:int, linhas:int, bytes:int} */
+    public function exportarBanco(string $pasta): array
+    {
+        $r = ['tabelas' => 0, 'linhas' => 0, 'bytes' => 0];
+        foreach ($this->bases as $id => $db) {
+            $colunas = [];
+            foreach ($db->query("select c.relname as tabela from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                    where n.nspname = 'diztudo' and c.relkind = 'r' order by c.relname") as $t) {
+                $tabela = (string)$t['tabela'];
+                $cols = $db->query("select column_name, data_type, is_nullable from information_schema.columns
+                    where table_schema = 'diztudo' and table_name = ? order by ordinal_position", [$tabela]);
+                $colunas[$tabela] = $cols;
+                $usar = array_values(array_filter(array_column($cols, 'column_name'), fn($c) => !in_array($c, self::SEM_COLUNAS[$tabela] ?? [], true)));
+                [$csv, $linhas] = $this->csv($db, $tabela, $usar);
+                $gz = (string)gzencode($csv, 6);
+                $this->drive->enviar("{$this->raiz}/$pasta/$id/$tabela.csv.gz", $gz);
+                $r['tabelas']++;
+                $r['linhas'] += $linhas;
+                $r['bytes'] += strlen($gz);
+            }
+            $this->drive->enviar("{$this->raiz}/$pasta/$id/_colunas.json", (string)json_encode($colunas, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        }
+        return $r;
+    }
+
+    /** Mantém as $n pastas mais recentes (nomes em ordem de data) e põe as outras na lixeira. @return int apagadas */
+    public function reter(string $pasta, int $n): int
+    {
+        $nomes = $this->drive->listar("{$this->raiz}/$pasta");
+        rsort($nomes, SORT_STRING);
+        $apagadas = 0;
+        foreach (array_slice($nomes, $n) as $velha) if ($this->drive->lixeira("{$this->raiz}/$pasta/$velha")) $apagadas++;
+        return $apagadas;
+    }
+
+    /**
+     * git bundle do repositório, se mudou desde o último (pela lista de referências). @return array{enviado:bool, bytes?:int, refs:string}
+     */
+    public function bundle(string $repositorio, string $ultimoRefs, string $nome): array
+    {
+        $refs = self::rodar(['git', '-C', $repositorio, 'show-ref'], $codigo);
+        if ($codigo !== 0) throw new \RuntimeException('git show-ref falhou: ' . mb_substr($refs, 0, 200));
+        $hash = sha1($refs);
+        if ($hash === $ultimoRefs) return ['enviado' => false, 'refs' => $hash];
+        $tmp = tempnam(sys_get_temp_dir(), 'bundle');
+        try {
+            $saida = self::rodar(['git', '-C', $repositorio, 'bundle', 'create', $tmp, '--all'], $codigo);
+            if ($codigo !== 0) throw new \RuntimeException('git bundle falhou: ' . mb_substr($saida, 0, 200));
+            $corpo = (string)file_get_contents($tmp);
+            $this->drive->enviar("{$this->raiz}/Backups/Codigo/$nome.bundle", $corpo);
+            return ['enviado' => true, 'bytes' => strlen($corpo), 'refs' => $hash];
+        } finally {
+            @unlink($tmp);
+        }
+    }
+
+    /** Cópia cifrada do config.php (só quem tem a chave privada abre). @return array{enviado:bool, hash:string} */
+    public function config(string $arquivo, string $chavePublicaB64, string $ultimoHash, string $nome, bool $forcar): array
+    {
+        $conteudo = (string)file_get_contents($arquivo);
+        $hash = hash('sha256', $conteudo);
+        if (!$forcar && $hash === $ultimoHash) return ['enviado' => false, 'hash' => $hash];
+        $publica = base64_decode($chavePublicaB64, true);
+        if ($publica === false || strlen($publica) !== SODIUM_CRYPTO_BOX_PUBLICKEYBYTES) throw new \RuntimeException('chave pública do backup do config.php inválida');
+        $this->drive->enviar("{$this->raiz}/Backups/Config/$nome.php.cifrado", sodium_crypto_box_seal($conteudo, $publica));
+        return ['enviado' => true, 'hash' => $hash];
+    }
+
+    /** Par de chaves para o backup do config.php. @return array{publica:string, privada:string} em base64 */
+    public static function gerarChaves(): array
+    {
+        $par = sodium_crypto_box_keypair();
+        return ['publica' => base64_encode(sodium_crypto_box_publickey($par)), 'privada' => base64_encode($par)];
+    }
+
+    /** Abre uma cópia cifrada com a chave privada (o par inteiro, em base64, como gerarChaves devolve). */
+    public static function decifrar(string $cifrado, string $privadaB64): string
+    {
+        $par = base64_decode($privadaB64, true);
+        $r = $par !== false ? sodium_crypto_box_seal_open($cifrado, $par) : false;
+        if ($r === false) throw new \RuntimeException('chave privada não abre esta cópia');
+        return $r;
+    }
+
+    /** @return array{0:string, 1:int} CSV com cabeçalho, linhas */
+    private function csv(Database $db, string $tabela, array $colunas): array
+    {
+        $out = fopen('php://temp', 'w+');
+        fputcsv($out, $colunas, ',', '"', '');
+        $lista = implode(', ', array_map(fn($c) => '"' . str_replace('"', '""', $c) . '"', $colunas));
+        $n = 0;
+        for ($offset = 0; ; $offset += self::LOTE) {
+            $linhas = $db->query("select $lista from diztudo.\"$tabela\" order by 1 limit " . self::LOTE . " offset $offset");
+            foreach ($linhas as $l) {
+                fputcsv($out, array_map(fn($v) => is_bool($v) ? ($v ? 't' : 'f') : (is_array($v) ? json_encode($v, JSON_UNESCAPED_UNICODE) : $v), array_values($l)), ',', '"', '');
+                $n++;
+            }
+            if (count($linhas) < self::LOTE) break;
+        }
+        rewind($out);
+        $csv = (string)stream_get_contents($out);
+        fclose($out);
+        return [$csv, $n];
+    }
+
+    private static function rodar(array $cmd, ?int &$codigo): string
+    {
+        $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $t);
+        if (!is_resource($p)) { $codigo = -1; return 'proc_open falhou'; }
+        $s = stream_get_contents($t[1]) . stream_get_contents($t[2]);
+        fclose($t[1]);
+        fclose($t[2]);
+        $codigo = proc_close($p);
+        return (string)$s;
+    }
+}

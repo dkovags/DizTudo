@@ -1,0 +1,88 @@
+<?php
+declare(strict_types=1);
+
+// Backups no Drive além dos PDFs, com Postgres local e um Drive de mentira (em memória):
+//   DIZTUDO_TESTE_PG='postgresql://postgres@127.0.0.1:5433' php tests/backup_dados_integracao.php
+require __DIR__ . '/../src/bootstrap.php';
+
+use DizTudo\Application\BackupDadosService as B;
+use DizTudo\Infra\Backup\SnapshotNeon;
+use DizTudo\Infra\Db\PdoDatabase;
+
+$pg = getenv('DIZTUDO_TESTE_PG') ?: exit("defina DIZTUDO_TESTE_PG\n");
+$falhas = 0; $total = 0;
+$ok = function (bool $c, string $nome, string $det = '') use (&$falhas, &$total) { $total++; if (!$c) { $falhas++; echo "FALHOU: $nome" . ($det ? "\n  $det" : '') . "\n"; } };
+$sp = new DateTimeZone('America/Sao_Paulo');
+
+// agenda
+$seg = new DateTimeImmutable('2026-12-07 04:30', $sp);   // segunda
+$ok(B::devidas([], $seg) === ['6h:00h', 'diaria', 'semanal', 'codigo', 'config'], 'segunda 4h30: 00h, diária, semanal, código, config', json_encode(B::devidas([], $seg)));
+$ok(B::devidas(['6h:00h' => '2026-12-07', 'diaria' => '2026-12-07', 'semanal' => '2026-12-07', 'codigo' => '2026-12-07', 'config' => '2026-12-07'], $seg) === [], 'nada repete no mesmo dia');
+$ok(B::devidas([], new DateTimeImmutable('2027-01-01 13:00', $sp)) === ['6h:12h', 'diaria', 'mensal', 'codigo', 'config'], 'dia 1, 13h: 12h, diária, mensal');
+$ok(B::devidas([], new DateTimeImmutable('2026-12-08 01:00', $sp)) === ['6h:00h'], 'madrugada: só o de 0h');
+
+// snapshot do Neon às 15h, validade até 14h59 do dia seguinte
+$chamadas = [];
+$sn = new SnapshotNeon('chave-teste', ['p1' => 'b1', 'p2' => 'b2'], function (string $url, string $chave) use (&$chamadas) { $chamadas[] = $url; return str_contains($url, 'p2') ? [422, '{"message":"snapshots limit exceeded"}'] : [201, '{}']; });
+$r = $sn->tirar(new DateTimeImmutable('2026-12-06 15:05', $sp));
+$ok($r['p1'] === 'ok' && str_contains($r['p2'], '422'), 'snapshot: ok e erro por projeto');
+$ok(str_contains($chamadas[0], 'expires_at=2026-12-07T17%3A59%3A00Z') && str_contains($chamadas[0], 'name=diario-2026-12-06'), 'snapshot vence às 14h59 do dia seguinte', $chamadas[0]);
+$marca = tempnam(sys_get_temp_dir(), 'snap');
+$ok(!SnapshotNeon::devido($marca, new DateTimeImmutable('2026-12-06 14:59', $sp)) && SnapshotNeon::devido($marca, new DateTimeImmutable('2026-12-06 15:00', $sp)), 'snapshot só a partir das 15h');
+file_put_contents($marca, '2026-12-06');
+$ok(!SnapshotNeon::devido($marca, new DateTimeImmutable('2026-12-06 18:00', $sp)), 'snapshot uma vez por dia');
+unlink($marca);
+
+// Drive de mentira
+$drive = new class {
+    public array $arquivos = [];
+    public function enviar(string $c, string $corpo): void { $this->arquivos[trim($c, '/')] = $corpo; }
+    public function listar(string $pasta): array { $p = trim($pasta, '/') . '/'; $r = []; foreach (array_keys($this->arquivos) as $k) if (str_starts_with($k, $p)) $r[explode('/', substr($k, strlen($p)))[0]] = 1; return array_keys($r); }
+    public function lixeira(string $c): bool { $c = trim($c, '/'); $n = 0; foreach (array_keys($this->arquivos) as $k) if ($k === $c || str_starts_with($k, "$c/")) { unset($this->arquivos[$k]); $n++; } return $n > 0; }
+};
+
+// exportação do banco
+$adm = new PdoDatabase("$pg/postgres?sslmode=disable");
+$adm->execute('drop database if exists backup_teste with (force)');
+$adm->execute('create database backup_teste');
+$db = new PdoDatabase("$pg/backup_teste?sslmode=disable");
+$db->execute('create schema diztudo');
+$db->execute('create table diztudo.acervo_arquivos (id int primary key, nome text, texto text, ativo boolean, extra jsonb)');
+$db->execute("insert into diztudo.acervo_arquivos select g, 'arq ' || g || ', \"x\"', repeat('t', 100), g % 2 = 0, '{\"a\":1}' from generate_series(1, 12001) g");
+$db->execute('create table diztudo.vazia (x int)');
+$svc = new B($drive, ['central' => $db]);
+$r = $svc->exportarBanco('Backups/Banco/6h/00h');
+$ok($r['tabelas'] === 2 && $r['linhas'] === 12001, 'exporta todas as tabelas em lotes', json_encode($r));
+$csv = gzdecode($drive->arquivos['DizTudo/Backups/Banco/6h/00h/central/acervo_arquivos.csv.gz']);
+$linhas = explode("\n", trim($csv));
+$ok($linhas[0] === 'id,nome,ativo,extra' && count($linhas) === 12002, 'texto fica de fora; cabeçalho e todas as linhas', $linhas[0]);
+$ok(in_array($linhas[2], ['2,"arq 2, ""x""",t,"{""a"": 1}"', '2,"arq 2, ""x""",1,"{""a"": 1}"'], true),'CSV com aspas, booleano e json', $linhas[2]);
+$ok(isset($drive->arquivos['DizTudo/Backups/Banco/6h/00h/central/_colunas.json']), 'colunas de cada tabela');
+
+// retenção
+foreach (['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07'] as $d) $drive->enviar("DizTudo/Backups/Banco/Diarias/$d/central/t.csv.gz", 'x');
+$ok($svc->reter('Backups/Banco/Diarias', 7) === 2 && $drive->listar('DizTudo/Backups/Banco/Diarias')[0] === '2026-12-01', 'retenção: as 7 mais recentes');
+
+// config.php cifrado
+$k = B::gerarChaves();
+$cfg = tempnam(sys_get_temp_dir(), 'cfg');
+file_put_contents($cfg, "<?php return ['segredo' => 'abc'];");
+$r1 = $svc->config($cfg, $k['publica'], '', '2026-12-06', false);
+$r2 = $svc->config($cfg, $k['publica'], $r1['hash'], '2026-12-07', false);
+$cifrado = $drive->arquivos['DizTudo/Backups/Config/2026-12-06.php.cifrado'] ?? '';
+$ok($r1['enviado'] && !$r2['enviado'] && !str_contains($cifrado, 'abc'), 'config: cifrado, só quando muda');
+$ok(B::decifrar($cifrado, $k['privada']) === "<?php return ['segredo' => 'abc'];", 'config: a chave privada abre');
+try { B::decifrar($cifrado, B::gerarChaves()['privada']); $ok(false, 'outra chave não abre'); } catch (RuntimeException) { $ok(true, 'outra chave não abre'); }
+unlink($cfg);
+
+// git bundle
+$repo = sys_get_temp_dir() . '/dz_repo_' . getmypid();
+exec('git init -q ' . escapeshellarg($repo) . ' && git -C ' . escapeshellarg($repo) . ' -c user.email=t@t -c user.name=t commit -q --allow-empty -m um');
+$b1 = $svc->bundle($repo, '', '2026-12-06');
+$b2 = $svc->bundle($repo, $b1['refs'], '2026-12-07');
+$ok($b1['enviado'] && !$b2['enviado'] && str_starts_with($drive->arquivos['DizTudo/Backups/Codigo/2026-12-06.bundle'], '# v2 git bundle'), 'bundle: enviado e só quando muda');
+exec('rm -rf ' . escapeshellarg($repo));
+$adm->execute('drop database if exists backup_teste with (force)');
+
+echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de backup passaram\n";
+exit($falhas ? 1 : 0);

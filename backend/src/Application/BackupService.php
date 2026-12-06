@@ -35,6 +35,16 @@ final class BackupService
         return $token !== '' ? new ClienteDropbox($chave, $segredo, (string)$token) : null;
     }
 
+    /** Google Drive: 'backup_gdrive' => ['cliente_id' => '...', 'segredo' => '...', 'pasta' => 'DizTudo']; token em config/gdrive_token.json */
+    public static function gdrive(Config $config, string $pastaConfig): ?\DizTudo\Infra\Backup\ClienteGoogleDrive
+    {
+        $id = (string)$config->get('backup_gdrive.cliente_id', '');
+        $segredo = (string)$config->get('backup_gdrive.segredo', '');
+        if ($id === '' || $segredo === '' || $config->get('backup_gdrive.ativo', true) === false) return null;
+        $token = (new ArquivoSegredo(rtrim($pastaConfig, '/') . '/gdrive_token.json'))->ler()['refresh_token'] ?? '';
+        return $token !== '' ? new \DizTudo\Infra\Backup\ClienteGoogleDrive($id, $segredo, (string)$token) : null;
+    }
+
     public static function arquivoToken(string $pastaConfig): string
     {
         return rtrim($pastaConfig, '/') . '/dropbox_token.json';

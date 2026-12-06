@@ -19,6 +19,7 @@ declare(strict_types=1);
 //   php bin/acervo.php manutencao – textos antigos para o armazenamento e órgãos dos eventos novos (o despachante dispara);
 //                                          instala o pdftotext do Xpdf em ~/bin se faltar
 //   php bin/acervo.php pdftotext – instala o pdftotext (se faltar) e mostra o extrator em uso
+//   php bin/acervo.php chaves-config | decifrar-config <arquivo> – par de chaves do backup cifrado do config.php | abre uma cópia
 //   php bin/acervo.php editais [n] – extrai na hora a estrutura de até n editais com a IA (a manutenção faz aos poucos)
 //   php bin/acervo.php bases | rotacionar – tamanho das bases de questões | passa para a base auxiliar os concursos que
 //                                          saíram da janela da principal (Cebraspe: 10 anos); mensal com questoes.rotacao_mensal
@@ -52,6 +53,19 @@ use DizTudo\Repository\ItensRepository;
 
 $cmd = $argv[1] ?? 'resumo';
 $log = fn(string $m) => print(date('Y-m-d H:i:s') . " $m\n");
+if ($cmd === 'chaves-config') {   // par de chaves do backup cifrado do config.php: a privada aparece só aqui, uma vez
+    $k = \DizTudo\Application\BackupDadosService::gerarChaves();
+    echo "\nChave PÚBLICA (vai no config.php, em backup_gdrive → chave_publica):\n  {$k['publica']}\n\n";
+    echo "Chave PRIVADA (imprima e guarde num pen drive; NÃO fica no servidor nem no Drive; sem ela as cópias não abrem):\n  {$k['privada']}\n\n";
+    exit(0);
+}
+if ($cmd === 'decifrar-config') {   // php bin/acervo.php decifrar-config <arquivo.cifrado> (pede a chave privada; mostra o config.php)
+    $arq = $argv[2] ?? '';
+    if (!is_file($arq)) { fwrite(STDERR, "uso: php bin/acervo.php decifrar-config <arquivo.php.cifrado>\n"); exit(1); }
+    fwrite(STDERR, 'Chave privada: ');
+    echo \DizTudo\Application\BackupDadosService::decifrar((string)file_get_contents($arq), trim((string)fgets(STDIN)));
+    exit(0);
+}
 if ($cmd === 'pdftotext') {   // sem trava nem banco: instala o pdftotext do Xpdf (se faltar) e mostra o extrator em uso
     $log('pdftotext: ' . json_encode(\DizTudo\Infra\Pdf\InstaladorPdftotext::padrao()->garantir(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     $log('extrator: ' . ExtratorPdf::doServidor()->descricao());
@@ -103,28 +117,82 @@ $repo->usarArmazenamento($armazenamentos, (bool)$config->get('acervo.editais_no_
 // Questões nas bases das bancas (registro no banco central, conexões em 'questoes_bases' no config.php).
 $basesQ = BasesQuestoes::doConfig($config, $db);
 $pdf = ExtratorPdf::doServidor();
+// Backups além dos PDFs (snapshot diário do Neon às 15h; banco, fontes e config.php cifrado no Drive): ver BackupDadosService
+$backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
+    $sp = new \DateTimeZone('America/Sao_Paulo');
+    $agora = new \DateTimeImmutable('now', $sp);
+    $hoje = $agora->format('Y-m-d');
+    $chaveNeon = (string)$config->get('neon.api_key', '');
+    $marcaSnap = __DIR__ . '/../backup_snapshot.txt';
+    if ($chaveNeon !== '' && \DizTudo\Infra\Backup\SnapshotNeon::devido($marcaSnap, $agora)) {
+        $sn = (new \DizTudo\Infra\Backup\SnapshotNeon($chaveNeon))->tirar($agora);
+        $log('snapshot do Neon: ' . json_encode($sn));
+        if (!array_filter($sn, fn($v) => $v !== 'ok')) @file_put_contents($marcaSnap, $hoje);
+    }
+    $drive = BackupService::gdrive($config, __DIR__ . '/../config');
+    if ($drive === null) return;
+    $arqMarca = __DIR__ . '/../backup_dados.json';
+    $marca = json_decode((string)@file_get_contents($arqMarca), true) ?: [];
+    $svc = new \DizTudo\Application\BackupDadosService($drive, ['central' => $db] + $basesQ->todas(), (string)$config->get('backup_gdrive.pasta', 'DizTudo'));
+    foreach (\DizTudo\Application\BackupDadosService::devidas($marca, $agora) as $t) {
+        try {
+            if (str_starts_with($t, '6h:')) $r = $svc->exportarBanco('Backups/Banco/6h/' . substr($t, 3));
+            elseif ($t === 'diaria') { $r = $svc->exportarBanco("Backups/Banco/Diarias/$hoje"); $r['apagadas'] = $svc->reter('Backups/Banco/Diarias', 7); }
+            elseif ($t === 'semanal') { $r = $svc->exportarBanco("Backups/Banco/Semanais/$hoje"); $r['apagadas'] = $svc->reter('Backups/Banco/Semanais', 8); }
+            elseif ($t === 'mensal') { $r = $svc->exportarBanco('Backups/Banco/Mensais/' . $agora->format('Y-m')); $r['apagadas'] = $svc->reter('Backups/Banco/Mensais', 12); }
+            elseif ($t === 'codigo') {
+                $repo = (string)$config->get('backup_gdrive.repositorio', '');
+                if ($repo === '') { $casa = getenv('HOME') ?: dirname(__DIR__, 4); $achados = glob(rtrim($casa, '/') . '/repositories/*iz*udo*', GLOB_ONLYDIR) ?: []; $repo = $achados[0] ?? ''; }
+                if ($repo === '') { $r = ['erro' => 'repositório do cPanel não encontrado (backup_gdrive.repositorio)']; }
+                else { $r = $svc->bundle($repo, (string)($marca['codigo_refs'] ?? ''), $hoje); $marca['codigo_refs'] = $r['refs']; if ($r['enviado']) $svc->reter('Backups/Codigo', 30); }
+            } else {   // config
+                $pub = (string)$config->get('backup_gdrive.chave_publica', '');
+                $r = $pub === '' ? ['enviado' => false, 'motivo' => 'sem chave pública'] : $svc->config(__DIR__ . '/../config/config.php', $pub,
+                    (string)($marca['config_hash'] ?? ''), $hoje, $agora->format('j') === '1');
+                if (isset($r['hash'])) $marca['config_hash'] = $r['hash'];
+                if (!empty($r['enviado'])) $svc->reter('Backups/Config', 12);
+            }
+            $marca[$t] = $hoje;
+            @file_put_contents($arqMarca, json_encode($marca));
+            if (!str_starts_with($t, '6h:') || !empty($r['erro'])) $log("backup $t: " . json_encode($r, JSON_UNESCAPED_UNICODE));
+        } catch (\Throwable $e) {
+            $log("backup $t: " . $e->getMessage());
+        }
+    }
+};
 $estruturaEditais = fn() => new \DizTudo\Application\EstruturaEditaisService(new \DizTudo\Repository\EditaisRepository($db), $repo,
     App::modelo($config, (int)$config->get('ia.editais_max_tokens', 32000)), (new \DizTudo\Repository\TaxonomiaRepository($db))->paraReconhecer(),
     (int)$config->get('ia.editais_diaria', 60), fn() => (new QuestoesRepository($db, $basesQ))->contarPedido());
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
     cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc(), oficiais: ['iades' => new ClienteIades(), 'ibgp' => new ClienteIbgp(), 'aocp' => new ClienteAocp(), 'fundatec' => new ClienteFundatec()]);
 $marca = __DIR__ . '/../acervo_catalogo.txt';
-@file_put_contents(__DIR__ . '/../acervo_backup_ativo.txt', BackupService::dropbox($config, __DIR__ . '/../config') !== null
-    && (int)$config->get('backup_dropbox.segundos_processo', 540) > 0 ? '1' : '0');
+@file_put_contents(__DIR__ . '/../acervo_backup_ativo.txt', (BackupService::dropbox($config, __DIR__ . '/../config') !== null
+    || BackupService::gdrive($config, __DIR__ . '/../config') !== null) && (int)$config->get('backup_dropbox.segundos_processo', 540) > 0 ? '1' : '0');
 // Backup no Dropbox: só com o app configurado e autorizado; uma execução por vez (trava própria), com limite de tempo.
 $backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): void {
     $dropbox = BackupService::dropbox($config, __DIR__ . '/../config');
-    if ($dropbox === null || $segundos <= 0) return;
+    $gdrive = BackupService::gdrive($config, __DIR__ . '/../config');
+    if (($dropbox === null && $gdrive === null) || $segundos <= 0) return;
     $travaB = fopen(sys_get_temp_dir() . '/diztudo_backup.lock', 'c');
     if (!$travaB || !flock($travaB, LOCK_EX | LOCK_NB)) return;
     $servicoB = new BackupService(new BackupRepository($db));
-    $raiz = (string)$config->get('backup_dropbox.pasta', '/DizTudo');
     $inicio = time();
-    $re = $servicoB->reorganizar($dropbox, $raiz, $segundos, $log);   // cópias da regra anterior vão para as subpastas primeiro
-    if ($re['movidos'] || $re['reenviar']) $log('backup dropbox, reorganização: ' . json_encode($re));
-    $r = $servicoB->executar($dropbox, $armazenamentos, $raiz, max(0, $segundos - (time() - $inicio)), $log,
-        max(1, (int)$config->get('backup_dropbox.paralelo', 6)));
-    if ($r['enviados'] || $r['falhas'] || $r['parou']) $log('backup dropbox: ' . json_encode($r, JSON_UNESCAPED_UNICODE));
+    // com os dois destinos, metade do tempo para cada um (o Drive é o backup oficial; o Dropbox, o provisório)
+    $fatia = $dropbox !== null && $gdrive !== null ? intdiv($segundos, 2) : $segundos;
+    if ($gdrive !== null) {
+        $rg = $servicoB->executar($gdrive, $armazenamentos, (string)$config->get('backup_gdrive.pasta', 'DizTudo'), $fatia, $log,
+            max(1, (int)$config->get('backup_gdrive.paralelo', 6)));
+        if ($rg['enviados'] || $rg['falhas'] || $rg['parou']) $log('backup gdrive: ' . json_encode($rg, JSON_UNESCAPED_UNICODE));
+    }
+    if ($dropbox !== null) {
+        $raiz = (string)$config->get('backup_dropbox.pasta', '/DizTudo');
+        $resta = max(0, $segundos - (time() - $inicio));
+        $re = $servicoB->reorganizar($dropbox, $raiz, $resta, $log);   // cópias da regra anterior vão para as subpastas primeiro
+        if ($re['movidos'] || $re['reenviar']) $log('backup dropbox, reorganização: ' . json_encode($re));
+        $r = $servicoB->executar($dropbox, $armazenamentos, $raiz, max(0, $segundos - (time() - $inicio)), $log,
+            max(1, (int)$config->get('backup_dropbox.paralelo', 6)));
+        if ($r['enviados'] || $r['falhas'] || $r['parou']) $log('backup dropbox: ' . json_encode($r, JSON_UNESCAPED_UNICODE));
+    }
     flock($travaB, LOCK_UN);
 };
 
@@ -265,6 +333,7 @@ switch ($cmd) {
         } catch (\Throwable $e) {
             $log('órgãos e concursos: ' . $e->getMessage());
         }
+        $backupsDados($log);
         // estrutura dos editais de abertura com a IA (todos os cargos de uma vez), os concursos mais recentes primeiro
         if ((bool)$config->get('ia.editais_em_massa', true)) {
             try {
@@ -283,9 +352,10 @@ switch ($cmd) {
         $log('textos para o armazenamento: ' . json_encode($repo->migrarTextos(($argv[2] ?? '') ?: null, (int)($argv[3] ?? 600), $log)));
         break;
     case 'backup':
-        if (BackupService::dropbox($config, __DIR__ . '/../config') === null) { $log('backup: Dropbox não configurado ou não autorizado'); break; }
+        if (BackupService::dropbox($config, __DIR__ . '/../config') === null && BackupService::gdrive($config, __DIR__ . '/../config') === null) { $log('backup: nem Dropbox nem Drive configurados e autorizados'); break; }
         $backup((int)($argv[2] ?? $config->get('backup_dropbox.segundos_processo', 540)));
         $log('backup dropbox: ' . json_encode((new BackupRepository($db))->resumo('dropbox'), JSON_UNESCAPED_UNICODE));
+        $log('backup gdrive: ' . json_encode((new BackupRepository($db))->resumo('gdrive'), JSON_UNESCAPED_UNICODE));
         break;
     default:
         $log('resumo: ' . json_encode($repo->resumo(), JSON_UNESCAPED_UNICODE));

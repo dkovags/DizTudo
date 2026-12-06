@@ -105,6 +105,10 @@ final class App
         $r->add('GET', '/backup/dropbox', [$backupC, 'situacao']);
         $r->add('GET', '/backup/dropbox/autorizar', [$backupC, 'autorizar']);
         $r->add('GET', '/backup/dropbox/retorno', [$backupC, 'retorno']);
+        $gdriveC = new \DizTudo\Controller\BackupGdriveController($config, dirname(__DIR__) . '/config', new BackupRepository($db));
+        $r->add('GET', '/backup/gdrive', [$gdriveC, 'situacao']);
+        $r->add('GET', '/backup/gdrive/autorizar', [$gdriveC, 'autorizar']);
+        $r->add('GET', '/backup/gdrive/retorno', [$gdriveC, 'retorno']);
     }
 
     /** Modelo de IA conforme ia.provedor ('gemini', padrão, ou 'anthropic'); sem chave, IA desligada. */
