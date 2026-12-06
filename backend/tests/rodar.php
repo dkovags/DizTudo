@@ -473,5 +473,23 @@ RQb::usarTaxonomia(fn() => throw new \RuntimeException('sem tabela'));
 igual(isset(RQb::disciplinas()['por']), true, 'sem as tabelas, valem as constantes');
 RQb::usarTaxonomia(null);
 
+// órgão e cargos do concurso pelo nome de cada fonte; cargo do caderno
+use DizTudo\Domain\RegrasOrgaos as ROrg;
+$o = fn($b, $n, $ab = null, $cj = null) => array_values(ROrg::doConcurso($b, $n, $ab, $cj));
+igual($o('fcc', 'FCC - 2014 - TRF - 3ª REGIÃO - Analista Judiciário - Contadoria'), ['TRF 3ª REGIÃO', null, null, ['Analista Judiciário - Contadoria']], 'órgão: Estude Grátis com região');
+igual($o('fcc', 'FCC - 2015 - TRT - 3ª Região (MG) - Analista Judiciário - Medicina (Psiquiatria)'), ['TRT 3ª Região', null, 'MG', ['Analista Judiciário - Medicina (Psiquiatria)']], 'órgão: região com UF entre parênteses');
+igual($o('vunesp', 'VUNESP - 2015 - Prefeitura de São José dos Campos - SP - Analista em Gestão Municipal'), ['Prefeitura de São José dos Campos', null, 'SP', ['Analista em Gestão Municipal']], 'órgão: UF depois do órgão');
+igual($o('consulplan', 'Arquivista - Câmara de Belo Horizonte - MG - 2018'), ['Câmara de Belo Horizonte', null, 'MG', ['Arquivista']], 'órgão: cargo antes, ano no fim');
+igual($o('fcc', 'Analista Ministerial - Área Jurídica - MPE-PE - 2018'), ['MPE-PE', null, null, ['Analista Ministerial - Área Jurídica']], 'órgão: cargo com área');
+igual($o('fgv', 'Concurso Público para a Secretaria de Estado da Assistência Social do Sergipe - SEASIC'), ['Secretaria de Estado da Assistência Social do Sergipe', 'SEASIC', null, []], 'órgão: FGV com sigla');
+igual($o('fgv', 'Concurso Público para a Prefeitura de Belo Horizonte - Diversos Cargos'), ['Prefeitura de Belo Horizonte', null, null, []], 'órgão: FGV sem sigla');
+igual($o('quadrix', 'Conselho Federal de Odontologia (CFO)'), ['Conselho Federal de Odontologia', 'CFO', null, []], 'órgão: Quadrix com sigla entre parênteses');
+igual($o('cebraspe', 'Câmara Municipal de Boa Vista/RR', 'CMBV 25', '[{"area": "ADVOGADO DA UNIÃO", "idArea": "01"}]'), ['Câmara Municipal de Boa Vista', 'CMBV', 'RR', ['Advogado da União']], 'órgão: Cebraspe com cargos da lista');
+igual($o('cebraspe', null, 'AGU - ADVOGADO 2022'), ['AGU', 'AGU', null, []], 'órgão: Cebraspe sem nome usa a sigla');
+igual($o('ibfc', 'IBFC 497'), [null, null, null, []], 'órgão: formato desconhecido fica sem órgão');
+igual(ROrg::cargoDoCaderno([1 => 'Analista', 2 => 'Pesquisador'], 'PROVA OBJETIVA – OPÇÃO 40001834: PESQUISADOR', '117_EMBRAPA_PESQUISADOR_034_01.pdf'), 2, 'cargo do caderno pela descrição');
+igual(ROrg::cargoDoCaderno([1 => 'Analista Judiciário', 2 => 'Técnico Judiciário'], 'PROVA OBJETIVA', '084_PC_CE_001_01.pdf'), null, 'cargo do caderno: sem certeza, null');
+igual(ROrg::cargoDoCaderno([7 => 'Arquivista'], 'Prova', 'x.pdf'), 7, 'cargo do caderno: concurso de um cargo só');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);
