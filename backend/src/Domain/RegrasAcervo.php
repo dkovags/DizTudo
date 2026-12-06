@@ -10,20 +10,24 @@ final class RegrasAcervo
     /** Editais que não interessam ao estudo e costumam trazer dados pessoais de candidatos: só ficam no catálogo. */
     public const TIPOS_SO_CATALOGO = ['edital_outro', 'prova_outro_tipo'];   // outros tipos (2, 3, 4...) da FGV repetem a prova do tipo 1
     /** Bancas cujas provas vêm do agregador Estude Grátis (a tag do agregador é o nome da banca, salvo TAGS_AGREGADOR). */
-    public const AGREGADOR = ['fcc', 'vunesp', 'funrio', 'consulplan', 'cesgranrio', 'ibfc', 'iades', 'aocp', 'idecan', 'ibgp', 'fundatec'];
+    public const AGREGADOR = ['fcc', 'vunesp', 'funrio', 'consulplan', 'cesgranrio', 'ibfc', 'iades', 'aocp', 'idecan', 'ibgp', 'fundatec', 'ufg'];
     public const BANCAS = ['cebraspe', 'fgv', 'quadrix', 'fcc', 'vunesp', 'funrio', 'consulplan', 'cesgranrio', 'ibfc',
-        'iades', 'aocp', 'idecan', 'ibgp', 'fundatec'];
-    /** Tag da banca no agregador, quando difere do nome (as provas antigas da Cebraspe estão como "cespe"). */
-    public const TAGS_AGREGADOR = ['cebraspe' => 'cespe'];
+        'iades', 'aocp', 'idecan', 'ibgp', 'fundatec', 'ufg'];
+    /**
+     * Tags da banca no agregador, quando diferem do nome: as provas antigas da Cebraspe estão como "cespe"; as do Centro
+     * de Seleção da UFG, como "cs-ufg" e "ufg" (as duas são lidas; a mesma prova não entra duas vezes).
+     */
+    public const TAGS_AGREGADOR = ['cebraspe' => ['cespe'], 'ufg' => ['cs-ufg', 'ufg']];
     /**
      * Último ano buscado no agregador, para bancas cujo site oficial cobre os concursos recentes: evita o mesmo concurso
      * duas vezes (o que inflaria as questões "repetidas"). O site da Cebraspe lista os concursos a partir de 2015.
      */
     public const AGREGADOR_ATE_ANO = ['cebraspe' => 2014];
 
-    public static function tagAgregador(string $banca): string
+    /** @return list<string> */
+    public static function tagsAgregador(string $banca): array
     {
-        return self::TAGS_AGREGADOR[$banca] ?? $banca;
+        return self::TAGS_AGREGADOR[$banca] ?? [$banca];
     }
 
     /** O concurso do agregador entra no acervo? (fora do intervalo que o site oficial da banca já cobre) */

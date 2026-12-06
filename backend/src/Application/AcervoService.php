@@ -227,7 +227,9 @@ final class AcervoService
         $inicio = time();
         $r = ['eventos' => 0, 'arquivos' => 0, 'falhas' => []];
         $recentes = $retomar ? $this->acervo->atualizadosDesde(20 * 24, $banca) : [];   // a lista do agregador muda pouco
-        foreach ($this->agregador->listar(RegrasAcervo::tagAgregador($banca)) as $p) {
+        $provas = [];   // a mesma prova pode estar em mais de uma tag da banca: conta uma vez só
+        foreach (RegrasAcervo::tagsAgregador($banca) as $tag) foreach ($this->agregador->listar($tag) as $p) $provas[$p['slug']] ??= $p;
+        foreach ($provas as $p) {
             if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
             if (isset($recentes[$p['slug']]) || !RegrasAcervo::aceitaDoAgregador($banca, $p['ano'])) continue;
             try {
