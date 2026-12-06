@@ -16,6 +16,7 @@ declare(strict_types=1);
 //                                          'trabalhar' dispara esta tarefa em segundo plano (trava própria), ao lado da coleta
 //   php bin/acervo.php textos [bancas] [segundos] – leva para o armazenamento os textos ainda guardados no banco (o
 //                                          'trabalhar' de cada banca também leva um pouco a cada execução)
+//   php bin/acervo.php manutencao – textos antigos para o armazenamento e órgãos dos eventos novos (o despachante dispara)
 //   php bin/acervo.php bases | rotacionar – tamanho das bases de questões | passa para a base auxiliar os concursos que
 //                                          saíram da janela da principal (Cebraspe: 10 anos); mensal com questoes.rotacao_mensal
 //   php bin/acervo.php resumo
@@ -63,6 +64,12 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
         exec('DIZTUDO_FILHO=1 nohup ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' trabalhar ' . escapeshellarg($b)
             . ' >> ' . escapeshellarg($logB) . ' 2>&1 < /dev/null &');
     }
+    // manutenção em processo próprio (trava própria): textos antigos para o armazenamento e órgãos/concursos do catálogo,
+    // sem disputar tempo com a coleta das bancas
+    $logM = __DIR__ . '/../acervo_manutencao.log';
+    if (is_file($logM) && filesize($logM) > 2_000_000) rename($logM, "$logM.1");
+    exec('DIZTUDO_FILHO=1 nohup ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' manutencao'
+        . ' >> ' . escapeshellarg($logM) . ' 2>&1 < /dev/null &');
     // backup no Dropbox em processo próprio, ao lado da coleta (a marca é gravada a cada execução, se o backup estiver autorizado)
     $marcaBackup = __DIR__ . '/../acervo_backup_ativo.txt';
     if (is_file($marcaBackup) && trim((string)file_get_contents($marcaBackup)) === '1') {
@@ -72,7 +79,7 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
             . ' >> ' . escapeshellarg($logB) . ' 2>&1 < /dev/null &');
     }
 }
-$trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . ($cmd === 'backup' ? '_backup' : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : '')) . '.lock', 'c');
+$trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'manutencao'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : '')) . '.lock', 'c');
 if (!flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); exit(0); }
 
 $config = Config::carregar(__DIR__ . '/../config/config.php');
@@ -235,6 +242,16 @@ switch ($cmd) {
         break;
     case 'rotacionar':   // php bin/acervo.php rotacionar – concursos fora da janela da base principal vão para a auxiliar
         $log('rotação: ' . json_encode((new BasesService($db, $basesQ))->rotacionar($log), JSON_UNESCAPED_UNICODE));
+        break;
+    case 'manutencao':   // disparado pelo despachante: textos antigos para o armazenamento e órgãos/concursos dos eventos novos
+        $mig = $repo->migrarTextos(null, (int)$config->get('acervo.manutencao_segundos', 480), $log);
+        if ($mig['migrados'] || $mig['falhas']) $log('textos para o armazenamento: ' . json_encode($mig));
+        try {
+            $org = (new \DizTudo\Repository\OrgaosRepository($db))->preencher(2000);
+            if ($org['lidos']) $log('órgãos e concursos: ' . json_encode($org));
+        } catch (\Throwable $e) {
+            $log('órgãos e concursos: ' . $e->getMessage());
+        }
         break;
     case 'textos':   // php bin/acervo.php textos [bancas] [segundos] – leva os textos antigos para o armazenamento na hora
         $log('textos para o armazenamento: ' . json_encode($repo->migrarTextos(($argv[2] ?? '') ?: null, (int)($argv[3] ?? 600), $log)));
