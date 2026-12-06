@@ -38,6 +38,17 @@ final class AcervoRepository
         return $this->depositos[$banca][$num] ?? null;
     }
 
+    /**
+     * Banca dona do armazenamento onde o objeto está: o prefixo da chave ("ufg/..."), quando é uma banca com armazenamento.
+     * Difere da banca do registro quando o PDF foi reaproveitado de outra banca (o agregador repete o mesmo arquivo).
+     */
+    private function dono(string $banca, ?string $objeto): string
+    {
+        if ($this->depositos instanceof \Closure) $this->depositos = ($this->depositos)();
+        $prefixo = $objeto !== null ? strstr($objeto, '/', true) : false;
+        return is_string($prefixo) && isset($this->depositos[$prefixo]) ? $prefixo : $banca;
+    }
+
     private function vaiParaArmazenamento(?string $tipo): bool
     {
         return $this->depositos !== null && ($this->editaisNoArmazenamento || RegrasAcervo::categoria($tipo) !== 'edital');
@@ -156,7 +167,7 @@ final class AcervoRepository
         $porDeposito = [];
         $resto = [];
         foreach ($l as $x) {
-            $s3 = ($x['objeto'] !== null && $this->vaiParaArmazenamento($x['tipo'])) ? $this->deposito($x['banca'], $x['deposito']) : null;
+            $s3 = ($x['objeto'] !== null && $this->vaiParaArmazenamento($x['tipo'])) ? $this->deposito($this->dono((string)$x['banca'], $x['objeto']), $x['deposito']) : null;
             if ($s3 === null || !method_exists($s3, 'guardarVarios')) { $resto[] = $x; continue; }
             $porDeposito[spl_object_id($s3)]['s3'] = $s3;
             $porDeposito[spl_object_id($s3)]['itens'][] = $x;
@@ -186,7 +197,7 @@ final class AcervoRepository
     {
         // com o PDF já guardado, o texto vai para o mesmo depósito; se o armazenamento falhar, fica no banco
         $l = $this->vaiParaArmazenamento(null) ? $this->db->one('select banca, tipo, objeto, deposito from diztudo.acervo_arquivos where id = ?', [$id]) : null;
-        $s3 = ($l && $l['objeto'] !== null && $this->vaiParaArmazenamento($l['tipo'])) ? $this->deposito((string)$l['banca'], (int)($l['deposito'] ?? 1)) : null;
+        $s3 = ($l && $l['objeto'] !== null && $this->vaiParaArmazenamento($l['tipo'])) ? $this->deposito($this->dono((string)$l['banca'], $l['objeto']), (int)($l['deposito'] ?? 1)) : null;
         if ($s3 !== null) {
             try {
                 $s3->guardar($l['objeto'] . self::SUFIXO_TEXTO, (string)gzencode($texto, 9), 'application/gzip');
@@ -258,12 +269,15 @@ final class AcervoRepository
             from diztudo.acervo_arquivos where id = ?", [$id]);
         if (!$l) return null;
         if (in_array($l['texto_armazenado'], [true, 't', 'true', '1'], true) && $l['objeto'] !== null) {
-            $s3 = $this->deposito((string)$l['banca'], (int)($l['deposito'] ?? 1));
-            try {
-                $t = $s3 ? @gzdecode($s3->ler($l['objeto'] . self::SUFIXO_TEXTO)) : false;
-                if (is_string($t)) return $t;
-            } catch (\RuntimeException) {
-                // usa a cópia do banco, se ainda houver
+            // primeiro no armazenamento dono do PDF; textos gravados antes da correção podem estar no da banca do registro
+            foreach (array_unique([$this->dono((string)$l['banca'], $l['objeto']), (string)$l['banca']]) as $b) {
+                $s3 = $this->deposito($b, (int)($l['deposito'] ?? 1));
+                try {
+                    $t = $s3 ? @gzdecode($s3->ler($l['objeto'] . self::SUFIXO_TEXTO)) : false;
+                    if (is_string($t)) return $t;
+                } catch (\RuntimeException) {
+                    // tenta o próximo; no fim, a cópia do banco, se ainda houver
+                }
             }
         }
         return $l['gz'] !== null ? self::descompactar((string)$l['gz']) : ($l['texto'] ?? null);
@@ -294,7 +308,7 @@ final class AcervoRepository
             $porDeposito = [];
             foreach ($lote as $l) {
                 $ultimo = max($ultimo, (int)$l['id']);
-                $s3 = $this->deposito((string)$l['banca'], (int)($l['deposito'] ?? 1));
+                $s3 = $this->deposito($this->dono((string)$l['banca'], $l['objeto'] ?? null), (int)($l['deposito'] ?? 1));
                 $texto = $l['gz'] !== null ? self::descompactar((string)$l['gz']) : $l['texto'];
                 if ($s3 === null || $texto === null || $texto === '') {
                     $r['falhas']++;
