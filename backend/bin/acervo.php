@@ -14,16 +14,20 @@ declare(strict_types=1);
 //                                          pouco a cada execução, com trava própria, quando o backup está autorizado)
 //   php bin/acervo.php textos [bancas] [segundos] – leva para o armazenamento os textos ainda guardados no banco (o
 //                                          'trabalhar' de cada banca também leva um pouco a cada execução)
+//   php bin/acervo.php bases | rotacionar – tamanho das bases de questões | passa para a base auxiliar os concursos que
+//                                          saíram da janela da principal (Cebraspe: 10 anos); mensal com questoes.rotacao_mensal
 //   php bin/acervo.php resumo
 require __DIR__ . '/../src/bootstrap.php';
 
 use DizTudo\App;
 use DizTudo\Application\AcervoService;
 use DizTudo\Application\BackupService;
+use DizTudo\Application\BasesService;
 use DizTudo\Application\ClassificacaoService;
 use DizTudo\Application\Config;
 use DizTudo\Domain\RegrasAcervo;
 use DizTudo\Infra\Armazenamento\Depositos;
+use DizTudo\Infra\Db\BasesQuestoes;
 use DizTudo\Infra\Cebraspe\ClienteCebraspe;
 use DizTudo\Infra\Cesgranrio\ClienteCesgranrio;
 use DizTudo\Infra\Fgv\ClienteFgv;
@@ -65,6 +69,8 @@ $repo = new AcervoRepository($db);
 @file_put_contents(__DIR__ . '/../acervo_disparar.txt', implode("\n", array_values($disparar)));
 // Texto extraído (editais, provas e gabaritos) no armazenamento, ao lado do PDF; acervo.editais_no_armazenamento = false mantém os editais no banco.
 $repo->usarArmazenamento($armazenamentos, (bool)$config->get('acervo.editais_no_armazenamento', true));
+// Questões nas bases das bancas (registro no banco central, conexões em 'questoes_bases' no config.php).
+$basesQ = BasesQuestoes::doConfig($config, $db);
 $pdf = ExtratorPdf::doServidor();
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
     cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc());
@@ -141,11 +147,26 @@ switch ($cmd) {
             if ($proc['pdfs'] + $proc['textos'] + $proc['falhas'] === 0) {
                 $travaQ = fopen(sys_get_temp_dir() . '/diztudo_questoes.lock', 'c');
                 if ($travaQ && flock($travaQ, LOCK_EX | LOCK_NB)) {
-                    $cls = new ClassificacaoService(new QuestoesRepository($db), $repo, App::modelo($config), (int)$config->get('ia.classificacao_diaria', 400),
-                        new ItensRepository($db));
+                    $cls = new ClassificacaoService(new QuestoesRepository($db, $basesQ), $repo, App::modelo($config), (int)$config->get('ia.classificacao_diaria', 400),
+                        new ItensRepository($db, $basesQ), $basesQ);
                     $log('questões: ' . json_encode($cls->processar($log, 420), JSON_UNESCAPED_UNICODE));
                     $g = $cls->completarGabaritos(20);
                     if ($g) $log("questões: gabarito encontrado para $g cadernos");
+                }
+            }
+            if ($soBanca === 'cebraspe') {
+                // uma vez por dia: tamanho das bases de questões; uma vez por mês (se ligado): rotação da janela de 10 anos
+                $marcaBases = __DIR__ . '/../acervo_bases.txt';
+                $feito = is_file($marcaBases) ? (string)file_get_contents($marcaBases) : '';
+                if (!str_starts_with($feito, date('Y-m-d'))) {
+                    $servB = new BasesService($db, $basesQ);
+                    $log('bases de questões (MB): ' . json_encode($servB->medir($log)));
+                    if ($config->get('questoes.rotacao_mensal', false) === true && !str_contains($feito, 'rotacao ' . date('Y-m'))) {
+                        $rot = $servB->rotacionar($log, 300);
+                        $log('rotação mensal: ' . json_encode($rot, JSON_UNESCAPED_UNICODE));
+                        if (!$rot['falhas']) $feito .= ' rotacao ' . date('Y-m');
+                    }
+                    file_put_contents($marcaBases, date('Y-m-d') . ' ' . trim(preg_replace('/^\S+/', '', $feito)));
                 }
             }
             if ($soBanca === 'cebraspe') {   // uma tarefa só converte os textos antigos para o formato compactado, aos poucos
@@ -172,6 +193,12 @@ switch ($cmd) {
         }
         $log('processamento: ' . json_encode($servico->processar(300, $log, 520)));
         $backup((int)$config->get('backup_dropbox.segundos', 150));
+        break;
+    case 'bases':    // php bin/acervo.php bases – tamanho de cada base de questões (grava no registro do central)
+        $log('bases de questões (MB): ' . json_encode((new BasesService($db, $basesQ))->medir($log)));
+        break;
+    case 'rotacionar':   // php bin/acervo.php rotacionar – concursos fora da janela da base principal vão para a auxiliar
+        $log('rotação: ' . json_encode((new BasesService($db, $basesQ))->rotacionar($log), JSON_UNESCAPED_UNICODE));
         break;
     case 'textos':   // php bin/acervo.php textos [bancas] [segundos] – leva os textos antigos para o armazenamento na hora
         $log('textos para o armazenamento: ' . json_encode($repo->migrarTextos(($argv[2] ?? '') ?: null, (int)($argv[3] ?? 600), $log)));

@@ -8,9 +8,13 @@ require __DIR__ . '/../src/bootstrap.php';
 use DizTudo\App;
 use DizTudo\Application\Config;
 
-$arq = $argv[1] ?? '';
-if (!is_file($arq)) { fwrite(STDERR, "uso: php bin/migrar.php migrations/NNN_nome.sql\n"); exit(1); }
-$db = App::conectar(Config::carregar(__DIR__ . '/../config/config.php'));
+// Com --bases, aplica em todas as bases de questões configuradas (migrations/bancas/): php bin/migrar.php --bases migrations/bancas/001_questoes.sql
+$nasBases = ($argv[1] ?? '') === '--bases';
+$arq = $argv[$nasBases ? 2 : 1] ?? '';
+if (!is_file($arq)) { fwrite(STDERR, "uso: php bin/migrar.php [--bases] migrations/NNN_nome.sql\n"); exit(1); }
+$config = Config::carregar(__DIR__ . '/../config/config.php');
+$db = App::conectar($config);
+$alvos = $nasBases ? \DizTudo\Infra\Db\BasesQuestoes::doConfig($config, $db)->todas() : ['central' => $db];
 $sql = implode("\n", array_filter(explode("\n", file_get_contents($arq)), fn($l) => !str_starts_with(ltrim($l), '--')));
 $cmds = [];
 $atual = '';
@@ -22,5 +26,7 @@ foreach (str_split($sql) as $ch) {
 }
 $cmds[] = trim($atual);
 $cmds = array_values(array_filter($cmds, fn($c) => $c !== '' && !preg_match('/^(begin|commit)$/i', $c)));
-$db->transaction(function () use ($db, $cmds) { foreach ($cmds as $c) $db->execute($c); });
-echo count($cmds) . " comandos aplicados de $arq\n";
+foreach ($alvos as $nome => $alvo) {
+    $alvo->transaction(function () use ($alvo, $cmds) { foreach ($cmds as $c) $alvo->execute($c); });
+    echo count($cmds) . " comandos aplicados de $arq em $nome\n";
+}

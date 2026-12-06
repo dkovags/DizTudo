@@ -19,6 +19,7 @@ use DizTudo\Http\Router;
 use DizTudo\Infra\Anthropic\ClienteAnthropic;
 use DizTudo\Infra\Ia\Modelo;
 use DizTudo\Infra\Db\Database;
+use DizTudo\Infra\Db\BasesQuestoes;
 use DizTudo\Infra\Db\ErroBanco;
 use DizTudo\Infra\Db\NeonHttpDatabase;
 use DizTudo\Infra\Db\PdoDatabase;
@@ -69,8 +70,11 @@ final class App
         $acervoRepo = new AcervoRepository($db);
         $acervoRepo->usarArmazenamento(fn() => Depositos::montar($config, $acervoRepo)['armazenamentos'],
             (bool)$config->get('acervo.editais_no_armazenamento', true));
-        $acervoC = new AcervoController(new AcervoConsultaRepository($db, $acervoRepo), new QuestoesRepository($db),
-            new \DizTudo\Application\CadernoService(new \DizTudo\Repository\ItensRepository($db)));
+        // questões nas bases das bancas (registro no central, conexões no config.php; tudo sob demanda)
+        $basesQ = BasesQuestoes::doConfig($config, $db);
+        $questoesRepo = new QuestoesRepository($db, $basesQ);
+        $acervoC = new AcervoController(new AcervoConsultaRepository($db, $acervoRepo), $questoesRepo,
+            new \DizTudo\Application\CadernoService(new \DizTudo\Repository\ItensRepository($db, $basesQ), $questoesRepo));
 
         $backupC = new BackupController($config, dirname(__DIR__) . '/config', new BackupRepository($db));
 

@@ -89,6 +89,15 @@ return [
         'chave'    => 'nak_live_...',
         'segredo'  => 'nsk_live_...',
     ],
+    'questoes_bases' => [                        // questões por banca, cada base num projeto do Neon (papel diztudo_api, pooled)
+        'cebraspe'         => 'postgresql://diztudo_api:SENHA@ep-....c-2.sa-east-1.aws.neon.tech/neondb?sslmode=require',
+        'cebraspe_antigas' => 'postgresql://diztudo_api:SENHA@ep-....c-2.sa-east-1.aws.neon.tech/neondb?sslmode=require',
+        'fcc'              => '...',
+        'fgv'              => '...',
+        'grupo_a'          => '...',             // Vunesp, Cesgranrio, IBFC, Quadrix, Consulplan
+        'grupo_b'          => '...',             // Funrio e as bancas novas
+    ],
+    'questoes' => ['rotacao_mensal' => false],   // true: no dia 1, a tarefa da Cebraspe passa para a base antiga o que saiu da janela de 10 anos
     'acervo' => [                                // opcional
         'editais_no_armazenamento' => true,          // false: texto dos editais fica no banco (o resto vai para o armazenamento)
         'migracao_segundos'        => 120,           // tempo, a cada 'trabalhar' de banca, para levar textos antigos ao armazenamento

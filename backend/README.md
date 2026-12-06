@@ -59,6 +59,25 @@ Cada prova do agregador é um "evento"; editais repetidos entre provas são guar
 `diztudo-arquivos-fcc` (`armazenamento_fcc`). Resultados, convocações e demais editais ficam só no catálogo (com o endereço oficial): trazem dados pessoais de
 candidatos e não servem ao estudo. Outros comandos: `sondar`, `catalogo`, `extrair N`, `resumo`.
 
+## Questões por banca (bases separadas)
+
+As questões ficam em bases próprias, cada uma num projeto do Neon (1 GB cada): `cebraspe` (últimos 10 anos),
+`cebraspe_antigas`, `fcc`, `fgv`, `grupo_a` (Vunesp, Cesgranrio, IBFC, Quadrix, Consulplan) e `grupo_b` (Funrio e bancas
+novas). O registro está em `diztudo.questoes_bases` (migração 014) e as conexões em `questoes_bases` no `config.php`;
+base sem conexão fica de fora. As tabelas de cada base vêm de `migrations/bancas/` (`php bin/migrar.php --bases ...`).
+
+- Banco central: catálogo, cadernos (`acervo_arquivos.questoes_base` diz onde estão as questões de cada um), resumo de
+  incidência (`acervo_incidencia`, lido pelo gráfico e pelos pesos do caderno) e a numeração das famílias
+  (`acervo_familia_seq`), única em todas as bases.
+- Bases: `acervo_questoes` (classificação), `acervo_itens` (texto, gabarito, família) e `acervo_bases` (textos-base).
+- A busca de parecidas de uma questão nova percorre todas as bases da banca; o caderno junta as candidatas delas
+  (frequência da família somada) e identifica cada questão como `<base>:<id>`.
+- Cebraspe: concursos com ano até o atual − 10 vão para `cebraspe_antigas`. `php bin/acervo.php rotacionar` move os que
+  saíram da janela (copia, confere por contagem e soma de verificação, aponta os cadernos para a nova base no central e
+  só então apaga da principal); com `questoes.rotacao_mensal = true`, a tarefa da Cebraspe faz isso no dia 1.
+  `php bin/acervo.php bases` mede o tamanho de cada base (alerta acima de 850 MB); a tarefa da Cebraspe mede uma vez por dia.
+- Testes com Postgres local: `DIZTUDO_TESTE_PG='postgresql://postgres@127.0.0.1:5433' php tests/bases_integracao.php`.
+
 ## Texto extraído no armazenamento
 
 Cada arquivo tem `tipo` (lista fechada no banco) e `categoria` (`edital`, `prova`, `gabarito` ou `outro`), preenchida pelo

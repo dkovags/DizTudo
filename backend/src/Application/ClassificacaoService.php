@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace DizTudo\Application;
 
 use DizTudo\Domain\RegrasQuestoes;
+use DizTudo\Infra\Db\BasesQuestoes;
 use DizTudo\Infra\Ia\ErroIa;
 use DizTudo\Infra\Ia\Modelo;
 use DizTudo\Repository\AcervoRepository;
@@ -23,6 +24,7 @@ final class ClassificacaoService
         private readonly ?Modelo $ia,
         private readonly int $limiteDiario = 400,
         private readonly ?ItensRepository $itens = null,
+        private readonly ?BasesQuestoes $bases = null,
     ) {
     }
 
@@ -35,6 +37,10 @@ final class ClassificacaoService
         foreach ($this->questoes->cadernos($maxCadernos) as $c) {
             if (time() - $inicio > $limiteSegundos) { $r['motivo'] = 'tempo'; break; }
             $id = (string)$c['id'];
+            // base da banca para o ano do concurso (Cebraspe: últimos 10 anos ou antigas)
+            $destino = $this->bases?->paraGravar((string)$c['banca'], $c['ano'] !== null ? (int)$c['ano'] : null);
+            if ($destino === null) { $log("questões: caderno $id sem base configurada ({$c['banca']}, {$c['ano']})"); continue; }
+            [$baseId, $base] = $destino;
             $texto = $this->acervo->texto($id);
             $lista = $texto === null ? [] : RegrasQuestoes::separar((string)$c['banca'], $texto);
             if (count($lista) < RegrasQuestoes::MIN_QUESTOES) {
@@ -42,7 +48,7 @@ final class ClassificacaoService
                 $log("questões: caderno $id sem questões reconhecíveis (" . count($lista) . ')');
                 continue;
             }
-            $conhecidas = $this->questoes->conhecidas((string)$c['banca'], (string)$c['evento']);
+            $conhecidas = $this->questoes->conhecidas($base, (string)$c['banca'], (string)$c['evento']);
             $faltam = [];
             foreach ($lista as $k => $q) {
                 $lista[$k]['hash'] = RegrasQuestoes::hash($q['texto']);
@@ -70,7 +76,8 @@ final class ClassificacaoService
                 $log("questões: caderno $id: " . $e->getMessage());
                 continue;
             }
-            $this->questoes->gravar($c, array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'], 'assunto' => $q['assunto']], $lista));
+            $this->questoes->gravar($c, array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'], 'assunto' => $q['assunto']], $lista),
+                $baseId, $base);
             $r['cadernos']++;
             $r['questoes'] += count($lista);
             // piloto do caderno de questões: guarda o texto das questões das disciplinas com assuntos, com o gabarito se já houver
@@ -79,7 +86,7 @@ final class ClassificacaoService
                 if ($doPiloto) {
                     $resp = $this->gabarito($c, array_column($lista, 'n'));
                     foreach ($doPiloto as $k => $q) $doPiloto[$k]['gabarito'] = $resp[$q['n']] ?? null;
-                    $r['itens'] = ($r['itens'] ?? 0) + $this->itens->gravar($c, $doPiloto);
+                    $r['itens'] = ($r['itens'] ?? 0) + $this->itens->gravar($c, $doPiloto, $base);
                 }
             }
         }
@@ -108,7 +115,7 @@ final class ClassificacaoService
             $texto = $this->acervo->texto((string)$c['id']);
             $numeros = $texto === null ? [] : array_column(RegrasQuestoes::separar((string)$c['banca'], $texto), 'n');
             $resp = $numeros ? $this->gabarito($c, $numeros) : [];
-            $this->itens->definirGabarito((string)$c['id'], $resp);
+            $this->itens->definirGabarito((string)$c['id'], $resp, $c['questoes_base'] ?? null);
             if ($resp) $feitos++;
         }
         return $feitos;

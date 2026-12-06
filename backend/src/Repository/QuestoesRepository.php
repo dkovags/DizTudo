@@ -4,42 +4,52 @@ declare(strict_types=1);
 namespace DizTudo\Repository;
 
 use DizTudo\Domain\RegrasQuestoes;
+use DizTudo\Infra\Db\BasesQuestoes;
 use DizTudo\Infra\Db\Database;
 
-/** Questões separadas dos cadernos e classificadas por disciplina e assunto. */
+/**
+ * Questões separadas dos cadernos e classificadas por disciplina e assunto. A classificação fica na base da banca
+ * (acervo_questoes); o banco central guarda o caderno (acervo_arquivos), o resumo de incidência (acervo_incidencia),
+ * que o gráfico e os pesos do caderno leem sem acordar as bases, e o uso diário da IA.
+ */
 final class QuestoesRepository
 {
-    public function __construct(private readonly Database $db)
+    public function __construct(private readonly Database $db, private readonly ?BasesQuestoes $bases = null)
     {
     }
 
-    /** Cadernos a separar e classificar: provas objetivas com texto, das bancas do piloto, os mais recentes primeiro. */
+    /** Cadernos a separar e classificar: provas objetivas com texto, das bancas do piloto com base configurada. */
     public function cadernos(int $n): array
     {
-        $bancas = implode(', ', array_map(fn($b) => "'$b'", RegrasQuestoes::BANCAS_PILOTO));
+        $bancas = array_values(array_intersect(RegrasQuestoes::BANCAS_PILOTO, $this->bases?->bancasConfiguradas() ?? []));
+        if (!$bancas) return [];
+        $lista = implode(', ', array_map(fn($b) => "'$b'", $bancas));
         return $this->db->query(
             "select a.id, a.banca, a.evento, a.descricao, e.ano from diztudo.acervo_arquivos a
                join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
-             where a.banca in ($bancas) and a.tipo = 'prova_objetiva' and a.status = 'extraido'
+             where a.banca in ($lista) and a.tipo = 'prova_objetiva' and a.status = 'extraido'
                and a.questoes_status is null and a.questoes_tentativas < 3
              order by e.ano desc nulls last, a.id desc limit ?", [$n]);
     }
 
     /** Classificações já feitas no mesmo concurso (questão repetida em cadernos de cargos diferentes). @return array<string, array> hash => classificação */
-    public function conhecidas(string $banca, string $evento): array
+    public function conhecidas(Database $base, string $banca, string $evento): array
     {
         $r = [];
-        foreach ($this->db->query('select hash, disciplina, assunto from diztudo.acervo_questoes where banca = ? and evento = ? and disciplina is not null',
+        foreach ($base->query('select hash, disciplina, assunto from diztudo.acervo_questoes where banca = ? and evento = ? and disciplina is not null',
             [$banca, $evento]) as $l) $r[$l['hash']] = ['disciplina' => $l['disciplina'], 'assunto' => $l['assunto']];
         return $r;
     }
 
-    /** Grava as questões de um caderno e marca o caderno como classificado (tudo ou nada). */
-    public function gravar(array $caderno, array $questoes): void
+    /**
+     * Grava as questões de um caderno na base, atualiza o resumo de incidência do concurso e marca o caderno como
+     * classificado no banco central. Se o central falhar depois da base, o caderno volta para a fila e a regravação
+     * na base substitui a anterior.
+     */
+    public function gravar(array $caderno, array $questoes, string $baseId, Database $base): void
     {
-        $db = $this->db;
-        $db->transaction(function () use ($db, $caderno, $questoes) {
-            $db->execute('delete from diztudo.acervo_questoes where arquivo_id = ?', [$caderno['id']]);
+        $base->transaction(function () use ($base, $caderno, $questoes) {
+            $base->execute('delete from diztudo.acervo_questoes where arquivo_id = ?', [$caderno['id']]);
             foreach (array_chunk($questoes, 50) as $lote) {
                 $valores = [];
                 $params = [];
@@ -47,10 +57,36 @@ final class QuestoesRepository
                     $valores[] = '(?, ?, ?, ?, ?, ?, ?, ?)';
                     array_push($params, $caderno['id'], $q['n'], $caderno['banca'], $caderno['evento'], $caderno['ano'], $q['hash'], $q['disciplina'], $q['assunto']);
                 }
-                $db->execute('insert into diztudo.acervo_questoes (arquivo_id, numero, banca, evento, ano, hash, disciplina, assunto) values ' . implode(', ', $valores), $params);
+                $base->execute('insert into diztudo.acervo_questoes (arquivo_id, numero, banca, evento, ano, hash, disciplina, assunto) values ' . implode(', ', $valores), $params);
             }
-            $db->execute("update diztudo.acervo_arquivos set questoes_status = 'classificado', questoes = ? where id = ?", [count($questoes), $caderno['id']]);
         });
+        $resumo = $this->resumoDoConcurso($base, (string)$caderno['banca'], (string)$caderno['evento']);
+        $db = $this->db;
+        $db->transaction(function () use ($db, $caderno, $questoes, $baseId, $resumo) {
+            $this->gravarResumo($db, (string)$caderno['banca'], (string)$caderno['evento'], $caderno['ano'] ?? null, $resumo);
+            $db->execute("update diztudo.acervo_arquivos set questoes_status = 'classificado', questoes = ?, questoes_base = ? where id = ?",
+                [count($questoes), $baseId, $caderno['id']]);
+        });
+    }
+
+    /** Questões distintas do concurso por disciplina e assunto, lidas da base. @return list<array{disciplina:string, assunto:string, n:int}> */
+    public function resumoDoConcurso(Database $base, string $banca, string $evento): array
+    {
+        return array_map(fn($l) => ['disciplina' => (string)$l['disciplina'], 'assunto' => (string)$l['assunto'], 'n' => (int)$l['n']], $base->query(
+            "select disciplina, coalesce(assunto, '') as assunto, count(distinct hash) as n from diztudo.acervo_questoes
+              where banca = ? and evento = ? and disciplina is not null group by disciplina, coalesce(assunto, '')", [$banca, $evento]));
+    }
+
+    /** Substitui o resumo de incidência de um concurso no banco central. */
+    public function gravarResumo(Database $db, string $banca, string $evento, mixed $ano, array $resumo): void
+    {
+        $db->execute('delete from diztudo.acervo_incidencia where banca = ? and evento = ?', [$banca, $evento]);
+        foreach (array_chunk($resumo, 100) as $lote) {
+            $valores = [];
+            $params = [];
+            foreach ($lote as $l) { $valores[] = '(?, ?, ?, ?, ?, ?)'; array_push($params, $banca, $evento, $ano, $l['disciplina'], $l['assunto'], $l['n']); }
+            $db->execute('insert into diztudo.acervo_incidencia (banca, evento, ano, disciplina, assunto, questoes) values ' . implode(', ', $valores), $params);
+        }
     }
 
     public function marcar(string $id, string $status): void
@@ -76,22 +112,38 @@ final class QuestoesRepository
     }
 
     /**
-     * Incidência por disciplina e assunto numa banca e período. Questões iguais no mesmo concurso contam uma vez.
+     * Incidência por disciplina e assunto numa banca e período, pelo resumo do banco central. Questões iguais no mesmo
+     * concurso contam uma vez.
      * @return array{questoes:int, cadernos:int, concursos:int, anos:array{0:?int,1:?int}, linhas:list<array{disciplina:string, assunto:?string, n:int}>}
      */
     public function incidencia(string $banca, ?int $desde, ?string $disciplina): array
     {
         $params = [$banca];
-        $onde = 'banca = ? and disciplina is not null';
+        $onde = 'banca = ?';
         if ($desde !== null) { $onde .= ' and ano >= ?'; $params[] = $desde; }
         if ($disciplina !== null) { $onde .= ' and disciplina = ?'; $params[] = $disciplina; }
-        $linhas = $this->db->query(
-            "select disciplina, assunto, count(*) as n from (select distinct on (evento, hash) evento, hash, disciplina, assunto
-               from diztudo.acervo_questoes where $onde) q group by disciplina, assunto order by n desc", $params);
-        $tot = $this->db->one("select count(distinct (evento, hash)) as questoes, count(distinct arquivo_id) as cadernos,
-            count(distinct evento) as concursos, min(ano) as de, max(ano) as ate from diztudo.acervo_questoes where $onde", $params);
-        return ['questoes' => (int)($tot['questoes'] ?? 0), 'cadernos' => (int)($tot['cadernos'] ?? 0), 'concursos' => (int)($tot['concursos'] ?? 0),
+        $linhas = $this->db->query("select disciplina, nullif(assunto, '') as assunto, sum(questoes) as n from diztudo.acervo_incidencia
+            where $onde group by disciplina, assunto order by n desc", $params);
+        $tot = $this->db->one("select coalesce(sum(questoes), 0) as questoes, count(distinct evento) as concursos, min(ano) as de, max(ano) as ate
+            from diztudo.acervo_incidencia where $onde", $params);
+        $cad = $this->db->one("select count(*) as n from diztudo.acervo_arquivos a where a.questoes_status = 'classificado'
+            and a.evento in (select distinct evento from diztudo.acervo_incidencia where $onde) and a.banca = ?", array_merge($params, [$banca]));
+        return ['questoes' => (int)($tot['questoes'] ?? 0), 'cadernos' => (int)($cad['n'] ?? 0), 'concursos' => (int)($tot['concursos'] ?? 0),
             'anos' => [$tot['de'] !== null ? (int)$tot['de'] : null, $tot['ate'] !== null ? (int)$tot['ate'] : null],
             'linhas' => array_map(fn($l) => ['disciplina' => (string)$l['disciplina'], 'assunto' => $l['assunto'], 'n' => (int)$l['n']], $linhas)];
+    }
+
+    /** Pesos dos assuntos de uma disciplina no período (fração das questões classificadas), pelo resumo. @return array<string,float> */
+    public function pesosAssuntos(string $banca, string $disciplina, ?int $desde): array
+    {
+        $params = [$banca, $disciplina];
+        $filtro = '';
+        if ($desde !== null) { $filtro = ' and ano >= ?'; $params[] = $desde; }
+        $linhas = $this->db->query("select assunto, sum(questoes) as n from diztudo.acervo_incidencia
+            where banca = ? and disciplina = ? and assunto <> '' $filtro group by assunto", $params);
+        $total = array_sum(array_map(fn($l) => (int)$l['n'], $linhas));
+        $r = [];
+        foreach ($linhas as $l) $r[(string)$l['assunto']] = $total ? (int)$l['n'] / $total : 0.0;
+        return $r;
     }
 }

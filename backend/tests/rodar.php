@@ -404,5 +404,26 @@ $mig = $repoT->migrarTextos('fgv', 60);
 confere($mig['migrados'] === 0 && $mig['falhas'] === 1 && $bancoT->escritas === [], 'migração: conferência diferente não marca o texto');
 $s3Mem->corromper = false;
 
+// ------------------------------------------------------------------ bases de questões por banca
+use DizTudo\Domain\RegrasBases as RBa;
+$reg = array_map([RBa::class, 'linha'], [
+    ['id' => 'cebraspe', 'bancas' => '{cebraspe}', 'papel' => 'principal', 'janela_anos' => '10', 'ano_inicio' => null, 'ano_fim' => null, 'situacao' => 'ativa'],
+    ['id' => 'cebraspe_antigas', 'bancas' => '{cebraspe}', 'papel' => 'auxiliar', 'janela_anos' => null, 'ano_inicio' => null, 'ano_fim' => null, 'situacao' => 'ativa'],
+    ['id' => 'grupo_a', 'bancas' => '{vunesp,cesgranrio,ibfc,quadrix,consulplan}', 'papel' => 'unica', 'janela_anos' => null, 'ano_inicio' => null, 'ano_fim' => null, 'situacao' => 'ativa'],
+    ['id' => 'fgv', 'bancas' => '{fgv}', 'papel' => 'unica', 'janela_anos' => null, 'ano_inicio' => null, 'ano_fim' => null, 'situacao' => 'cheia'],
+]);
+igual([RBa::escolher($reg, 'cebraspe', 2017, 2026), RBa::escolher($reg, 'cebraspe', 2016, 2026), RBa::escolher($reg, 'cebraspe', null, 2026)],
+    ['cebraspe', 'cebraspe_antigas', 'cebraspe'], 'bases: janela de 10 anos (2017 fica, 2016 vai para a auxiliar, sem ano fica)');
+igual([RBa::escolher($reg, 'quadrix', 2010, 2026), RBa::escolher($reg, 'fgv', 2024, 2026), RBa::escolher($reg, 'aocp', 2024, 2026)], ['grupo_a', null, null],
+    'bases: banca de grupo; base cheia não recebe; banca sem base');
+$reg2 = $reg; $reg2[1]['ano_fim'] = 2010; $reg2[] = RBa::linha(['id' => 'cebraspe_antigas_2', 'bancas' => '{cebraspe}', 'papel' => 'auxiliar', 'janela_anos' => null, 'ano_inicio' => '2011', 'ano_fim' => null, 'situacao' => 'ativa']);
+igual([RBa::escolher($reg2, 'cebraspe', 2009, 2026), RBa::escolher($reg2, 'cebraspe', 2013, 2026)], ['cebraspe_antigas', 'cebraspe_antigas_2'], 'bases: auxiliares por intervalo de anos');
+igual([RBa::lerId('fgv:123'), RBa::lerId('grupo_a:7'), RBa::lerId('123'), RBa::lerId('x:1;drop')], [['fgv', '123'], ['grupo_a', '7'], null, null], 'bases: id de questão "<base>:<id>"');
+$jc = RBa::juntarCandidatas([
+    'cebraspe' => ['fams' => [['familia' => '10', 'freq' => '2'], ['familia' => '11', 'freq' => '1']], 'reps' => [['id' => '5', 'familia' => '10', 'assunto' => 'c01', 'ano' => '2024'], ['id' => '6', 'familia' => '11', 'assunto' => 'c01', 'ano' => '2023']]],
+    'cebraspe_antigas' => ['fams' => [['familia' => '10', 'freq' => '3']], 'reps' => [['id' => '9', 'familia' => '10', 'assunto' => 'c01', 'ano' => '2012']]],
+], 1);
+igual(array_map(fn($c) => [$c['id'], $c['freq'], $c['pos']], $jc), [['cebraspe:5', 5, 1]], 'bases: frequência somada nas bases, representante mais recente, limite por assunto');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

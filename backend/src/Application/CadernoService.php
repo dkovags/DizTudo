@@ -5,6 +5,7 @@ namespace DizTudo\Application;
 
 use DizTudo\Domain\RegrasQuestoes;
 use DizTudo\Repository\ItensRepository;
+use DizTudo\Repository\QuestoesRepository;
 
 /**
  * Monta um caderno com questões reais do acervo:
@@ -15,7 +16,7 @@ use DizTudo\Repository\ItensRepository;
  */
 final class CadernoService
 {
-    public function __construct(private readonly ItensRepository $itens)
+    public function __construct(private readonly ItensRepository $itens, private readonly QuestoesRepository $questoes)
     {
     }
 
@@ -26,7 +27,7 @@ final class CadernoService
         if ($f['criterio'] === 'assuntos' && $f['assunto'] === null) {
             $porAssunto = [];
             foreach ($cand as $c) $porAssunto[(string)$c['assunto']][] = $c;
-            $cotas = RegrasQuestoes::cotas($f['n'], $this->itens->pesosAssuntos($f['banca'], $f['disciplina'], $f['desde']),
+            $cotas = RegrasQuestoes::cotas($f['n'], $this->questoes->pesosAssuntos($f['banca'], $f['disciplina'], $f['desde']),
                 array_map('count', $porAssunto));
             $escolhidas = [];
             foreach ($cotas as $a => $q) $escolhidas = array_merge($escolhidas, array_slice($porAssunto[$a], 0, $q));
