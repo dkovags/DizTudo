@@ -29,6 +29,19 @@ $log = fn(string $m) => print(date('Y-m-d H:i:s') . " $m\n");
 $soBanca = ($cmd === 'trabalhar' && isset($argv[2])) ? $argv[2] : null;
 $listaBancas = $soBanca !== null ? explode(',', $soBanca) : [];
 foreach ($listaBancas as $b) if (!in_array($b, RegrasAcervo::BANCAS, true)) { $log("banca desconhecida: $b"); exit(1); }
+// Dispara em segundo plano as bancas listadas em acervo_disparar.txt (gravada a cada execução a partir do banco), antes de
+// abrir a trava e qualquer conexão, para o processo filho não herdar nada. Cada banca tem a própria trava: se ela já está
+// rodando, o filho sai na hora.
+if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !== '1') {   // um filho nunca dispara outros
+    $listaDisparo = __DIR__ . '/../acervo_disparar.txt';
+    foreach (is_file($listaDisparo) ? array_filter(array_map('trim', file($listaDisparo))) : [] as $b) {
+        if (!in_array($b, RegrasAcervo::BANCAS, true) || in_array($b, $listaBancas, true)) continue;
+        $logB = __DIR__ . "/../acervo_$b.log";
+        if (is_file($logB) && filesize($logB) > 2_000_000) rename($logB, "$logB.1");
+        exec('DIZTUDO_FILHO=1 nohup ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' trabalhar ' . escapeshellarg($b)
+            . ' >> ' . escapeshellarg($logB) . ' 2>&1 < /dev/null &');
+    }
+}
 $trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . ($soBanca ? '_' . str_replace(',', '_', $soBanca) : '') . '.lock', 'c');
 if (!flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); exit(0); }
 
@@ -45,8 +58,17 @@ foreach (RegrasAcervo::BANCAS as $banca) {
     if ($config->get("$chave.endpoint")) $armazenamentos[$banca] = $s3De($chave);
     elseif ($compartilhado && in_array($banca, (array)$config->get('armazenamento_compartilhado.bancas', []), true)) $armazenamentos[$banca] = $compartilhado;
 }
-$s3 = $armazenamentos['cebraspe'] ?? null;
 $repo = new AcervoRepository($db);
+// Bancas ligadas pelo banco (sem editar o config.php): o config.php tem precedência.
+$disparar = [];
+foreach ($repo->armazenamentosDoBanco() as $a) {
+    $b = (string)$a['banca'];
+    if (!in_array($b, RegrasAcervo::BANCAS, true)) continue;
+    $armazenamentos[$b] ??= new ClienteS3((string)$a['endpoint'], (string)$a['regiao'], (string)$a['chave'], (string)$a['segredo'], (string)$a['bucket']);
+    if (in_array($a['disparar'], [true, 't', 'true', 1, '1'], true)) $disparar[] = $b;
+}
+@file_put_contents(__DIR__ . '/../acervo_disparar.txt', implode("\n", $disparar));
+$s3 = $armazenamentos['cebraspe'] ?? null;
 $pdf = ExtratorPdf::doServidor();
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix());
 $marca = __DIR__ . '/../acervo_catalogo.txt';

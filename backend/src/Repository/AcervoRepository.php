@@ -120,6 +120,16 @@ final class AcervoRepository
             where banca = ? and pdf_status = 'guardado') x", [$banca])['b'] ?? 0);
     }
 
+    /** Armazenamentos cadastrados no banco (bancas ligadas sem editar o config.php). @return list<array<string,mixed>> */
+    public function armazenamentosDoBanco(): array
+    {
+        try {
+            return $this->db->query('select banca, endpoint, regiao, bucket, chave, segredo, disparar from diztudo.acervo_armazenamentos order by banca');
+        } catch (\Throwable) {
+            return [];   // tabela ainda não criada
+        }
+    }
+
     public function resumo(): array
     {
         return [
