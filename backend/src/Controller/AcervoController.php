@@ -15,7 +15,8 @@ use DizTudo\Domain\RegrasQuestoes;
 /** Consulta ao acervo de provas pela interface (somente leitura, para usuários autorizados). */
 final class AcervoController
 {
-    public function __construct(private readonly AcervoConsultaRepository $acervo, private readonly ?QuestoesRepository $questoes = null)
+    public function __construct(private readonly AcervoConsultaRepository $acervo, private readonly ?QuestoesRepository $questoes = null,
+        private readonly ?\DizTudo\Application\CadernoService $caderno = null)
     {
     }
 
@@ -47,5 +48,12 @@ final class AcervoController
             'nomeAssunto' => $l['assunto'] !== null ? (RegrasQuestoes::ASSUNTOS[$l['disciplina']][$l['assunto']] ?? null) : null], $d['linhas']);
         return Response::json($d + ['filtros' => $f, 'piloto' => RegrasQuestoes::BANCAS_PILOTO,
             'comAssuntos' => array_keys(RegrasQuestoes::ASSUNTOS)]);
+    }
+
+    /** GET /acervo/caderno?banca=&disciplina=&assunto=&anos=&n=&criterio=recorrentes|assuntos → questões reais com gabarito */
+    public function caderno(Request $r, Contexto $c): Response
+    {
+        $f = RegrasConsultaAcervo::filtrosCaderno($r->query, (int)date('Y'));
+        return Response::json($this->caderno->montar($f) + ['filtros' => $f, 'assuntos' => RegrasQuestoes::ASSUNTOS[$f['disciplina']]]);
     }
 }

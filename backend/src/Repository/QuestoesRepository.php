@@ -18,7 +18,7 @@ final class QuestoesRepository
     {
         $bancas = implode(', ', array_map(fn($b) => "'$b'", RegrasQuestoes::BANCAS_PILOTO));
         return $this->db->query(
-            "select a.id, a.banca, a.evento, e.ano from diztudo.acervo_arquivos a
+            "select a.id, a.banca, a.evento, a.descricao, e.ano from diztudo.acervo_arquivos a
                join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
              where a.banca in ($bancas) and a.tipo = 'prova_objetiva' and a.status = 'extraido'
                and a.questoes_status is null and a.questoes_tentativas < 3

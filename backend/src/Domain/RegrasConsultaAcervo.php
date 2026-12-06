@@ -57,6 +57,27 @@ final class RegrasConsultaAcervo
             'disciplina' => $disc === '' ? null : $disc];
     }
 
+    public const CRITERIOS = ['recorrentes', 'assuntos'];
+
+    /**
+     * Filtros do caderno de questões reais: banca, disciplina (com assuntos), assunto opcional, período, quantidade
+     * (5 a 60) e critério ("recorrentes" ou "assuntos").
+     * @return array{banca:string, disciplina:string, assunto:?string, desde:?int, n:int, criterio:string}
+     */
+    public static function filtrosCaderno(array $q, int $anoAtual): array
+    {
+        $base = self::filtrosIncidencia($q, $anoAtual);
+        if ($base['disciplina'] === null || !isset(RegrasQuestoes::ASSUNTOS[$base['disciplina']])) {
+            throw new ErroValidacao('Por enquanto o caderno funciona para Língua Portuguesa, Direito Constitucional e Direito Administrativo.');
+        }
+        $assunto = (string)($q['assunto'] ?? '');
+        if ($assunto !== '' && !isset(RegrasQuestoes::ASSUNTOS[$base['disciplina']][$assunto])) throw new ErroValidacao('Assunto desconhecido.');
+        $criterio = (string)($q['criterio'] ?? 'assuntos');
+        if (!in_array($criterio, self::CRITERIOS, true)) throw new ErroValidacao('Critério deve ser "recorrentes" ou "assuntos".');
+        return ['banca' => $base['banca'], 'disciplina' => $base['disciplina'], 'assunto' => $assunto ?: null, 'desde' => $base['desde'],
+            'n' => max(5, min(60, (int)($q['n'] ?? 10))), 'criterio' => $criterio];
+    }
+
     /** Termo de busca sem acentos e em minúsculas, como a expressão SQL de dobra() faz com as colunas. */
     public static function dobrar(string $s): string
     {

@@ -258,3 +258,16 @@ test('incidência: soma por disciplina, lista assuntos e avisa amostra pequena',
   assert.deepEqual(p.itens.map(i => [i.nome, i.n]), [['Crase', 4], ['Sem assunto identificado', 1]]);
   assert.equal(p.temAssuntos, true);
 });
+
+test('caderno: questões reais ligadas ao tópico do edital mais parecido com o assunto', async () => {
+  const { questoesDoCaderno, topicoDoAssunto } = await import('../js/dominio/caderno.js');
+  const S = estado();
+  const tops = listarTopicos(S, null);
+  const crase = tops.find(t => t.t.nome === 'Crase').id;
+  assert.equal(topicoDoAssunto('Crase', tops, 'x'), crase);
+  assert.equal(topicoDoAssunto('Assunto sem relação nenhuma', tops, 'x'), 'x');
+  const [q] = questoesDoCaderno([{ tipo: 'CE', enunciado: 'Item', gabarito: 'C', concurso: 'TJ', ano: 2025, nomeAssunto: 'Crase', vezes: 3, outras: 'TRF 2023', base: 'Texto', contexto: 'Julgue' }], tops, 'x');
+  assert.equal(q.top, crase);
+  assert.equal(q.base, 'Texto\n\nJulgue');
+  assert.match(q.origem, /cobrada em 3 concursos \(também: TRF 2023\)/);
+});

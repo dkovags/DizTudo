@@ -63,7 +63,7 @@ confere($rc === 0, 'migração 004_acervo.sql');
 passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
     escapeshellarg(__DIR__ . '/../migrations/005_acervo_pdfs.sql')), $rc);
 confere($rc === 0, 'migração 005_acervo_pdfs.sql');
-foreach (['006_acervo_armazenamentos.sql', '007_acervo_depositos_e_texto_compactado.sql', '008_acervo_organizadora.sql', '009_acervo_questoes.sql'] as $m) {
+foreach (['006_acervo_armazenamentos.sql', '007_acervo_depositos_e_texto_compactado.sql', '008_acervo_organizadora.sql', '009_acervo_questoes.sql', '010_acervo_itens.sql'] as $m) {
     passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
         escapeshellarg(__DIR__ . "/../migrations/$m")), $rc);
     confere($rc === 0, "migração $m");
@@ -274,6 +274,32 @@ confere(json_decode($app->tratar(new Request('GET', '/acervo/incidencia', ['banc
 $dono->execute("insert into diztudo.acervo_uso_ia (dia, pedidos) values (current_date, 10) on conflict (dia) do update set pedidos = 10");
 $dono->execute("update diztudo.acervo_arquivos set questoes_status = null where evento = 'Q_25'");
 confere($cls->processar(fn($m) => null)['motivo'] === 'limite diário' || $mc->pedidos === 1, 'limite diário de pedidos respeitado');
+
+// caderno de questões reais: texto e gabarito das questões do piloto, famílias de questões parecidas entre concursos
+$dono->execute("update diztudo.acervo_arquivos set questoes_status = 'ignorar' where questoes_status is null");
+$itensRepo = new DizTudo\Repository\ItensRepository($api);
+$cls2 = new DizTudo\Application\ClassificacaoService(new DizTudo\Repository\QuestoesRepository($api), $acervo, new ModeloClassificador(), 100, $itensRepo);
+$frases = fn(string $v) => implode("\n\n", array_map(fn($n) => "$n " . ($n % 2 ? "A crase é obrigatória antes de palavra feminina determinada pelo artigo, como na frase número $n $v." : "O mandado de segurança protege direito líquido e certo não amparado por habeas corpus, item $n $v."), range(1, 12)));
+foreach (['R_23' => 2023, 'R_24' => 2024, 'R_25' => 2025] as $ev => $ano) {
+    $dono->execute("insert into diztudo.acervo_eventos (banca, codigo, nome, ano) values ('cebraspe', ?, ?, ?)", [$ev, "Concurso $ev", $ano]);
+    $dono->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, descricao, tipo, url, status, pdf_status) values
+      ('cebraspe', ?, 'p.pdf', 'CADERNO – CONHECIMENTOS BÁSICOS – CARGO 1', 'prova_objetiva', ?, 'extraido', 'guardado'),
+      ('cebraspe', ?, 'g.pdf', 'GABARITO DEFINITIVO – CONHECIMENTOS BÁSICOS – CARGO 1', 'gabarito_definitivo', ?, 'extraido', 'guardado')",
+      [$ev, "https://cdn.cebraspe.org.br/$ev/p.pdf", $ev, "https://cdn.cebraspe.org.br/$ev/g.pdf"]);
+    $ids = $dono->query("select id, tipo from diztudo.acervo_arquivos where evento = ? order by tipo", [$ev]);
+    foreach ($ids as $l) $acervo->gravarTexto((string)$l['id'], $l['tipo'] === 'prova_objetiva' ? "Julgue os itens a seguir.\n\n" . $frases($ano === 2025 ? 'novo' : 'igual')
+        : "CARGO 1\nItem 1 2 3 4 5 6 7 8 9 10 11 12\nGabarito C E C E C E C E C E C E", 1, 1, str_repeat('c', 64));
+}
+$rc2 = $cls2->processar(fn($m) => null);
+$fam = $dono->one("select count(distinct familia) as f, count(*) as n, count(*) filter (where gabarito is not null) as g from diztudo.acervo_itens");
+confere($rc2['cadernos'] === 3 && (int)$fam['n'] === 36 && (int)$fam['g'] === 36, 'questões do piloto guardadas com texto e gabarito pareado');
+confere((int)$fam['f'] === 12, 'questões parecidas de concursos diferentes caem na mesma família');
+$cad = json_decode($app->tratar(new Request('GET', '/acervo/caderno', ['banca' => 'cebraspe', 'disciplina' => 'por', 'n' => '5', 'criterio' => 'recorrentes'], ['origin' => $ORIGEM], $s2, '', '127.0.0.1'))->corpo, true);
+confere(count($cad['questoes']) === 5 && $cad['questoes'][0]['vezes'] === 3 && $cad['questoes'][0]['ano'] === 2025 && $cad['questoes'][0]['tipo'] === 'CE'
+    && in_array($cad['questoes'][0]['gabarito'], ['C', 'E'], true) && str_contains((string)$cad['questoes'][0]['outras'], 'Concurso R_2'), 'caderno: uma por família, a mais recente, com quantas vezes foi cobrada e onde');
+$cad2 = json_decode($app->tratar(new Request('GET', '/acervo/caderno', ['banca' => 'cebraspe', 'disciplina' => 'por', 'anos' => '1'], ['origin' => $ORIGEM], $s2, '', '127.0.0.1'))->corpo, true);
+confere($cad2['questoes'] === [], 'caderno respeita o período');
+$espera(422, $app->tratar(new Request('GET', '/acervo/caderno', ['banca' => 'cebraspe', 'disciplina' => 'inf'], ['origin' => $ORIGEM], $s2, '', '127.0.0.1')), 'caderno só para disciplinas do piloto');
 
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

@@ -1,0 +1,112 @@
+GABARITO DEFINITIVO
+
+-- CONHECIMENTOS ESPECÍFICOS --
+
+Curso: Agência Brasileira de Apoio à Gestão do SUS
+
+<<N. Cargo/>> <<Nome do Cargo/>>
+
+1 CARGO 1: ANALISTA DE GESTÃO: ENFERMEIRO DO TRABALHO
+
+Com base em norma regulamentadora do Ministério do Trabalho e Emprego acerca da saúde ocupacional, julgue o seguinte item.
+
+1 CORRETO | A NR-7 estabelece diretrizes relacionadas ao programa de controle médico de saúde ocupacional (PCMSO),
+promovendo a integração do acompanhamento da saúde dos trabalhadores a ações de prevenção.
+
+Com base em norma regulamentadora do Ministério do Trabalho e Emprego acerca da saúde ocupacional, julgue o seguinte item.
+
+2 ERRADO | As empresas que possuem laudo técnico das condições ambientais do trabalho (LTCAT) estão isentas da fiscalização
+sanitária pelo SUS.
+
+Com base em norma regulamentadora do Ministério do Trabalho e Emprego acerca da saúde ocupacional, julgue o seguinte item.
+
+3 CORRETO | A NR-1 estabelece disposições gerais sobre segurança e saúde no trabalho, assim como diretrizes para o
+gerenciamento de riscos ocupacionais.
+
+Com base em norma regulamentadora do Ministério do Trabalho e Emprego acerca da saúde ocupacional, julgue o seguinte item.
+
+4 ERRADO | A realização de alterações em diretrizes ergonômicas da NR-17 prescinde do acompanhamento de dados
+epidemiológicos notificados pelos serviços do SUS.
+
+No que diz respeito aos serviços de atenção primária à saúde no âmbito do SUS, julgue o próximo item.
+
+5 ERRADO | A equidade na atenção primária à saúde pressupõe a oferta das mesmas ações e serviços a todos os usuários,
+independentemente de necessidades particulares da população, de modo a assegurar uniformidade na organização do cuidado no
+território.
+
+No que diz respeito aos serviços de atenção primária à saúde no âmbito do SUS, julgue o próximo item.
+
+6 CORRETO | Na atenção primária à saúde, a longitudinalidade do cuidado pressupõe o acompanhamento das pessoas ao longo do
+tempo, favorecendo a construção de vínculo entre usuários e equipes de saúde.
+
+No que diz respeito aos serviços de atenção primária à saúde no âmbito do SUS, julgue o próximo item.
+
+7 ERRADO | A atenção primária à saúde deve priorizar os atendimentos de maior complexidade clínica, encaminhando os demais
+casos para ações de promoção e prevenção.
+
+No que diz respeito aos serviços de atenção primária à saúde no âmbito do SUS, julgue o próximo item.
+
+8 ERRADO | Na organização do processo de trabalho na atenção primária à saúde, devem-se manter separadas as ações de
+assistência e vigilância, com vistas à preservação das atribuições específicas de cada área.
+
+A respeito de biossegurança, julgue o item a seguir.
+
+9 CORRETO | Nos serviços de saúde, os riscos químicos podem decorrer da manipulação ou exposição a substâncias utilizadas em
+procedimentos, limpeza, desinfecção ou atividades laboratoriais.
+
+A respeito de biossegurança, julgue o item a seguir.
+
+10 CORRETO | A utilização de equipamentos de proteção individual deve estar associada a outras medidas de prevenção capazes de
+reduzir a exposição dos trabalhadores a riscos ocupacionais.
+
+A respeito de biossegurança, julgue o item a seguir.
+
+11 ERRADO | Retirar manualmente a agulha da seringa antes de sua destinação ao recipiente apropriado é um dos procedimentos
+previstos nas normas de biossegurança para o descarte de agulhas já utilizadas em procedimentos de saúde.
+
+A respeito de biossegurança, julgue o item a seguir.
+
+12 ERRADO | A desinfecção de materiais é o processo indicado para a eliminação de todas as formas de vida microbiana, inclusive
+dos esporos bacterianos.
+
+Julgue o seguinte item, a respeito de saúde da família.
+
+13 ERRADO | A Estratégia Saúde da Família concentra suas ações no atendimento individual realizado dentro da unidade de saúde,
+utilizando o território principalmente como referência para delimitação da área de cobertura.
+
+Julgue o seguinte item, a respeito de saúde da família.
+
+GABARITO DEFINITIVO
+
+14 CORRETO | A busca ativa pode ser utilizada pelas equipes de saúde da família para identificar pessoas ou situações que
+demandem acompanhamento pelos serviços de saúde.
+
+Julgue o seguinte item, a respeito de saúde da família.
+
+15 ERRADO | O conhecimento das características epidemiológicas do território deve ser utilizado precipuamente para registrar
+doenças já identificadas, sendo inapropriado para subsidiar a definição das prioridades das equipes.
+
+Julgue o seguinte item, a respeito de saúde da família.
+
+16 CORRETO | O acompanhamento das famílias pode considerar condições de saúde, contexto social e fatores que interferem no
+processo saúde-doença.
+
+No que se refere ao programa de controle médico de saúde ocupacional (PCMSO), julgue o seguinte item.
+
+17 CORRETO | O exame admissional deve ser realizado antes de o trabalhador assumir suas atividades na organização.
+
+No que se refere ao programa de controle médico de saúde ocupacional (PCMSO), julgue o seguinte item.
+
+18 CORRETO | Exames complementares tecnicamente justificados no PCMSO podem ser solicitados pelo médico responsável
+quando necessários para avaliação da exposição aos riscos ocupacionais classificados no plano de gerenciamento de riscos
+(PGR).
+
+No que se refere ao programa de controle médico de saúde ocupacional (PCMSO), julgue o seguinte item.
+
+19 ERRADO | O exame de mudança de risco ocupacional deve ocorrer apenas quando houver alteração do cargo formal do
+trabalhador, independentemente de exposições existentes com relação a novos riscos.
+
+No que se refere ao programa de controle médico de saúde ocupacional (PCMSO), julgue o seguinte item.
+
+20 ERRADO | A realização de exames médicos ocupacionais no PCMSO torna irrelevante a adoção de medidas destinadas ao
+controle de riscos presentes no ambiente de trabalho.

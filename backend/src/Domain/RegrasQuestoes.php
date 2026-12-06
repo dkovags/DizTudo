@@ -80,7 +80,9 @@ final class RegrasQuestoes
 
     /**
      * Cebraspe: cada item é um parágrafo que começa pelo número ("12 O texto..."), em sequência 1, 2, 3...
-     * O comando ("Julgue os itens a seguir, relativos a...") vem antes do grupo e vira o contexto dos itens.
+     * O comando ("Julgue os itens a seguir, relativos a...") vem antes do grupo e vira o contexto dos itens; um texto
+     * longo antes do comando ("Texto CB2A1 ...") vira o texto-base dos itens seguintes.
+     * @return list<array{n:int, texto:string, enunciado:string, alternativas:list<string>, contexto:string, base:string}>
      */
     public static function separarCertoErrado(string $t): array
     {
@@ -93,14 +95,20 @@ final class RegrasQuestoes
             $esperado++;
         }
         $itens = [];
-        $contexto = self::comando(substr($t, 0, $inicios[0][1] ?? 0));
+        $antes = substr($t, 0, $inicios[0][1] ?? 0);
+        $contexto = self::comando($antes);
+        $base = self::base($antes);
         foreach ($inicios as $i => [$n, $pos]) {
             $fim = $inicios[$i + 1][1] ?? strlen($t);
             $bloco = substr($t, $pos, $fim - $pos);
             $partes = preg_split("/\n\s*\n/", $bloco, 2);
-            $item = trim((string)preg_replace('/^\d{1,3}\s+/', '', $partes[0]));
-            $itens[] = ['n' => $n, 'texto' => self::uma_linha($item), 'contexto' => $contexto];
-            if (isset($partes[1]) && ($c = self::comando($partes[1])) !== '') $contexto = $c;   // novo comando para os próximos itens
+            $item = self::uma_linha((string)preg_replace('/^\d{1,3}\s+/', '', $partes[0]));
+            $itens[] = ['n' => $n, 'texto' => $item, 'enunciado' => $item, 'alternativas' => [], 'contexto' => $contexto, 'base' => $base];
+            if (isset($partes[1]) && ($c = self::comando($partes[1])) !== '') {   // novo comando (e talvez novo texto-base) para os próximos
+                $contexto = $c;
+                $nova = self::base($partes[1]);
+                if ($nova !== '' || !preg_match('/\btexto|\btrecho|\bfragmento/iu', $c)) $base = $nova;
+            }
         }
         return $itens;
     }
@@ -108,7 +116,9 @@ final class RegrasQuestoes
     /**
      * Múltipla escolha (FGV e outras): a questão começa pelo número sozinho na linha ("12") ou seguido de ponto/traço
      * ("12. ", "Questão 12"), em sequência, e tem alternativas "(A)" ou "A)". Títulos de seção curtos ("Língua
-     * Portuguesa") viram o contexto das questões seguintes.
+     * Portuguesa") viram o contexto das questões seguintes; um texto longo depois da última alternativa vira o
+     * texto-base das questões seguintes.
+     * @return list<array{n:int, texto:string, enunciado:string, alternativas:list<string>, contexto:string, base:string}>
      */
     public static function separarMultipla(string $t): array
     {
@@ -121,18 +131,143 @@ final class RegrasQuestoes
             $esperado++;
         }
         $itens = [];
-        $secao = self::secao(substr($t, 0, $inicios[0][1] ?? 0));
+        $antes = substr($t, 0, $inicios[0][1] ?? 0);
+        $secao = self::secao($antes);
+        $base = self::base($antes);
         foreach ($inicios as $i => [$n, $ini, $corpo]) {
             $fim = $inicios[$i + 1][1] ?? strlen($t);
             $bloco = substr($t, $corpo, $fim - $corpo);
             if (!preg_match('/(^|\s)\(?[AaBb]\)\s/u', $bloco)) continue;   // sem alternativas: não é questão
             // o título de seção da próxima questão costuma vir no fim deste bloco
             $proxSecao = self::secao($bloco, true);
-            $enunciado = $proxSecao !== '' ? mb_substr($bloco, 0, max(0, mb_strrpos($bloco, $proxSecao) ?: mb_strlen($bloco))) : $bloco;
-            $itens[] = ['n' => $n, 'texto' => self::uma_linha($enunciado), 'contexto' => $secao];
-            if ($proxSecao !== '') $secao = $proxSecao;
+            $corpoQ = $proxSecao !== '' ? mb_substr($bloco, 0, max(0, mb_strrpos($bloco, $proxSecao) ?: mb_strlen($bloco))) : $bloco;
+            [$enunciado, $alternativas, $resto] = self::alternativas($corpoQ);
+            $itens[] = ['n' => $n, 'texto' => self::uma_linha($corpoQ), 'enunciado' => $enunciado, 'alternativas' => $alternativas, 'contexto' => $secao, 'base' => $base];
+            if ($proxSecao !== '') { $secao = $proxSecao; $base = ''; }
+            if (($nova = self::base($resto)) !== '') $base = $nova;
         }
         return $itens;
+    }
+
+    /** Separa enunciado, alternativas (A a E) e o que sobra depois da última (texto-base da próxima). @return array{string, list<string>, string} */
+    private static function alternativas(string $q): array
+    {
+        $partes = preg_split('/(?:^|\n|\s)\(?([A-E])\)\s+/u', $q, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $enunciado = self::uma_linha(array_shift($partes));
+        $alts = [];
+        $resto = '';
+        for ($i = 0; $i + 1 < count($partes); $i += 2) {
+            $txt = $partes[$i + 1];
+            if ($partes[$i] === 'E' || $i + 3 >= count($partes)) {   // a última alternativa termina no primeiro parágrafo
+                $sp = preg_split("/\n\s*\n/", $txt, 2);
+                $txt = $sp[0];
+                $resto = $sp[1] ?? '';
+            }
+            $alts[] = mb_substr(self::uma_linha($txt), 0, 600);
+        }
+        return [$enunciado, $alts, $resto];
+    }
+
+    /** Texto-base: bloco longo que não é comando nem título (até 6.000 caracteres). */
+    private static function base(string $t): string
+    {
+        $pars = array_filter(preg_split("/\n\s*\n/", $t), fn($p) => !preg_match('/julgue|^\s*(-- )?conhecimentos|^\s*provas? objetivas?|^\s*•/iu', $p));
+        $txt = trim(implode("\n\n", $pars));
+        return mb_strlen($txt) >= 300 ? mb_substr($txt, -6000) : '';
+    }
+
+    /**
+     * Lê um gabarito. Dois formatos:
+     *  - Cebraspe recente ("PROVA E GABARITO"): uma linha por item, "12 CORRETO | texto do item" (ERRADO, ANULADO);
+     *  - tabela: linhas de números ("Item 1 2 3 ...") seguidas de linhas de respostas ("Gabarito C E X ..." ou "A D B ...").
+     * Cada título (cargo, tipo, conhecimentos) abre uma seção. Respostas: A a E, C ou E (Certo/Errado) e X (anulada).
+     * @return list<array{titulo:string, respostas:array<int,string>}>
+     */
+    public static function lerGabarito(string $texto): array
+    {
+        $texto = str_replace(["\r\n", "\r", "\f"], "\n", $texto);
+        if (preg_match_all('/^\s*(\d{1,3})\s+(CORRETO|ERRADO|ANULADO)\b/mu', $texto, $m, PREG_SET_ORDER) >= self::MIN_QUESTOES) {
+            $r = [];
+            foreach ($m as [, $n, $v]) $r[(int)$n] ??= ['CORRETO' => 'C', 'ERRADO' => 'E', 'ANULADO' => 'X'][$v];
+            preg_match('/^\s*(?:\d+\s+)?(CARGO[^\n]{0,150})$/mu', $texto, $t);
+            preg_match('/--\s*(CONHECIMENTOS[^\n]{0,60}?)\s*--/u', $texto, $c);
+            return [['titulo' => trim(($c[1] ?? '') . ' ' . ($t[1] ?? '')), 'respostas' => $r]];
+        }
+        $secoes = [];
+        $titulo = '';
+        $atual = [];
+        $numeros = [];
+        $fechar = function () use (&$secoes, &$atual, &$titulo) {
+            if (count($atual) >= self::MIN_QUESTOES) $secoes[] = ['titulo' => $titulo, 'respostas' => $atual];
+            $atual = [];
+        };
+        foreach (explode("\n", $texto) as $linha) {
+            $l = trim((string)preg_replace('/[|;\t]+/u', ' ', $linha));
+            if ($l === '') continue;
+            $sem = trim((string)preg_replace('/^(itens?|item|quest(ão|ões|ao|oes)|n[ºo°]\.?)\s*/iu', '', $l));
+            if (preg_match('/^\d{1,3}(\s+\d{1,3})*$/u', $sem)) {
+                $numeros = array_map('intval', preg_split('/\s+/', $sem));
+                continue;
+            }
+            $resp = trim((string)preg_replace('/^(gabarito|respostas?|alternativas?)\s*:?\s*/iu', '', $l));
+            if ($numeros && preg_match('/^((ANULADA|Anulada|[A-EX*#-])(\s+|$))+$/u', $resp . ' ')) {
+                $vals = preg_split('/\s+/', trim($resp));
+                if (count($vals) === count($numeros)) {
+                    foreach ($numeros as $i => $n) $atual[$n] = in_array($vals[$i], ['ANULADA', 'Anulada', '*', '#', '-'], true) ? 'X' : $vals[$i];
+                    $numeros = [];
+                    continue;
+                }
+            }
+            // linha de título: abre seção nova se já havia respostas
+            if (mb_strlen($l) <= 160 && !preg_match('/^\d/u', $l)) {
+                if ($atual && isset($atual[1]) && $numeros === []) $fechar();
+                if (preg_match('/cargo|tipo|conhecimentos|n[íi]vel|especialidade|[áa]rea|prova/iu', $l) || $titulo === '') $titulo = $l;
+            }
+        }
+        $fechar();
+        return $secoes;
+    }
+
+    /**
+     * Escolhe, entre as seções de gabarito do mesmo concurso, a que corresponde ao caderno: precisa cobrir quase
+     * todos os números do caderno, com o tipo certo de resposta; entre as que cobrem, a de rótulo mais parecido.
+     * @param list<array{titulo:string, respostas:array<int,string>, rotulo:string}> $secoes ("rotulo" = descrição do arquivo de gabarito)
+     * @return array<int,string>|null
+     */
+    public static function parearGabarito(string $rotuloCaderno, array $numeros, bool $certoErrado, array $secoes): ?array
+    {
+        $melhor = null;
+        $nota = -1.0;
+        $palavrasCaderno = self::palavrasRotulo($rotuloCaderno);
+        foreach ($secoes as $s) {
+            $r = $s['respostas'];
+            $cobre = count(array_intersect($numeros, array_keys($r))) / max(1, count($numeros));
+            if ($cobre < 0.9) continue;
+            $letras = array_filter($r, fn($v) => $v !== 'X');
+            $soCE = !array_filter($letras, fn($v) => !in_array($v, ['C', 'E'], true));
+            if ($certoErrado !== $soCE) continue;
+            $p = self::palavrasRotulo($s['rotulo'] . ' ' . $s['titulo']);
+            $parecido = count(array_intersect($palavrasCaderno, $p)) / max(1, count(array_unique(array_merge($palavrasCaderno, $p))));
+            $n = $parecido + ($cobre === 1.0 ? 0.05 : 0) - abs(count($r) - count($numeros)) / max(1, count($numeros)) * 0.2;
+            if ($n > $nota) { $nota = $n; $melhor = $r; }
+        }
+        return $melhor;
+    }
+
+    /** Palavras que distinguem um caderno (cargo, número do cargo, tipo, básicos/específicos). @return list<string> */
+    private static function palavrasRotulo(string $t): array
+    {
+        $t = RegrasConsultaAcervo::dobrar((string)preg_replace('/[-_–:\/]+/u', ' ', $t));
+        $fora = ['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o', 'em', 'caderno', 'cadernos', 'prova', 'provas', 'gabarito', 'gabaritos', 'definitivo',
+            'preliminar', 'oficial', 'objetiva', 'objetivas', 'conhecimentos', 'pdf', 'area', 'especialidade', 'tipo'];
+        $r = [];
+        foreach (preg_split('/[^a-z0-9]+/', $t, -1, PREG_SPLIT_NO_EMPTY) as $w) {
+            if (in_array($w, $fora, true) || (strlen($w) < 3 && !ctype_digit($w))) continue;
+            $r[] = $w;
+        }
+        // "cargo 2" e "tipo 1" viram uma palavra só, para não casar o cargo 2 com o 12
+        if (preg_match_all('/(cargo|tipo)s?\s*(\d+)/', $t, $m)) foreach ($m[2] as $k => $n) $r[] = $m[1][$k] . $n;
+        return array_values(array_unique($r));
     }
 
     /** Último parágrafo que parece um comando da Cebraspe. */
@@ -169,6 +304,38 @@ final class RegrasQuestoes
     {
         $t = RegrasConsultaAcervo::dobrar((string)preg_replace('/[^\p{L}\p{N}]+/u', '', mb_substr($texto, 0, 400)));
         return substr(sha1($t), 0, 16);
+    }
+
+    /** Minúsculas, sem acentos, só letras, números e espaços simples (para comparar textos). */
+    public static function dobrarTexto(string $t): string
+    {
+        return trim((string)preg_replace('/\s+/u', ' ', (string)preg_replace('/[^\p{L}\p{N}]+/u', ' ', RegrasConsultaAcervo::dobrar($t))));
+    }
+
+    /**
+     * Distribui as vagas de um caderno entre os assuntos, na proporção do peso de cada um (o que a banca mais cobra),
+     * com pelo menos uma questão para cada assunto que tem candidatas, enquanto houver vagas.
+     * @param array<string,float> $pesos assunto => peso
+     * @param array<string,int> $disponiveis assunto => candidatas
+     * @return array<string,int> assunto => vagas
+     */
+    public static function cotas(int $n, array $pesos, array $disponiveis): array
+    {
+        $ass = array_keys(array_filter($disponiveis));
+        if (!$ass || $n <= 0) return [];
+        usort($ass, fn($a, $b) => ($pesos[$b] ?? 0) <=> ($pesos[$a] ?? 0) ?: strcmp($a, $b));
+        $soma = array_sum(array_map(fn($a) => $pesos[$a] ?? 0, $ass)) ?: count($ass);
+        $cota = [];
+        foreach ($ass as $a) $cota[$a] = min($disponiveis[$a], (int)floor($n * (($pesos[$a] ?? 0) ?: ($soma === count($ass) ? 1 : 0)) / $soma));
+        // sobra: um para cada assunto ainda sem vaga, depois para os de maior peso
+        $sobra = $n - array_sum($cota);
+        foreach ($ass as $a) { if ($sobra <= 0) break; if ($cota[$a] === 0 && $disponiveis[$a] > 0) { $cota[$a]++; $sobra--; } }
+        while ($sobra > 0) {
+            $deu = false;
+            foreach ($ass as $a) { if ($sobra <= 0) break; if ($cota[$a] < $disponiveis[$a]) { $cota[$a]++; $sobra--; $deu = true; } }
+            if (!$deu) break;
+        }
+        return array_filter($cota);
     }
 
     /** Pedido à IA para um grupo de questões (já separadas). */

@@ -244,5 +244,25 @@ igual(RCA::filtrosIncidencia(['banca' => 'fgv', 'anos' => '5', 'disciplina' => '
 lanca(fn() => RCA::filtrosIncidencia(['banca' => 'fgv', 'anos' => '4'], 2026), \DizTudo\Domain\ErroValidacao::class, 'incidência: período fora da lista');
 lanca(fn() => RCA::filtrosIncidencia([], 2026), \DizTudo\Domain\ErroValidacao::class, 'incidência: banca obrigatória');
 
+// gabaritos e caderno
+$gf = RQ::lerGabarito(file_get_contents(__DIR__ . '/amostras/gabarito_fgv.txt'));
+confere(count($gf) === 1 && count($gf[0]['respostas']) === 40 && $gf[0]['respostas'][1] === 'A' && $gf[0]['respostas'][40] === 'A' && str_contains($gf[0]['titulo'], 'Tipo 1'), 'gabarito FGV: tabela de números e letras, com o título da seção');
+$gc = RQ::lerGabarito(file_get_contents(__DIR__ . '/amostras/gabarito_cebraspe_itens.txt'));
+confere(count($gc[0]['respostas']) === 20 && $gc[0]['respostas'][1] === 'C' && $gc[0]['respostas'][2] === 'E' && str_contains($gc[0]['titulo'], 'CARGO 1'), 'gabarito Cebraspe recente: "12 CORRETO | item"');
+$gt = RQ::lerGabarito(file_get_contents(__DIR__ . '/amostras/gabarito_cebraspe_tabela.txt'));
+confere(count($gt[0]['respostas']) === 25 && $gt[0]['respostas'][5] === 'X', 'gabarito Cebraspe em tabela, com anulada');
+$secs = [];
+foreach ([[$gf, 'Gabarito Oficial Definitivo'], [$gc, 'PROVA E GABARITO DEFINITIVO – CONHECIMENTOS ESPECÍFICOS – CARGO 1'], [$gt, 'GABARITO DEFINITIVO – CARGO 2']] as [$g, $rot]) foreach ($g as $x) $secs[] = $x + ['rotulo' => $rot];
+igual(RQ::parearGabarito('CADERNO DE PROVAS – CONHECIMENTOS ESPECÍFICOS – CARGO 1', range(1, 20), true, $secs), $gc[0]['respostas'], 'pareamento pelo rótulo: cargo 1 com o gabarito do cargo 1');
+igual(RQ::parearGabarito('Caderno de provas - cargo 2: analista judiciário', range(1, 25), true, $secs), $gt[0]['respostas'], 'pareamento pelo rótulo: cargo 2');
+igual(RQ::parearGabarito('Tipo 1 – estagio-mp-ba-tipo-1', range(1, 40), false, $secs), $gf[0]['respostas'], 'pareamento por tipo de resposta (letras)');
+igual(RQ::parearGabarito('Caderno - cargo 9', range(1, 90), true, $secs), null, 'sem gabarito que cubra o caderno: nenhum');
+igual(RQ::cotas(10, ['p01' => 0.5, 'p09' => 0.3, 'p11' => 0.2, 'p04' => 0.0], ['p01' => 20, 'p09' => 2, 'p11' => 5, 'p04' => 3]), ['p01' => 5, 'p09' => 2, 'p11' => 2, 'p04' => 1], 'cotas: proporcionais ao peso, ao menos uma por assunto disponível');
+igual(array_sum(RQ::cotas(10, [], ['a' => 2, 'b' => 2])), 4, 'cotas: não passa das candidatas disponíveis');
+$fc = RCA::filtrosCaderno(['banca' => 'fgv', 'disciplina' => 'adm', 'n' => '500', 'anos' => '3'], 2026);
+confere($fc['n'] === 60 && $fc['desde'] === 2024 && $fc['criterio'] === 'assuntos', 'caderno: quantidade limitada e critério padrão por assuntos');
+lanca(fn() => RCA::filtrosCaderno(['banca' => 'fgv', 'disciplina' => 'inf'], 2026), \DizTudo\Domain\ErroValidacao::class, 'caderno: só disciplinas do piloto');
+lanca(fn() => RCA::filtrosCaderno(['banca' => 'fgv', 'disciplina' => 'adm', 'assunto' => 'p01'], 2026), \DizTudo\Domain\ErroValidacao::class, 'caderno: assunto de outra disciplina');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

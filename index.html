@@ -131,6 +131,19 @@
     <div><label for="qN">Quantidade</label><select id="qN"><option>3</option><option selected>5</option><option>10</option></select></div>
   </div>
   <div class="row"><button class="btn red" id="gerar" type="button" hidden>Gerar questões inéditas</button><button class="btn alt" id="banco" type="button">Usar banco de exemplo</button><span id="qMsg" class="small mute"></span></div>
+  <div id="cadBox" hidden>
+    <h3>Caderno com provas reais (o que a banca mais cobra)</h3>
+    <div class="grid">
+      <div><label for="cadBanca">Banca</label><select id="cadBanca"><option value="cebraspe">Cebraspe</option><option value="fgv">FGV</option></select></div>
+      <div><label for="cadDisc">Disciplina</label><select id="cadDisc"><option value="por">Língua Portuguesa</option><option value="con">Direito Constitucional</option><option value="adm">Direito Administrativo</option></select></div>
+      <div><label for="cadAss">Assunto</label><select id="cadAss"><option value="">Todos</option></select></div>
+      <div><label for="cadAnos">Período</label><select id="cadAnos"><option value="2">Últimos 2 anos</option><option value="3">Últimos 3 anos</option><option value="5" selected>Últimos 5 anos</option><option value="10">Últimos 10 anos</option><option value="">Todo o acervo</option></select></div>
+      <div><label for="cadN">Questões</label><select id="cadN"><option>10</option><option selected>20</option><option>30</option><option>40</option></select></div>
+      <div><label for="cadCrit">Prioridade</label><select id="cadCrit"><option value="assuntos">Assuntos que mais caem</option><option value="recorrentes">Questões que mais se repetem</option></select></div>
+    </div>
+    <div class="row"><button class="btn" id="cadMontar" type="button">Montar caderno</button><span id="cadMsg" class="small mute" role="status"></span></div>
+    <p class="note">Questões reais das provas do acervo, uma de cada grupo de questões parecidas. "Cobrada em N concursos" indica que a banca já fez questões muito parecidas N vezes. Piloto: Cebraspe e FGV; Português, Constitucional e Administrativo.</p>
+  </div>
   <p class="note" id="qNote">Questões geradas por IA trazem fundamentação, mas podem conter erros. Confira a base legal antes de confiar no gabarito.</p>
   <div class="kpi" id="placar"></div>
   <div id="lista"></div>

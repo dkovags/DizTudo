@@ -5,6 +5,7 @@ import { tid } from '../dominio/edital.js';
 import { registrarResposta, classificarErro } from '../dominio/proficiencia.js';
 import { itensReais } from '../dominio/provas.js';
 import { BANCO } from '../dados/catalogo.js';
+import { questoesDoCaderno } from '../dominio/caderno.js';
 
 let QS = [];
 
@@ -30,6 +31,25 @@ function usarBanco(ctx) {
   const tops = ctx.topicos();
   QS = qs.map(q => { const tt = tops.find(x => x.t.nome.toLowerCase() === q.top); return { ...q, alternativas: [], tipo: 'CE', top: tt ? tt.id : $('qTop').value, origem: 'Banco de exemplo' }; });
   rLista(ctx);
+}
+
+async function montarCaderno(ctx) {
+  const q = new URLSearchParams({ banca: $('cadBanca').value, disciplina: $('cadDisc').value, assunto: $('cadAss').value,
+    anos: $('cadAnos').value, n: $('cadN').value, criterio: $('cadCrit').value });
+  $('cadMontar').disabled = true; $('cadMsg').textContent = 'Montando…';
+  try {
+    const r = await ctx.api.chamar('GET', '/acervo/caderno?' + q.toString());
+    const atual = $('cadAss').value;
+    $('cadAss').innerHTML = '<option value="">Todos</option>' + Object.entries(r.assuntos || {}).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+    $('cadAss').value = atual;
+    QS = questoesDoCaderno(r.questoes, ctx.topicos(), $('qTop').value);
+    $('cadMsg').textContent = QS.length ? `${QS.length} questões reais.` : 'Ainda não há questões classificadas com gabarito nesse recorte. A classificação roda aos poucos; tente um período maior ou volte mais tarde.';
+    $('qMsg').textContent = '';
+    rLista(ctx);
+  } catch (e) {
+    $('cadMsg').textContent = e.message || 'Não consegui montar o caderno.';
+  }
+  $('cadMontar').disabled = false;
 }
 
 async function gerar(ctx) {
@@ -70,6 +90,12 @@ function rLista(ctx) {
 
 export function montar(ctx) {
   $('banco').addEventListener('click', () => usarBanco(ctx));
+  if (ctx.api) {
+    $('cadBox').hidden = false;
+    if (['cebraspe', 'fgv'].includes(ctx.S.banca)) $('cadBanca').value = ctx.S.banca;
+    $('cadDisc').addEventListener('change', () => { $('cadAss').innerHTML = '<option value="">Todos</option>'; });
+    $('cadMontar').addEventListener('click', () => montarCaderno(ctx));
+  }
   $('gerar').addEventListener('click', () => gerar(ctx));
   $('lista').addEventListener('click', async e => {
     const b = e.target.closest('button');

@@ -7,6 +7,7 @@ use DizTudo\Domain\RegrasQuestoes;
 use DizTudo\Infra\Ia\ErroIa;
 use DizTudo\Infra\Ia\Modelo;
 use DizTudo\Repository\AcervoRepository;
+use DizTudo\Repository\ItensRepository;
 use DizTudo\Repository\QuestoesRepository;
 
 /**
@@ -21,6 +22,7 @@ final class ClassificacaoService
         private readonly AcervoRepository $acervo,
         private readonly ?Modelo $ia,
         private readonly int $limiteDiario = 400,
+        private readonly ?ItensRepository $itens = null,
     ) {
     }
 
@@ -71,7 +73,44 @@ final class ClassificacaoService
             $this->questoes->gravar($c, array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'], 'assunto' => $q['assunto']], $lista));
             $r['cadernos']++;
             $r['questoes'] += count($lista);
+            // piloto do caderno de questões: guarda o texto das questões das disciplinas com assuntos, com o gabarito se já houver
+            if ($this->itens) {
+                $doPiloto = array_values(array_filter($lista, fn($q) => isset(RegrasQuestoes::ASSUNTOS[$q['disciplina'] ?? ''])));
+                if ($doPiloto) {
+                    $resp = $this->gabarito($c, array_column($lista, 'n'));
+                    foreach ($doPiloto as $k => $q) $doPiloto[$k]['gabarito'] = $resp[$q['n']] ?? null;
+                    $r['itens'] = ($r['itens'] ?? 0) + $this->itens->gravar($c, $doPiloto);
+                }
+            }
         }
         return $r;
+    }
+
+    /** Gabarito do caderno, a partir dos arquivos de gabarito do mesmo concurso já com texto. @return array<int,string> */
+    private function gabarito(array $caderno, array $numeros): array
+    {
+        if (!$this->itens) return [];
+        $secoes = [];
+        foreach ($this->itens->gabaritos((string)$caderno['banca'], (string)$caderno['evento']) as $g) {
+            $t = $this->acervo->texto((string)$g['id']);
+            if ($t === null) continue;
+            foreach (RegrasQuestoes::lerGabarito($t) as $s) $secoes[] = $s + ['rotulo' => (string)$g['descricao']];
+        }
+        return RegrasQuestoes::parearGabarito((string)($caderno['descricao'] ?? ''), $numeros, $caderno['banca'] === 'cebraspe', $secoes) ?? [];
+    }
+
+    /** Tenta de novo o gabarito de cadernos cujas questões ficaram sem (o gabarito costuma ser lido depois da prova). */
+    public function completarGabaritos(int $n = 20): int
+    {
+        if (!$this->itens) return 0;
+        $feitos = 0;
+        foreach ($this->itens->semGabarito($n) as $c) {
+            $texto = $this->acervo->texto((string)$c['id']);
+            $numeros = $texto === null ? [] : array_column(RegrasQuestoes::separar((string)$c['banca'], $texto), 'n');
+            $resp = $numeros ? $this->gabarito($c, $numeros) : [];
+            $this->itens->definirGabarito((string)$c['id'], $resp);
+            if ($resp) $feitos++;
+        }
+        return $feitos;
     }
 }

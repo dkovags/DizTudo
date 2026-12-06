@@ -28,6 +28,7 @@ use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Infra\Quadrix\ClienteQuadrix;
 use DizTudo\Repository\AcervoRepository;
 use DizTudo\Repository\QuestoesRepository;
+use DizTudo\Repository\ItensRepository;
 
 $cmd = $argv[1] ?? 'resumo';
 $log = fn(string $m) => print(date('Y-m-d H:i:s') . " $m\n");
@@ -138,8 +139,11 @@ switch ($cmd) {
             if ($proc['pdfs'] + $proc['textos'] + $proc['falhas'] === 0) {
                 $travaQ = fopen(sys_get_temp_dir() . '/diztudo_questoes.lock', 'c');
                 if ($travaQ && flock($travaQ, LOCK_EX | LOCK_NB)) {
-                    $cls = new ClassificacaoService(new QuestoesRepository($db), $repo, App::modelo($config), (int)$config->get('ia.classificacao_diaria', 400));
+                    $cls = new ClassificacaoService(new QuestoesRepository($db), $repo, App::modelo($config), (int)$config->get('ia.classificacao_diaria', 400),
+                        new ItensRepository($db));
                     $log('questões: ' . json_encode($cls->processar($log, 420), JSON_UNESCAPED_UNICODE));
+                    $g = $cls->completarGabaritos(20);
+                    if ($g) $log("questões: gabarito encontrado para $g cadernos");
                 }
             }
             if ($soBanca === 'cebraspe') {   // uma tarefa só converte os textos antigos para o formato compactado, aos poucos
