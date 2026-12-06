@@ -240,7 +240,7 @@ $p = RQ::prompt('cebraspe', $ce);
 confere(str_contains($p, 'p09=Crase') && str_contains($p, '[contexto: Julgue os itens') && substr_count($p, '[contexto:') === 3, 'pedido à IA com os códigos e cada comando uma vez');
 igual(RQ::lerClassificacao(RQ::json("```json\n[{\"n\":1,\"d\":\"por\",\"a\":\"p01\"},{\"n\":2,\"d\":\"con\",\"a\":\"p01\"},{\"n\":9,\"d\":\"por\"},{\"n\":3,\"d\":\"xxx\"}]\n```"), [1, 2, 3]),
     [1 => ['disciplina' => 'por', 'assunto' => 'p01'], 2 => ['disciplina' => 'con', 'assunto' => null]], 'resposta da IA conferida: só códigos válidos e assunto da disciplina certa');
-igual(RCA::filtrosIncidencia(['banca' => 'fgv', 'anos' => '5', 'disciplina' => 'adm'], 2026), ['banca' => 'fgv', 'anos' => 5, 'desde' => 2022, 'disciplina' => 'adm'], 'incidência: últimos 5 anos a partir do ano atual');
+igual(RCA::filtrosIncidencia(['banca' => 'fgv', 'anos' => '5', 'disciplina' => 'adm'], 2026), ['banca' => 'fgv', 'anos' => 5, 'desde' => 2022, 'disciplina' => 'adm', 'bloco' => null], 'incidência: últimos 5 anos a partir do ano atual');
 lanca(fn() => RCA::filtrosIncidencia(['banca' => 'fgv', 'anos' => '4'], 2026), \DizTudo\Domain\ErroValidacao::class, 'incidência: período fora da lista');
 lanca(fn() => RCA::filtrosIncidencia([], 2026), \DizTudo\Domain\ErroValidacao::class, 'incidência: banca obrigatória');
 
@@ -443,6 +443,41 @@ $jc = RBa::juntarCandidatas([
     'cebraspe_antigas' => ['fams' => [['familia' => '10', 'freq' => '3']], 'reps' => [['id' => '9', 'familia' => '10', 'assunto' => 'c01', 'ano' => '2012']]],
 ], 1);
 igual(array_map(fn($c) => [$c['id'], $c['freq'], $c['pos']], $jc), [['cebraspe:5', 5, 1]], 'bases: frequência somada nas bases, representante mais recente, limite por assunto');
+
+// ------------------------------------------------------------------ blocos de conhecimento e estrutura do edital
+use DizTudo\Domain\RegrasQuestoes as RQb;
+use DizTudo\Domain\RegrasEdital as RE;
+igual([RQb::blocoDoArquivo('051_AEB_24_CB1_01.pdf', ''), RQb::blocoDoArquivo('038_ANM_CG2_01.pdf', ''), RQb::blocoDoArquivo('951_ANTT_004_01.pdf', ''),
+    RQb::blocoDoArquivo('prova.pdf', 'Prova objetiva – Conhecimentos Especializados'), RQb::blocoDoArquivo('MATRIZ_CARGO_1.pdf', 'Caderno')],
+    ['basicos', 'basicos', 'especificos', 'especializados', null], 'bloco pelo nome do arquivo (Cebraspe) e pela descrição');
+$cadFgv = "INSTRUÇÕES\nA prova tem conhecimentos básicos e específicos.\n\nCONHECIMENTOS BÁSICOS\nLíngua Portuguesa\n1\nQual a função da vírgula?\n(A) a\n(B) b\n(C) c\n2\nOutra questão\n(A) a\n(B) b\n\nConhecimentos Específicos\n3\nSobre atos administrativos\n(A) a\n(B) b\n4\nSobre licitações\n(A) a\n(B) b\n";
+$qsF = RQb::separar('fgv', $cadFgv);
+igual(RQb::blocos($cadFgv, $qsF), [1 => 'basicos', 2 => 'basicos', 3 => 'especificos', 4 => 'especificos'], 'bloco pelos títulos dentro do caderno (a frase das instruções não conta)');
+igual(RQb::blocos("1 Item sem título.\n\n2 Outro item.", RQb::separar('cebraspe', "1 Item sem título.\n\n2 Outro item."), '051_AEB_24_CB2_01.pdf'), [1 => 'basicos', 2 => 'basicos'],
+    'sem título no caderno, vale o bloco do arquivo');
+$tax = ['por' => ['nome' => 'Língua Portuguesa', 'apelidos' => ['portugues']], 'civ' => ['nome' => 'Direito Civil', 'apelidos' => []],
+    'pcv' => ['nome' => 'Direito Processual Civil', 'apelidos' => ['processo civil']], 'inf' => ['nome' => 'Informática', 'apelidos' => ['nocoes de informatica']],
+    'leg' => ['nome' => 'Legislação específica do órgão', 'apelidos' => ['legislacao', 'regimento interno']]];
+igual([RE::reconhecer('LÍNGUA PORTUGUESA', $tax), RE::reconhecer('Noções de Direito Processual Civil', $tax), RE::reconhecer('Direito Civil', $tax),
+    RE::reconhecer('Noções de Informática', $tax), RE::reconhecer('Regimento Interno da Câmara', $tax), RE::reconhecer('Física', $tax)],
+    ['por', 'pcv', 'civ', 'inf', 'leg', null], 'edital: reconhece a disciplina pelo nome (o termo mais longo vence)');
+$est = RE::estrutura(['cargo' => 'Analista – Área 1', 'disciplinas' => [
+    ['nome' => 'Língua Portuguesa', 'bloco' => 'basicos', 'nomeBloco' => 'Conhecimentos Gerais', 'questoes' => 20, 'topicos' => ['Crase', ' ', 'Regência']],
+    ['nome' => 'Direito Civil', 'nomeBloco' => 'Conhecimentos Específicos', 'questoes' => '30', 'topicos' => []],
+    ['nome' => 'Física', 'bloco' => 'invalido', 'questoes' => 999],
+]], $tax);
+igual([count($est['blocos']), $est['blocos'][0]['bloco'], $est['blocos'][0]['questoes'], $est['blocos'][0]['conteudos'][0]['topicos'], $est['blocos'][1]['bloco'],
+    $est['blocos'][1]['conteudos'][0]['disciplina'], $est['blocos'][2]['bloco'], $est['blocos'][2]['conteudos'][0]['questoes']],
+    [3, 'basicos', 20, ['Crase', 'Regência'], 'especificos', 'civ', null, null], 'edital: estrutura por bloco, bloco pelo nome do edital, limites conferidos');
+igual(RE::paraInterface($est['cargo'], $est['blocos'])['disciplinas'][1], ['nome' => 'Direito Civil', 'disciplina' => 'civ', 'bloco' => 'especificos',
+    'nomeBloco' => 'Conhecimentos Específicos', 'questoes' => 30, 'topicos' => []], 'edital: estrutura gravada volta no formato da extração');
+lanca(fn() => RE::estrutura(['cargo' => '', 'disciplinas' => [['nome' => 'x']]], $tax), \DizTudo\Domain\ErroValidacao::class, 'edital: cargo obrigatório');
+igual(RE::chaveCargo('Analista Judiciário – Área Judiciária'), RE::chaveCargo('analista judiciario area judiciaria'), 'edital: chave do cargo sem acentos e pontuação');
+RQb::usarTaxonomia(fn() => [['xyz' => 'Disciplina do banco'], []]);
+igual(RQb::disciplinas(), ['xyz' => 'Disciplina do banco'], 'taxonomia do banco no lugar das constantes');
+RQb::usarTaxonomia(fn() => throw new \RuntimeException('sem tabela'));
+igual(isset(RQb::disciplinas()['por']), true, 'sem as tabelas, valem as constantes');
+RQb::usarTaxonomia(null);
 
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

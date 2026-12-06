@@ -11,12 +11,16 @@ use DizTudo\Http\Response;
 use DizTudo\Repository\AcervoConsultaRepository;
 use DizTudo\Repository\QuestoesRepository;
 use DizTudo\Domain\RegrasQuestoes;
+use DizTudo\Domain\RegrasEdital;
+use DizTudo\Repository\EditaisRepository;
+use DizTudo\Repository\TaxonomiaRepository;
 
 /** Consulta ao acervo de provas pela interface (somente leitura, para usuários autorizados). */
 final class AcervoController
 {
     public function __construct(private readonly AcervoConsultaRepository $acervo, private readonly ?QuestoesRepository $questoes = null,
-        private readonly ?\DizTudo\Application\CadernoService $caderno = null)
+        private readonly ?\DizTudo\Application\CadernoService $caderno = null, private readonly ?EditaisRepository $editais = null,
+        private readonly ?TaxonomiaRepository $taxonomia = null)
     {
     }
 
@@ -26,14 +30,34 @@ final class AcervoController
         return Response::json($this->acervo->buscar(RegrasConsultaAcervo::filtros($r->query)));
     }
 
-    /** GET /acervo/editais/{id} → texto extraído do edital, para a IA montar o conteúdo programático */
+    /**
+     * GET /acervo/editais/{id}?cargo= → texto extraído do edital, para a IA montar o conteúdo programático; com o cargo,
+     * também a estrutura já gravada por uma extração anterior ("estrutura", no formato da extração), que dispensa a IA.
+     */
     public function edital(Request $r, Contexto $c): Response
     {
         $id = (string)($r->rota['id'] ?? '');
         if (!ctype_digit($id)) throw HttpException::naoEncontrado('Edital não encontrado.');
         $e = $this->acervo->textoEdital($id);
         if (!$e) throw HttpException::naoEncontrado('Edital não encontrado ou ainda sem texto.');
-        return Response::json($e);
+        $cargo = trim((string)($r->query['cargo'] ?? ''));
+        $gravada = ($cargo !== '' && $this->editais) ? $this->editais->buscar($id, $cargo) : null;
+        return Response::json($e + ['estrutura' => $gravada ? RegrasEdital::paraInterface($gravada['cargo'], $gravada['blocos']) : null]);
+    }
+
+    /**
+     * POST /acervo/editais/{id}/estrutura {cargo, disciplinas:[{nome, bloco, nomeBloco, questoes, topicos}]} → grava a
+     * estrutura extraída pela interface, com a disciplina reconhecida e os blocos de conhecimento, para os próximos.
+     */
+    public function gravarEstrutura(Request $r, Contexto $c): Response
+    {
+        $id = (string)($r->rota['id'] ?? '');
+        if (!ctype_digit($id) || !$this->editais || !$this->taxonomia) throw HttpException::naoEncontrado('Edital não encontrado.');
+        if (!$this->acervo->textoEdital($id)) throw HttpException::naoEncontrado('Edital não encontrado ou ainda sem texto.');
+        $dados = json_decode(json_encode($r->documento()), true);
+        $e = RegrasEdital::estrutura($dados, $this->taxonomia->paraReconhecer());
+        $this->editais->gravar($id, $e);
+        return Response::json(['ok' => true, 'estrutura' => RegrasEdital::paraInterface($e['cargo'], $e['blocos'])]);
     }
 
     /**
@@ -43,17 +67,17 @@ final class AcervoController
     public function incidencia(Request $r, Contexto $c): Response
     {
         $f = RegrasConsultaAcervo::filtrosIncidencia($r->query, (int)date('Y'));
-        $d = $this->questoes->incidencia($f['banca'], $f['desde'], $f['disciplina']);
-        $d['linhas'] = array_map(fn($l) => $l + ['nomeDisciplina' => RegrasQuestoes::DISCIPLINAS[$l['disciplina']] ?? $l['disciplina'],
-            'nomeAssunto' => $l['assunto'] !== null ? (RegrasQuestoes::ASSUNTOS[$l['disciplina']][$l['assunto']] ?? null) : null], $d['linhas']);
+        $d = $this->questoes->incidencia($f['banca'], $f['desde'], $f['disciplina'], $f['bloco']);
+        $d['linhas'] = array_map(fn($l) => $l + ['nomeDisciplina' => RegrasQuestoes::disciplinas()[$l['disciplina']] ?? $l['disciplina'],
+            'nomeAssunto' => $l['assunto'] !== null ? (RegrasQuestoes::assuntos()[$l['disciplina']][$l['assunto']] ?? null) : null], $d['linhas']);
         return Response::json($d + ['filtros' => $f, 'piloto' => RegrasQuestoes::BANCAS_PILOTO,
-            'comAssuntos' => array_keys(RegrasQuestoes::ASSUNTOS)]);
+            'comAssuntos' => array_keys(RegrasQuestoes::assuntos())]);
     }
 
     /** GET /acervo/caderno?banca=&disciplina=&assunto=&anos=&n=&criterio=recorrentes|assuntos → questões reais com gabarito */
     public function caderno(Request $r, Contexto $c): Response
     {
         $f = RegrasConsultaAcervo::filtrosCaderno($r->query, (int)date('Y'));
-        return Response::json($this->caderno->montar($f) + ['filtros' => $f, 'assuntos' => RegrasQuestoes::ASSUNTOS[$f['disciplina']]]);
+        return Response::json($this->caderno->montar($f) + ['filtros' => $f, 'assuntos' => RegrasQuestoes::assuntos()[$f['disciplina']]]);
     }
 }

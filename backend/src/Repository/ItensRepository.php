@@ -41,13 +41,13 @@ final class ItensRepository
             $valores = [];
             $params = [];
             foreach ($lote as $q) {
-                $valores[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)';
+                $valores[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)';
                 array_push($params, $caderno['id'], $q['n'], $caderno['banca'], $caderno['evento'], $caderno['ano'], $q['hash'], $q['disciplina'], $q['assunto'],
                     mb_substr($q['enunciado'], 0, 2000), json_encode($q['alternativas'], JSON_UNESCAPED_UNICODE), mb_substr($q['contexto'] ?? '', 0, 300) ?: null,
-                    ($q['base'] ?? '') !== '' ? $ids[$q['base']] : null, $q['gabarito'] ?? null, self::busca($q['enunciado'], $q['alternativas']));
+                    ($q['base'] ?? '') !== '' ? $ids[$q['base']] : null, $q['gabarito'] ?? null, self::busca($q['enunciado'], $q['alternativas']), $q['bloco'] ?? null);
             }
             $base->execute('insert into diztudo.acervo_itens (arquivo_id, numero, banca, evento, ano, hash, disciplina, assunto, enunciado, alternativas,
-                contexto, base_id, gabarito, busca) values ' . implode(', ', $valores) . ' on conflict do nothing', $params);
+                contexto, base_id, gabarito, busca, bloco) values ' . implode(', ', $valores) . ' on conflict do nothing', $params);
         }
         $this->agruparFamilias($caderno, $base);
         return (int)($base->one('select count(*) as n from diztudo.acervo_itens where arquivo_id = ?', [$caderno['id']])['n'] ?? 0) - $antes;
@@ -167,7 +167,7 @@ final class ItensRepository
         foreach ($porBase as $baseId => $nums) {
             $b = $this->bases->db($baseId);
             if (!$b) continue;
-            foreach ($b->query("select i.id, i.familia, i.banca, i.evento, i.ano, i.disciplina, i.assunto, i.enunciado, i.alternativas::text as alternativas,
+            foreach ($b->query("select i.id, i.familia, i.banca, i.evento, i.ano, i.disciplina, i.assunto, i.bloco, i.enunciado, i.alternativas::text as alternativas,
                     i.contexto, x.texto as base, i.gabarito
                   from diztudo.acervo_itens i left join diztudo.acervo_bases x on x.id = i.base_id
                  where i.id = any(?::bigint[])", ['{' . implode(',', $nums) . '}']) as $l) {

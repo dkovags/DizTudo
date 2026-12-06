@@ -42,7 +42,7 @@ final class RegrasConsultaAcervo
 
     /**
      * Filtros da incidência: banca (obrigatória), período em anos (vazio = todo o acervo) e disciplina (código).
-     * @return array{banca:string, desde:?int, anos:?int, disciplina:?string}
+     * @return array{banca:string, desde:?int, anos:?int, disciplina:?string, bloco:?string}
      */
     public static function filtrosIncidencia(array $q, int $anoAtual): array
     {
@@ -51,10 +51,12 @@ final class RegrasConsultaAcervo
         $anos = (string)($q['anos'] ?? '');
         if ($anos !== '' && !in_array((int)$anos, self::PERIODOS, true)) throw new ErroValidacao('Período deve ser 1, 2, 3, 5 ou 10 anos.');
         $disc = (string)($q['disciplina'] ?? '');
-        if ($disc !== '' && !isset(RegrasQuestoes::DISCIPLINAS[$disc])) throw new ErroValidacao('Disciplina desconhecida.');
+        if ($disc !== '' && !isset(RegrasQuestoes::disciplinas()[$disc])) throw new ErroValidacao('Disciplina desconhecida.');
+        $bloco = (string)($q['bloco'] ?? '');
+        if ($bloco !== '' && !in_array($bloco, RegrasQuestoes::BLOCOS, true)) throw new ErroValidacao('Bloco deve ser basicos, especificos, especializados ou complementares.');
         // "últimos N anos" = o ano atual e os N - 1 anteriores (o acervo guarda o ano do concurso, não o mês)
         return ['banca' => $banca, 'anos' => $anos === '' ? null : (int)$anos, 'desde' => $anos === '' ? null : $anoAtual - (int)$anos + 1,
-            'disciplina' => $disc === '' ? null : $disc];
+            'disciplina' => $disc === '' ? null : $disc, 'bloco' => $bloco === '' ? null : $bloco];
     }
 
     public const CRITERIOS = ['recorrentes', 'assuntos'];
@@ -67,11 +69,11 @@ final class RegrasConsultaAcervo
     public static function filtrosCaderno(array $q, int $anoAtual): array
     {
         $base = self::filtrosIncidencia($q, $anoAtual);
-        if ($base['disciplina'] === null || !isset(RegrasQuestoes::ASSUNTOS[$base['disciplina']])) {
+        if ($base['disciplina'] === null || !isset(RegrasQuestoes::assuntos()[$base['disciplina']])) {
             throw new ErroValidacao('Por enquanto o caderno funciona para Língua Portuguesa, Direito Constitucional e Direito Administrativo.');
         }
         $assunto = (string)($q['assunto'] ?? '');
-        if ($assunto !== '' && !isset(RegrasQuestoes::ASSUNTOS[$base['disciplina']][$assunto])) throw new ErroValidacao('Assunto desconhecido.');
+        if ($assunto !== '' && !isset(RegrasQuestoes::assuntos()[$base['disciplina']][$assunto])) throw new ErroValidacao('Assunto desconhecido.');
         $criterio = (string)($q['criterio'] ?? 'assuntos');
         if (!in_array($criterio, self::CRITERIOS, true)) throw new ErroValidacao('Critério deve ser "recorrentes" ou "assuntos".');
         return ['banca' => $base['banca'], 'disciplina' => $base['disciplina'], 'assunto' => $assunto ?: null, 'desde' => $base['desde'],

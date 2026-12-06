@@ -25,7 +25,7 @@ final class QuestoesRepository
         if (!$bancas) return [];
         $lista = implode(', ', array_map(fn($b) => "'$b'", $bancas));
         return $this->db->query(
-            "select a.id, a.banca, a.evento, a.descricao, e.ano from diztudo.acervo_arquivos a
+            "select a.id, a.banca, a.evento, a.descricao, a.nome_arquivo, e.ano from diztudo.acervo_arquivos a
                join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
              where a.banca in ($lista) and a.tipo = 'prova_objetiva' and a.status = 'extraido'
                and a.questoes_status is null and a.questoes_tentativas < 3
@@ -54,10 +54,10 @@ final class QuestoesRepository
                 $valores = [];
                 $params = [];
                 foreach ($lote as $q) {
-                    $valores[] = '(?, ?, ?, ?, ?, ?, ?, ?)';
-                    array_push($params, $caderno['id'], $q['n'], $caderno['banca'], $caderno['evento'], $caderno['ano'], $q['hash'], $q['disciplina'], $q['assunto']);
+                    $valores[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?)';
+                    array_push($params, $caderno['id'], $q['n'], $caderno['banca'], $caderno['evento'], $caderno['ano'], $q['hash'], $q['disciplina'], $q['assunto'], $q['bloco'] ?? null);
                 }
-                $base->execute('insert into diztudo.acervo_questoes (arquivo_id, numero, banca, evento, ano, hash, disciplina, assunto) values ' . implode(', ', $valores), $params);
+                $base->execute('insert into diztudo.acervo_questoes (arquivo_id, numero, banca, evento, ano, hash, disciplina, assunto, bloco) values ' . implode(', ', $valores), $params);
             }
         });
         $resumo = $this->resumoDoConcurso($base, (string)$caderno['banca'], (string)$caderno['evento']);
@@ -69,12 +69,12 @@ final class QuestoesRepository
         });
     }
 
-    /** Questões distintas do concurso por disciplina e assunto, lidas da base. @return list<array{disciplina:string, assunto:string, n:int}> */
+    /** Questões distintas do concurso por disciplina, assunto e bloco, lidas da base. @return list<array{disciplina:string, assunto:string, bloco:string, n:int}> */
     public function resumoDoConcurso(Database $base, string $banca, string $evento): array
     {
-        return array_map(fn($l) => ['disciplina' => (string)$l['disciplina'], 'assunto' => (string)$l['assunto'], 'n' => (int)$l['n']], $base->query(
-            "select disciplina, coalesce(assunto, '') as assunto, count(distinct hash) as n from diztudo.acervo_questoes
-              where banca = ? and evento = ? and disciplina is not null group by disciplina, coalesce(assunto, '')", [$banca, $evento]));
+        return array_map(fn($l) => ['disciplina' => (string)$l['disciplina'], 'assunto' => (string)$l['assunto'], 'bloco' => (string)$l['bloco'], 'n' => (int)$l['n']], $base->query(
+            "select disciplina, coalesce(assunto, '') as assunto, coalesce(bloco, '') as bloco, count(distinct hash) as n from diztudo.acervo_questoes
+              where banca = ? and evento = ? and disciplina is not null group by disciplina, coalesce(assunto, ''), coalesce(bloco, '')", [$banca, $evento]));
     }
 
     /** Substitui o resumo de incidência de um concurso no banco central. */
@@ -84,8 +84,8 @@ final class QuestoesRepository
         foreach (array_chunk($resumo, 100) as $lote) {
             $valores = [];
             $params = [];
-            foreach ($lote as $l) { $valores[] = '(?, ?, ?, ?, ?, ?)'; array_push($params, $banca, $evento, $ano, $l['disciplina'], $l['assunto'], $l['n']); }
-            $db->execute('insert into diztudo.acervo_incidencia (banca, evento, ano, disciplina, assunto, questoes) values ' . implode(', ', $valores), $params);
+            foreach ($lote as $l) { $valores[] = '(?, ?, ?, ?, ?, ?, ?)'; array_push($params, $banca, $evento, $ano, $l['disciplina'], $l['assunto'], $l['bloco'] ?? '', $l['n']); }
+            $db->execute('insert into diztudo.acervo_incidencia (banca, evento, ano, disciplina, assunto, bloco, questoes) values ' . implode(', ', $valores), $params);
         }
     }
 
@@ -114,21 +114,24 @@ final class QuestoesRepository
     /**
      * Incidência por disciplina e assunto numa banca e período, pelo resumo do banco central. Questões iguais no mesmo
      * concurso contam uma vez.
-     * @return array{questoes:int, cadernos:int, concursos:int, anos:array{0:?int,1:?int}, linhas:list<array{disciplina:string, assunto:?string, n:int}>}
+     * @return array{questoes:int, cadernos:int, concursos:int, blocos:list<array{bloco:?string,n:int}>, anos:array{0:?int,1:?int}, linhas:list<array{disciplina:string, assunto:?string, n:int}>}
      */
-    public function incidencia(string $banca, ?int $desde, ?string $disciplina): array
+    public function incidencia(string $banca, ?int $desde, ?string $disciplina, ?string $bloco = null): array
     {
         $params = [$banca];
         $onde = 'banca = ?';
         if ($desde !== null) { $onde .= ' and ano >= ?'; $params[] = $desde; }
         if ($disciplina !== null) { $onde .= ' and disciplina = ?'; $params[] = $disciplina; }
+        if ($bloco !== null) { $onde .= ' and bloco = ?'; $params[] = $bloco; }
         $linhas = $this->db->query("select disciplina, nullif(assunto, '') as assunto, sum(questoes) as n from diztudo.acervo_incidencia
             where $onde group by disciplina, assunto order by n desc", $params);
         $tot = $this->db->one("select coalesce(sum(questoes), 0) as questoes, count(distinct evento) as concursos, min(ano) as de, max(ano) as ate
             from diztudo.acervo_incidencia where $onde", $params);
         $cad = $this->db->one("select count(*) as n from diztudo.acervo_arquivos a where a.questoes_status = 'classificado'
             and a.evento in (select distinct evento from diztudo.acervo_incidencia where $onde) and a.banca = ?", array_merge($params, [$banca]));
+        $porBloco = $this->db->query("select nullif(bloco, '') as bloco, sum(questoes) as n from diztudo.acervo_incidencia where $onde group by bloco order by n desc", $params);
         return ['questoes' => (int)($tot['questoes'] ?? 0), 'cadernos' => (int)($cad['n'] ?? 0), 'concursos' => (int)($tot['concursos'] ?? 0),
+            'blocos' => array_map(fn($l) => ['bloco' => $l['bloco'], 'n' => (int)$l['n']], $porBloco),
             'anos' => [$tot['de'] !== null ? (int)$tot['de'] : null, $tot['ate'] !== null ? (int)$tot['ate'] : null],
             'linhas' => array_map(fn($l) => ['disciplina' => (string)$l['disciplina'], 'assunto' => $l['assunto'], 'n' => (int)$l['n']], $linhas)];
     }

@@ -74,9 +74,9 @@ final class BasesService
     /** Copia, confere e só então apaga da origem. @return array{0:int,1:int} questões e itens movidos */
     public function moverConcurso(string $banca, string $evento, Database $origem, string $destinoId, Database $destino): array
     {
-        $questoes = $origem->query('select arquivo_id, numero, banca, evento, ano, hash, disciplina, assunto from diztudo.acervo_questoes
+        $questoes = $origem->query('select arquivo_id, numero, banca, evento, ano, hash, disciplina, assunto, bloco from diztudo.acervo_questoes
             where banca = ? and evento = ? order by arquivo_id, numero', [$banca, $evento]);
-        $itens = $origem->query("select i.arquivo_id, i.numero, i.banca, i.evento, i.ano, i.hash, i.disciplina, i.assunto, i.enunciado,
+        $itens = $origem->query("select i.arquivo_id, i.numero, i.banca, i.evento, i.ano, i.hash, i.disciplina, i.assunto, i.bloco, i.enunciado,
                 i.alternativas::text as alternativas, i.contexto, i.gabarito, i.busca, i.familia, b.hash as base_hash, b.texto as base_texto
               from diztudo.acervo_itens i left join diztudo.acervo_bases b on b.id = i.base_id
              where i.banca = ? and i.evento = ? order by i.arquivo_id, i.numero", [$banca, $evento]);
@@ -85,9 +85,9 @@ final class BasesService
             foreach (array_chunk($questoes, 100) as $lote) {
                 $v = [];
                 $p = [];
-                foreach ($lote as $q) { $v[] = '(?, ?, ?, ?, ?, ?, ?, ?)'; array_push($p, $q['arquivo_id'], $q['numero'], $q['banca'], $q['evento'], $q['ano'], $q['hash'], $q['disciplina'], $q['assunto']); }
-                $destino->execute('insert into diztudo.acervo_questoes (arquivo_id, numero, banca, evento, ano, hash, disciplina, assunto) values ' . implode(', ', $v)
-                    . ' on conflict (arquivo_id, numero) do update set hash = excluded.hash, disciplina = excluded.disciplina, assunto = excluded.assunto, ano = excluded.ano', $p);
+                foreach ($lote as $q) { $v[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?)'; array_push($p, $q['arquivo_id'], $q['numero'], $q['banca'], $q['evento'], $q['ano'], $q['hash'], $q['disciplina'], $q['assunto'], $q['bloco']); }
+                $destino->execute('insert into diztudo.acervo_questoes (arquivo_id, numero, banca, evento, ano, hash, disciplina, assunto, bloco) values ' . implode(', ', $v)
+                    . ' on conflict (arquivo_id, numero) do update set hash = excluded.hash, disciplina = excluded.disciplina, assunto = excluded.assunto, ano = excluded.ano, bloco = excluded.bloco', $p);
             }
         });
         $baseIds = [];
@@ -101,13 +101,13 @@ final class BasesService
                 $v = [];
                 $p = [];
                 foreach ($lote as $i) {
-                    $v[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)';
+                    $v[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)';
                     array_push($p, $i['arquivo_id'], $i['numero'], $i['banca'], $i['evento'], $i['ano'], $i['hash'], $i['disciplina'], $i['assunto'], $i['enunciado'],
-                        $i['alternativas'], $i['contexto'], $i['base_hash'] !== null ? $baseIds[$i['base_hash']] : null, $i['gabarito'], $i['busca'], $i['familia']);
+                        $i['alternativas'], $i['contexto'], $i['base_hash'] !== null ? $baseIds[$i['base_hash']] : null, $i['gabarito'], $i['busca'], $i['familia'], $i['bloco']);
                 }
                 $destino->execute('insert into diztudo.acervo_itens (arquivo_id, numero, banca, evento, ano, hash, disciplina, assunto, enunciado, alternativas,
-                    contexto, base_id, gabarito, busca, familia) values ' . implode(', ', $v) . ' on conflict (arquivo_id, numero) do update
-                    set gabarito = excluded.gabarito, familia = excluded.familia, assunto = excluded.assunto, base_id = excluded.base_id', $p);
+                    contexto, base_id, gabarito, busca, familia, bloco) values ' . implode(', ', $v) . ' on conflict (arquivo_id, numero) do update
+                    set gabarito = excluded.gabarito, familia = excluded.familia, assunto = excluded.assunto, base_id = excluded.base_id, bloco = excluded.bloco', $p);
             }
         });
         // 2. conferência: mesmas linhas, mesmo conteúdo, nas duas bases
@@ -130,10 +130,10 @@ final class BasesService
     }
 
     private const SOMA_QUESTOES = "select count(*) as n, md5(coalesce(string_agg(arquivo_id || ':' || numero || ':' || hash || ':' || coalesce(disciplina, '')
-        || ':' || coalesce(assunto, '') || ':' || coalesce(ano::text, ''), '|' order by arquivo_id, numero), '')) as h
+        || ':' || coalesce(assunto, '') || ':' || coalesce(ano::text, '') || ':' || coalesce(bloco, ''), '|' order by arquivo_id, numero), '')) as h
         from diztudo.acervo_questoes where banca = ? and evento = ?";
     private const SOMA_ITENS = "select count(*) as n, md5(coalesce(string_agg(i.arquivo_id || ':' || i.numero || ':' || i.hash || ':' || md5(i.enunciado)
-        || ':' || md5(i.alternativas::text) || ':' || coalesce(i.gabarito, '') || ':' || coalesce(i.familia::text, '') || ':' || coalesce(md5(b.texto), ''),
+        || ':' || md5(i.alternativas::text) || ':' || coalesce(i.gabarito, '') || ':' || coalesce(i.familia::text, '') || ':' || coalesce(md5(b.texto), '') || ':' || coalesce(i.bloco, ''),
         '|' order by i.arquivo_id, i.numero), '')) as h
         from diztudo.acervo_itens i left join diztudo.acervo_bases b on b.id = i.base_id where i.banca = ? and i.evento = ?";
 }

@@ -77,6 +77,8 @@ $repo = new AcervoRepository($db);
 @file_put_contents(__DIR__ . '/../acervo_disparar.txt', implode("\n", array_values($disparar)));
 // Texto extraído (editais, provas e gabaritos) no armazenamento, ao lado do PDF; acervo.editais_no_armazenamento = false mantém os editais no banco.
 $repo->usarArmazenamento($armazenamentos, (bool)$config->get('acervo.editais_no_armazenamento', true));
+// Disciplinas e assuntos do banco (migração 015); sem as tabelas, as constantes de RegrasQuestoes.
+\DizTudo\Domain\RegrasQuestoes::usarTaxonomia(fn() => (new \DizTudo\Repository\TaxonomiaRepository($db))->carregar());
 // Questões nas bases das bancas (registro no banco central, conexões em 'questoes_bases' no config.php).
 $basesQ = BasesQuestoes::doConfig($config, $db);
 $pdf = ExtratorPdf::doServidor();

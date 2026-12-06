@@ -40,8 +40,12 @@ $migracao = function (string $arq): array {
     return array_values(array_filter($cmds, fn($c) => $c !== '' && !preg_match('/^(begin|commit)$/i', $c)));
 };
 foreach ($migracao(__DIR__ . '/../migrations/014_questoes_bases.sql') as $c) $central->execute($c);
+foreach ($migracao(__DIR__ . '/../migrations/015_taxonomia_e_editais.sql') as $c) $central->execute($c);
 $central->execute("update diztudo.questoes_bases set situacao = 'cheia' where id not in ('cebraspe', 'cebraspe_antigas')");
-foreach ([$a, $b] as $base) { foreach ($migracao(__DIR__ . '/../migrations/bancas/001_questoes.sql') as $c) $base->execute($c); }
+foreach ([$a, $b] as $base) {
+    foreach ($migracao(__DIR__ . '/../migrations/bancas/001_questoes.sql') as $c) $base->execute($c);
+    foreach ($migracao(__DIR__ . '/../migrations/bancas/002_bloco.sql') as $c) $base->execute($c);
+}
 
 $conexoes = ['cebraspe' => $a, 'cebraspe_antigas' => $b];
 $bases = new BasesQuestoes(fn() => $central->query('select id, bancas, papel, janela_anos, ano_inicio, ano_fim, situacao from diztudo.questoes_bases'),
@@ -67,7 +71,8 @@ $caderno = function (int $id, string $ev, int $ano, array $variacao) use ($centr
     [$baseId, $base] = $bases->paraGravar('cebraspe', $ano);
     $qs = [];
     foreach ([['con', 'c01'], ['adm', 'a01'], ['por', 'p01']] as $k => [$d, $as]) $qs[] = ['n' => $k + 1, 'hash' => "h$ev$k", 'disciplina' => $d, 'assunto' => $as,
-        'enunciado' => $enun[$k] . $variacao[$k], 'alternativas' => [], 'contexto' => null, 'base' => $k === 2 ? 'Texto-base comum sobre crase' : '', 'gabarito' => 'C'];
+        'enunciado' => $enun[$k] . $variacao[$k], 'alternativas' => [], 'contexto' => null, 'base' => $k === 2 ? 'Texto-base comum sobre crase' : '', 'gabarito' => 'C',
+        'bloco' => $k === 1 ? 'especificos' : 'basicos'];
     $qr->gravar($c, $qs, $baseId, $base);
     $ir->gravar($c, $qs, $base);
     return $baseId;
@@ -86,6 +91,23 @@ ok($fam($a, 'E24', 'con') !== $fam($a, 'E24', 'adm'), 'famílias diferentes para
 $inc = $qr->incidencia('cebraspe', null, null);
 igual2([$inc['questoes'], $inc['concursos'], $inc['cadernos'], $inc['anos']], [9, 3, 3, [2016, 2024]], 'incidência pelo resumo do central');
 igual2($qr->incidencia('cebraspe', 2020, 'con')['questoes'], 1, 'incidência filtrada por ano e disciplina');
+igual2($qr->incidencia('cebraspe', null, null)['blocos'], [['bloco' => 'basicos', 'n' => 6], ['bloco' => 'especificos', 'n' => 3]], 'incidência por bloco');
+igual2($qr->incidencia('cebraspe', null, null, 'especificos')['linhas'][0]['disciplina'] ?? null, 'adm', 'incidência filtrada por bloco');
+// taxonomia e estrutura do edital no central
+$tx = new \DizTudo\Repository\TaxonomiaRepository($central);
+[$dTx, $aTx] = $tx->carregar();
+ok(count($dTx) === count(\DizTudo\Domain\RegrasQuestoes::DISCIPLINAS) && isset($aTx['por']['p09']) && ($tx->paraReconhecer()['inf']['apelidos'][0] ?? '') === 'informatica', 'taxonomia carregada do banco (todas as disciplinas, assuntos, apelidos)');
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status) values (90, 'cebraspe', 'E24', 'edital_abertura', 'edital', 'extraido')");
+$er = new \DizTudo\Repository\EditaisRepository($central);
+$estr = \DizTudo\Domain\RegrasEdital::estrutura(['cargo' => 'Analista Judiciário', 'disciplinas' => [
+    ['nome' => 'Língua Portuguesa', 'bloco' => 'basicos', 'nomeBloco' => 'Conhecimentos Básicos', 'questoes' => 20, 'topicos' => ['Crase']],
+    ['nome' => 'Noções de Direito Administrativo', 'bloco' => 'especificos', 'questoes' => 30, 'topicos' => ['Atos', 'Licitações']]]], $tx->paraReconhecer());
+$er->gravar('90', $estr);
+$er->gravar('90', $estr);   // regravar substitui
+$lida = $er->buscar('90', 'analista judiciario');
+igual2([count($lida['blocos']), $lida['blocos'][1]['conteudos'][0]['disciplina'], $lida['blocos'][1]['conteudos'][0]['topicos'], (int)$central->one('select count(*) as n from diztudo.edital_blocos')['n']],
+    [2, 'adm', ['Atos', 'Licitações'], 2], 'estrutura do edital gravada, reconhecida e lida pela chave do cargo');
+igual2($er->buscar('90', 'Outro cargo'), null, 'cargo sem estrutura gravada');
 igual2(array_map(fn($x) => round($x, 2), $qr->pesosAssuntos('cebraspe', 'por', null)), ['p01' => 1.0], 'pesos dos assuntos pelo resumo');
 igual2($central->one("select questoes_base from diztudo.acervo_arquivos where id = 1")['questoes_base'], 'cebraspe_antigas', 'central sabe a base de cada caderno');
 
@@ -113,6 +135,7 @@ igual2([$rot['concursos'], $rot['questoes'], $rot['itens'], $rot['falhas']], [1,
 igual2((int)$a->one("select count(*) as n from diztudo.acervo_itens where evento = 'E17'")['n'], 0, 'rotação: apagado da principal só depois da cópia');
 igual2((int)$b->one("select count(*) as n from diztudo.acervo_itens where evento = 'E17'")['n'], 3, 'rotação: itens na auxiliar');
 igual2($fam($b, 'E17', 'con'), $famAntes, 'rotação: família preservada');
+igual2($b->one("select bloco from diztudo.acervo_questoes where evento = 'E17' and disciplina = 'adm'")['bloco'], 'especificos', 'rotação: bloco preservado');
 igual2($central->one("select questoes_base from diztudo.acervo_arquivos where id = 2")['questoes_base'], 'cebraspe_antigas', 'rotação: central aponta para a auxiliar');
 $cand2 = $ir->candidatas('cebraspe', 'con', null, null, 10);
 igual2([count($cand2), $cand2[0]['freq']], [1, 3], 'depois da rotação, a família continua com 3 concursos');

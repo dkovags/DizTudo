@@ -78,6 +78,20 @@ base sem conexão fica de fora. As tabelas de cada base vêm de `migrations/banc
   `php bin/acervo.php bases` mede o tamanho de cada base (alerta acima de 850 MB); a tarefa da Cebraspe mede uma vez por dia.
 - Testes com Postgres local: `DIZTUDO_TESTE_PG='postgresql://postgres@127.0.0.1:5433' php tests/bases_integracao.php`.
 
+## Disciplinas, assuntos, blocos e estrutura dos editais
+
+- `diztudo.disciplinas` e `diztudo.assuntos` (migração 015) são a taxonomia da classificação; o código lê do banco
+  (`RegrasQuestoes::disciplinas()` e `assuntos()`) e usa as constantes como reserva. `apelidos` ajudam a reconhecer o
+  nome que o edital dá à disciplina (`RegrasEdital::reconhecer`).
+- Bloco de conhecimento (`basicos`, `especificos`, `especializados`, `complementares`): cada questão recebe o bloco do
+  último título "CONHECIMENTOS ..." antes dela no caderno ou, sem título, o do arquivo (Cebraspe: `_CB1_`/`_CG1_` = básicos,
+  `_001_01` = específicos). Fica em `acervo_questoes.bloco` e `acervo_itens.bloco` nas bases (`migrations/bancas/002_bloco.sql`)
+  e em `acervo_incidencia.bloco` no central; `GET /acervo/incidencia?bloco=` filtra e a resposta traz `blocos`.
+- Estrutura dos editais: `edital_cargos` → `edital_blocos` → `edital_conteudos` (disciplina reconhecida, nome do
+  edital, questões, tópicos). A interface extrai com a IA (agora com bloco e nome do bloco) e grava com
+  `POST /acervo/editais/{id}/estrutura`; `GET /acervo/editais/{id}?cargo=` devolve a estrutura já gravada para o cargo,
+  e a interface a usa sem gastar IA.
+
 ## Texto extraído no armazenamento
 
 Cada arquivo tem `tipo` (lista fechada no banco) e `categoria` (`edital`, `prova`, `gabarito` ou `outro`), preenchida pelo

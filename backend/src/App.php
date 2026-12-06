@@ -31,6 +31,9 @@ use DizTudo\Repository\UsoIaRepository;
 use DizTudo\Repository\UsuarioRepository;
 use DizTudo\Repository\AcervoConsultaRepository;
 use DizTudo\Repository\AcervoRepository;
+use DizTudo\Repository\EditaisRepository;
+use DizTudo\Repository\TaxonomiaRepository;
+use DizTudo\Domain\RegrasQuestoes;
 use DizTudo\Infra\Armazenamento\Depositos;
 use DizTudo\Repository\QuestoesRepository;
 use DizTudo\Controller\AcervoController;
@@ -73,8 +76,11 @@ final class App
         // questões nas bases das bancas (registro no central, conexões no config.php; tudo sob demanda)
         $basesQ = BasesQuestoes::doConfig($config, $db);
         $questoesRepo = new QuestoesRepository($db, $basesQ);
+        // disciplinas e assuntos do banco (migração 015), lidos só quando alguém precisar; sem as tabelas, as constantes
+        RegrasQuestoes::usarTaxonomia(fn() => (new TaxonomiaRepository($db))->carregar());
         $acervoC = new AcervoController(new AcervoConsultaRepository($db, $acervoRepo), $questoesRepo,
-            new \DizTudo\Application\CadernoService(new \DizTudo\Repository\ItensRepository($db, $basesQ), $questoesRepo));
+            new \DizTudo\Application\CadernoService(new \DizTudo\Repository\ItensRepository($db, $basesQ), $questoesRepo),
+            new EditaisRepository($db), new TaxonomiaRepository($db));
 
         $backupC = new BackupController($config, dirname(__DIR__) . '/config', new BackupRepository($db));
 
@@ -93,6 +99,7 @@ final class App
         $r->add('POST', '/ia', [$iaC, 'responder']);
         $r->add('GET', '/acervo/concursos', [$acervoC, 'concursos']);
         $r->add('GET', '/acervo/editais/{id}', [$acervoC, 'edital']);
+        $r->add('POST', '/acervo/editais/{id}/estrutura', [$acervoC, 'gravarEstrutura']);
         $r->add('GET', '/acervo/incidencia', [$acervoC, 'incidencia']);
         $r->add('GET', '/acervo/caderno', [$acervoC, 'caderno']);
         $r->add('GET', '/backup/dropbox', [$backupC, 'situacao']);

@@ -48,6 +48,9 @@ final class ClassificacaoService
                 $log("questões: caderno $id sem questões reconhecíveis (" . count($lista) . ')');
                 continue;
             }
+            // bloco de conhecimento de cada questão (títulos do caderno ou nome do arquivo)
+            $blocos = RegrasQuestoes::blocos((string)$texto, $lista, (string)($c['nome_arquivo'] ?? ''), (string)($c['descricao'] ?? ''));
+            foreach ($lista as $k => $q) $lista[$k]['bloco'] = $blocos[$q['n']] ?? null;
             $conhecidas = $this->questoes->conhecidas($base, (string)$c['banca'], (string)$c['evento']);
             $faltam = [];
             foreach ($lista as $k => $q) {
@@ -76,13 +79,14 @@ final class ClassificacaoService
                 $log("questões: caderno $id: " . $e->getMessage());
                 continue;
             }
-            $this->questoes->gravar($c, array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'], 'assunto' => $q['assunto']], $lista),
+            $this->questoes->gravar($c, array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'], 'assunto' => $q['assunto'],
+                'bloco' => $q['bloco'] ?? null], $lista),
                 $baseId, $base);
             $r['cadernos']++;
             $r['questoes'] += count($lista);
             // piloto do caderno de questões: guarda o texto das questões das disciplinas com assuntos, com o gabarito se já houver
             if ($this->itens) {
-                $doPiloto = array_values(array_filter($lista, fn($q) => isset(RegrasQuestoes::ASSUNTOS[$q['disciplina'] ?? ''])));
+                $doPiloto = array_values(array_filter($lista, fn($q) => isset(RegrasQuestoes::assuntos()[$q['disciplina'] ?? ''])));
                 if ($doPiloto) {
                     $resp = $this->gabarito($c, array_column($lista, 'n'));
                     foreach ($doPiloto as $k => $q) $doPiloto[$k]['gabarito'] = $resp[$q['n']] ?? null;

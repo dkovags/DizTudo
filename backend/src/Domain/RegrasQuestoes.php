@@ -59,11 +59,100 @@ final class RegrasQuestoes
         ],
     ];
 
+    /** Blocos de conhecimento de uma prova ou edital. */
+    public const BLOCOS = ['basicos', 'especificos', 'especializados', 'complementares'];
+
+    /** @var array{0:array<string,string>,1:array<string,array<string,string>>}|\Closure|null taxonomia do banco (ou função que a lê) */
+    private static array|\Closure|null $taxonomia = null;
+
+    /**
+     * Usa a taxonomia do banco (diztudo.disciplinas e diztudo.assuntos) no lugar das constantes, que ficam como reserva.
+     * Aceita uma função, chamada só quando alguém precisar da taxonomia; se ela falhar ou voltar vazia, valem as constantes.
+     * @param \Closure(): array{0:array<string,string>,1:array<string,array<string,string>>}|array|null $t
+     */
+    public static function usarTaxonomia(array|\Closure|null $t): void
+    {
+        self::$taxonomia = $t;
+    }
+
+    /** @return array{0:array<string,string>,1:array<string,array<string,string>>} */
+    private static function taxonomia(): array
+    {
+        if (self::$taxonomia instanceof \Closure) {
+            try { $t = (self::$taxonomia)(); } catch (\Throwable) { $t = null; }
+            self::$taxonomia = is_array($t) && !empty($t[0]) ? $t : [self::DISCIPLINAS, self::ASSUNTOS];
+        }
+        return self::$taxonomia ?? [self::DISCIPLINAS, self::ASSUNTOS];
+    }
+
+    /** Disciplinas em uso (código => nome). @return array<string,string> */
+    public static function disciplinas(): array
+    {
+        return self::taxonomia()[0];
+    }
+
+    /** Assuntos em uso (disciplina => código => nome); só as disciplinas com lista de assuntos. @return array<string,array<string,string>> */
+    public static function assuntos(): array
+    {
+        return self::taxonomia()[1];
+    }
+
     /** Separa um caderno conforme o formato da banca. @return list<array{n:int, texto:string, contexto:string}> */
     public static function separar(string $banca, string $texto): array
     {
         $texto = self::limpar($texto);
         return $banca === 'cebraspe' ? self::separarCertoErrado($texto) : self::separarMultipla($texto);
+    }
+
+    /**
+     * Bloco de conhecimento de cada questão de um caderno (número => bloco ou null):
+     *  1. títulos dentro do caderno ("CONHECIMENTOS BÁSICOS", "Conhecimentos Específicos", "PARTE II – CONHECIMENTOS
+     *     ESPECIALIZADOS"...): cada questão fica com o último título antes dela;
+     *  2. sem título antes da questão, o bloco do arquivo, pelo nome (Cebraspe: _CB1_, _CG1_ = básicos; _001_01 = cargo,
+     *     específicos) ou pela descrição.
+     * @param list<array{n:int, pos?:int}> $questoes saída de separar() para o mesmo texto
+     * @return array<int, ?string>
+     */
+    public static function blocos(string $texto, array $questoes, string $nomeArquivo = '', string $descricao = ''): array
+    {
+        $t = self::limpar($texto);
+        preg_match_all('/(?:^|\n)[ \t]*(?:PARTE[ \t]+[IVX]+[ \t]*[–:\-]?[ \t]*)?CONHECIMENTOS[ \t]+(B[ÁA]SICOS|GERAIS|COMUNS|ESPEC[ÍI]FICOS|ESPECIALIZADOS|COMPLEMENTARES)\b([^\n]{0,40})(?=\n|$)/iu',
+            $t, $m, PREG_OFFSET_CAPTURE);
+        $titulos = [];
+        foreach ($m[1] as $k => [$nome, $pos]) {
+            if (preg_match('/\b(e|ou)\b\s+(espec|b[áa]s|gera|comp)/iu', $m[2][$k][0])) continue;   // "básicos e específicos" (instruções da capa)
+            $titulos[] = [$pos, self::blocoDoNome($nome)];
+        }
+        $doArquivo = self::blocoDoArquivo($nomeArquivo, $descricao);
+        $r = [];
+        foreach ($questoes as $q) {
+            $b = null;
+            foreach ($titulos as [$pos, $nome]) if (isset($q['pos']) && $pos < $q['pos']) $b = $nome;
+            $r[(int)$q['n']] = $b ?? $doArquivo;
+        }
+        return $r;
+    }
+
+    /** Bloco pelo nome ou pela descrição do arquivo. */
+    public static function blocoDoArquivo(string $nomeArquivo, string $descricao): ?string
+    {
+        if (preg_match('/_C[BG]\d+_/i', $nomeArquivo)) return 'basicos';
+        if (preg_match('/_\d{3}_\d{2}[_.]/', $nomeArquivo)) return 'especificos';
+        if (preg_match('/conhecimentos\s+(b[áa]sicos|gerais|comuns|espec[íi]ficos|especializados|complementares)/iu', $descricao, $x)) return self::blocoDoNome($x[1]);
+        return null;
+    }
+
+    /** "Básicos", "Gerais", "Comuns" => basicos; "Específicos" => especificos; etc. */
+    public static function blocoDoNome(string $nome): ?string
+    {
+        $n = self::dobrarTexto($nome);
+        return match (true) {
+            str_starts_with($n, 'basic'), str_starts_with($n, 'gera'), str_starts_with($n, 'comu') => 'basicos',
+            str_starts_with($n, 'especific') => 'especificos',
+            str_starts_with($n, 'especializ') => 'especializados',
+            str_starts_with($n, 'complementar') => 'complementares',
+            default => null,
+        };
     }
 
     /** Tira cabeçalhos e rodapés de página repetidos, quebras de página e espaços estranhos. */
@@ -103,7 +192,7 @@ final class RegrasQuestoes
             $bloco = substr($t, $pos, $fim - $pos);
             $partes = preg_split("/\n\s*\n/", $bloco, 2);
             $item = self::uma_linha((string)preg_replace('/^\d{1,3}\s+/', '', $partes[0]));
-            $itens[] = ['n' => $n, 'texto' => $item, 'enunciado' => $item, 'alternativas' => [], 'contexto' => $contexto, 'base' => $base];
+            $itens[] = ['n' => $n, 'texto' => $item, 'enunciado' => $item, 'alternativas' => [], 'contexto' => $contexto, 'base' => $base, 'pos' => $pos];
             if (isset($partes[1]) && ($c = self::comando($partes[1])) !== '') {   // novo comando (e talvez novo texto-base) para os próximos
                 $contexto = $c;
                 $nova = self::base($partes[1]);
@@ -142,7 +231,7 @@ final class RegrasQuestoes
             $proxSecao = self::secao($bloco, true);
             $corpoQ = $proxSecao !== '' ? mb_substr($bloco, 0, max(0, mb_strrpos($bloco, $proxSecao) ?: mb_strlen($bloco))) : $bloco;
             [$enunciado, $alternativas, $resto] = self::alternativas($corpoQ);
-            $itens[] = ['n' => $n, 'texto' => self::uma_linha($corpoQ), 'enunciado' => $enunciado, 'alternativas' => $alternativas, 'contexto' => $secao, 'base' => $base];
+            $itens[] = ['n' => $n, 'texto' => self::uma_linha($corpoQ), 'enunciado' => $enunciado, 'alternativas' => $alternativas, 'contexto' => $secao, 'base' => $base, 'pos' => $ini];
             if ($proxSecao !== '') { $secao = $proxSecao; $base = ''; }
             if (($nova = self::base($resto)) !== '') $base = $nova;
         }
@@ -341,9 +430,10 @@ final class RegrasQuestoes
     /** Pedido à IA para um grupo de questões (já separadas). */
     public static function prompt(string $banca, array $questoes): string
     {
-        $disc = implode('; ', array_map(fn($k, $v) => "$k=$v", array_keys(self::DISCIPLINAS), self::DISCIPLINAS));
+        $disciplinas = self::disciplinas();
+        $disc = implode('; ', array_map(fn($k, $v) => "$k=$v", array_keys($disciplinas), $disciplinas));
         $ass = '';
-        foreach (self::ASSUNTOS as $d => $lista) $ass .= "\n" . self::DISCIPLINAS[$d] . ': ' . implode('; ', array_map(fn($k, $v) => "$k=$v", array_keys($lista), $lista));
+        foreach (self::assuntos() as $d => $lista) $ass .= "\n" . ($disciplinas[$d] ?? $d) . ': ' . implode('; ', array_map(fn($k, $v) => "$k=$v", array_keys($lista), $lista));
         $linhas = [];
         $ultimo = null;
         foreach ($questoes as $q) {
@@ -371,9 +461,9 @@ final class RegrasQuestoes
             if (!is_array($x)) continue;
             $n = (int)($x['n'] ?? 0);
             $d = (string)($x['d'] ?? '');
-            if (!isset($validos[$n]) || !isset(self::DISCIPLINAS[$d])) continue;
+            if (!isset($validos[$n]) || !isset(self::disciplinas()[$d])) continue;
             $a = (string)($x['a'] ?? '');
-            $r[$n] = ['disciplina' => $d, 'assunto' => isset(self::ASSUNTOS[$d][$a]) ? $a : null];
+            $r[$n] = ['disciplina' => $d, 'assunto' => isset(self::assuntos()[$d][$a]) ? $a : null];
         }
         return $r;
     }

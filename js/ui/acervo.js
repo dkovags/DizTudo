@@ -6,6 +6,7 @@ import { $, esc, linkSeguro } from './util.js';
 import { BANCAS } from '../dominio/bancas.js';
 import { isoParaBR, hoje } from '../dominio/datas.js';
 import { escolherConcurso, mudarPrazo, textoFase, normalizarDias, DIAS_PADRAO } from '../dominio/alvo.js';
+import { aplicarEstrutura } from './edital.js';
 
 const NOMES_ACERVO = { ...Object.fromEntries(Object.entries(BANCAS).map(([k, b]) => [k, b.nome])) };
 
@@ -75,8 +76,16 @@ async function escolher(ctx, c) {
   }
   $('acMsg').textContent = 'Lendo o edital do acervo…';
   try {
-    const e = await ctx.api.chamar('GET', '/acervo/editais/' + encodeURIComponent(c.edital));
+    const cargo = S.cargoAlvo || '';
+    const e = await ctx.api.chamar('GET', '/acervo/editais/' + encodeURIComponent(c.edital) + (cargo ? '?cargo=' + encodeURIComponent(cargo) : ''));
     $('bruto').value = e.texto;
+    ctx.editalAcervo = { id: c.edital, cargo };
+    // outro candidato já extraiu este edital para este cargo: usa a estrutura gravada, sem gastar IA
+    if (e.estrutura && aplicarEstrutura(ctx, e.estrutura)) {
+      $('acMsg').textContent = 'Edital carregado com o conteúdo programático já extraído para este cargo. Confira e clique em Aplicar edital.';
+      $('bruto').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     if (ctx.ia.disponivel) {
       $('acMsg').textContent = 'Edital carregado. Extraindo o conteúdo programático com IA…';
       $('extrair').click();

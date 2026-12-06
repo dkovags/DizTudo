@@ -98,23 +98,23 @@ export function montar(ctx) {
     $('arqBtn').disabled = false; $('arq').value = '';
   });
 
+  // texto colado ou enviado à mão deixa de ser o edital do acervo (a estrutura extraída não é gravada para os outros)
+  $('bruto').addEventListener('input', () => { ctx.editalAcervo = null; });
+
   $('extrair').addEventListener('click', async () => {
     const txt = $('bruto').value.trim();
     if (!txt || !ctx.ia.disponivel) return;
     $('extrair').disabled = true; $('extrMsg').textContent = 'Extraindo…';
     try {
       const r = await ctx.ia.extrairEdital(txt, S().cargoAlvo);
-      const ds2 = (r && r.disciplinas) || [];
-      if (!ds2.length) throw 0;
-      $('prog').value = ds2.map(d => `${String(d.nome).replace(/[|:]/g, ' ')} | ${parseInt(d.questoes) || 10}: ${(d.topicos || []).map(t => String(t).replace(/;/g, ',')).join('; ')}`).join('\n');
-      if (r.cargo) $('cargo').value = S().cargo = String(r.cargo);
-      if (BANCAS[r.banca]) $('banca').value = S().banca = r.banca;
-      // concurso já realizado: a data do edital antigo não vale; o plano segue o prazo escolhido
-      const realizado = S().alvo && S().alvo.modo === 'realizados';
-      if (!realizado && /^\d{4}-\d\d-\d\d$/.test(r.dataProva || '') && r.dataProva >= new Date().toISOString().slice(0, 10)) $('prova').value = S().prova = r.dataProva;
-      ctx.salvar();
+      if (!aplicarEstrutura(ctx, r)) throw 0;
+      // edital do acervo: grava a estrutura (com os blocos) para o próximo candidato do mesmo cargo não gastar IA
+      const ea = ctx.editalAcervo;
+      if (ea && ctx.api) {
+        ctx.api.chamar('POST', '/acervo/editais/' + encodeURIComponent(ea.id) + '/estrutura',
+          { cargo: S().cargoAlvo || r.cargo || '', disciplinas: r.disciplinas }).catch(() => {});
+      }
       $('extrMsg').textContent = 'Pronto. Confira o campo acima e clique em Aplicar edital.';
-      estadoAplicar(ctx);
     } catch (e) { $('extrMsg').textContent = 'Não consegui extrair. Tente colar só o anexo de conteúdos.'; }
     $('extrair').disabled = false;
   });
@@ -122,6 +122,25 @@ export function montar(ctx) {
   acervo.montar(ctx);
   incidencia.montar(ctx);
   rBusca(); rLink(); estadoAplicar(ctx);
+}
+
+/**
+ * Preenche o conteúdo programático a partir da estrutura do edital (extraída pela IA ou já gravada no acervo):
+ * {cargo, banca, dataProva, disciplinas:[{nome, bloco, nomeBloco, questoes, topicos}]}. Devolve false se vier vazia.
+ */
+export function aplicarEstrutura(ctx, r) {
+  const S = () => ctx.S;
+  const ds2 = (r && r.disciplinas) || [];
+  if (!ds2.length) return false;
+  $('prog').value = ds2.map(d => `${String(d.nome).replace(/[|:]/g, ' ')} | ${parseInt(d.questoes) || 10}: ${(d.topicos || []).map(t => String(t).replace(/;/g, ',')).join('; ')}`).join('\n');
+  if (r.cargo) $('cargo').value = S().cargo = String(r.cargo);
+  if (BANCAS[r.banca]) $('banca').value = S().banca = r.banca;
+  // concurso já realizado: a data do edital antigo não vale; o plano segue o prazo escolhido
+  const realizado = S().alvo && S().alvo.modo === 'realizados';
+  if (!realizado && /^\d{4}-\d\d-\d\d$/.test(r.dataProva || '') && r.dataProva >= new Date().toISOString().slice(0, 10)) $('prova').value = S().prova = r.dataProva;
+  ctx.salvar();
+  estadoAplicar(ctx);
+  return true;
 }
 
 export function aoMudarIA(ctx) {
