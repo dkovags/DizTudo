@@ -10,8 +10,8 @@ declare(strict_types=1);
 //                                          trava própria: uma tarefa agendada por banca (ou grupo) roda em paralelo
 //   Bancas: cebraspe, fgv e quadrix pelos sites oficiais; fcc, vunesp, funrio e consulplan pelo Estude Grátis;
 //   cesgranrio e ibfc pelos portais oficiais (concursos de 2023 em diante) e pelo Estude Grátis (os anteriores).
-//   php bin/acervo.php backup [segundos] – copia para o Dropbox os PDFs ainda sem cópia (o 'trabalhar' também copia um
-//                                          pouco a cada execução, com trava própria, quando o backup está autorizado)
+//   php bin/acervo.php backup [segundos] – copia para o Dropbox os PDFs ainda sem cópia; com o backup autorizado, o
+//                                          'trabalhar' dispara esta tarefa em segundo plano (trava própria), ao lado da coleta
 //   php bin/acervo.php textos [bancas] [segundos] – leva para o armazenamento os textos ainda guardados no banco (o
 //                                          'trabalhar' de cada banca também leva um pouco a cada execução)
 //   php bin/acervo.php bases | rotacionar – tamanho das bases de questões | passa para a base auxiliar os concursos que
@@ -57,8 +57,16 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
         exec('DIZTUDO_FILHO=1 nohup ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' trabalhar ' . escapeshellarg($b)
             . ' >> ' . escapeshellarg($logB) . ' 2>&1 < /dev/null &');
     }
+    // backup no Dropbox em processo próprio, ao lado da coleta (a marca é gravada a cada execução, se o backup estiver autorizado)
+    $marcaBackup = __DIR__ . '/../acervo_backup_ativo.txt';
+    if (is_file($marcaBackup) && trim((string)file_get_contents($marcaBackup)) === '1') {
+        $logB = __DIR__ . '/../acervo_backup.log';
+        if (is_file($logB) && filesize($logB) > 2_000_000) rename($logB, "$logB.1");
+        exec('DIZTUDO_FILHO=1 nohup ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' backup'
+            . ' >> ' . escapeshellarg($logB) . ' 2>&1 < /dev/null &');
+    }
 }
-$trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . ($soBanca ? '_' . str_replace(',', '_', $soBanca) : '') . '.lock', 'c');
+$trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . ($cmd === 'backup' ? '_backup' : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : '')) . '.lock', 'c');
 if (!flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); exit(0); }
 
 $config = Config::carregar(__DIR__ . '/../config/config.php');
@@ -75,6 +83,8 @@ $pdf = ExtratorPdf::doServidor();
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
     cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc());
 $marca = __DIR__ . '/../acervo_catalogo.txt';
+@file_put_contents(__DIR__ . '/../acervo_backup_ativo.txt', BackupService::dropbox($config, __DIR__ . '/../config') !== null
+    && (int)$config->get('backup_dropbox.segundos_processo', 540) > 0 ? '1' : '0');
 // Backup no Dropbox: só com o app configurado e autorizado; uma execução por vez (trava própria), com limite de tempo.
 $backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): void {
     $dropbox = BackupService::dropbox($config, __DIR__ . '/../config');
@@ -86,7 +96,8 @@ $backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): vo
     $inicio = time();
     $re = $servicoB->reorganizar($dropbox, $raiz, $segundos, $log);   // cópias da regra anterior vão para as subpastas primeiro
     if ($re['movidos'] || $re['reenviar']) $log('backup dropbox, reorganização: ' . json_encode($re));
-    $r = $servicoB->executar($dropbox, $armazenamentos, $raiz, max(0, $segundos - (time() - $inicio)), $log);
+    $r = $servicoB->executar($dropbox, $armazenamentos, $raiz, max(0, $segundos - (time() - $inicio)), $log,
+        max(1, (int)$config->get('backup_dropbox.paralelo', 6)));
     if ($r['enviados'] || $r['falhas'] || $r['parou']) $log('backup dropbox: ' . json_encode($r, JSON_UNESCAPED_UNICODE));
     flock($travaB, LOCK_UN);
 };
@@ -176,7 +187,6 @@ switch ($cmd) {
             // textos antigos da banca para o armazenamento, aos poucos (cada um conferido antes de marcar)
             $mig = $repo->migrarTextos($soBanca, (int)$config->get('acervo.migracao_segundos', 120), $log);
             if ($mig['migrados'] || $mig['falhas']) $log("textos para o armazenamento ($soBanca): " . json_encode($mig));
-            $backup((int)$config->get('backup_dropbox.segundos', 150));
             break;
         }
         // Versões do catálogo: v2 trouxe os editais da Cebraspe; v3, a FGV; v4, a FCC pelo Estude Grátis.
@@ -192,7 +202,6 @@ switch ($cmd) {
             $log('catálogo: ' . json_encode(['cebraspe' => [$r1['eventos'], $r1['arquivos'], count($r1['falhas'])], 'fgv' => [$r2['eventos'], $r2['arquivos'], count($r2['falhas'])], 'fcc' => [$r3['eventos'], $r3['arquivos'], count($r3['falhas'])], 'completo' => $completo]));
         }
         $log('processamento: ' . json_encode($servico->processar(300, $log, 520)));
-        $backup((int)$config->get('backup_dropbox.segundos', 150));
         break;
     case 'bases':    // php bin/acervo.php bases – tamanho de cada base de questões (grava no registro do central)
         $log('bases de questões (MB): ' . json_encode((new BasesService($db, $basesQ))->medir($log)));
@@ -205,7 +214,7 @@ switch ($cmd) {
         break;
     case 'backup':
         if (BackupService::dropbox($config, __DIR__ . '/../config') === null) { $log('backup: Dropbox não configurado ou não autorizado'); break; }
-        $backup((int)($argv[2] ?? 600));
+        $backup((int)($argv[2] ?? $config->get('backup_dropbox.segundos_processo', 540)));
         $log('backup dropbox: ' . json_encode((new BackupRepository($db))->resumo('dropbox'), JSON_UNESCAPED_UNICODE));
         break;
     default:

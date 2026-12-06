@@ -19,6 +19,8 @@ use DizTudo\Repository\BackupRepository;
  */
 final class BackupService
 {
+    private const MAX_LOTE = 40_000_000;
+
     public function __construct(private readonly BackupRepository $repo)
     {
     }
@@ -42,34 +44,64 @@ final class BackupService
      * @param array<string, array<int, ClienteS3>> $armazenamentos banca → depósito → cliente
      * @return array{enviados:int,gb:float,falhas:int,parou:?string,pendentes:bool}
      */
-    public function executar(DestinoBackup $destino, array $armazenamentos, string $raiz, int $segundos, callable $log): array
+    public function executar(DestinoBackup $destino, array $armazenamentos, string $raiz, int $segundos, callable $log, int $simultaneos = 6): array
     {
         $fim = time() + $segundos;
         $r = ['enviados' => 0, 'gb' => 0.0, 'falhas' => 0, 'parou' => null, 'pendentes' => true];
         $bytes = 0;
+        $nome = $destino->nome();
+        $tamanhoLote = max(6, $simultaneos * 4);
         while (time() < $fim) {
-            $lote = $this->repo->pendentes($destino->nome(), 40, array_keys($armazenamentos));
+            $lote = $this->repo->pendentes($nome, $tamanhoLote, array_keys($armazenamentos));
             if (!$lote) { $r['pendentes'] = false; break; }
+            // no máximo ~40 MB em memória por lote (ao menos um arquivo); o resto vem no próximo
+            $soma = 0;
+            foreach ($lote as $k => $a) {
+                $soma += (int)($a['bytes'] ?? 0);
+                if ($k > 0 && $soma > self::MAX_LOTE) { $lote = array_slice($lote, 0, $k); break; }
+            }
+            // caminhos do lote, com o id quando o caminho já é de outro arquivo (uma consulta só)
+            $caminhos = [];
+            foreach ($lote as $a) $caminhos[(string)$a['id']] = RegrasBackup::caminho($raiz, $a);
+            foreach ($this->repo->caminhosOcupados($nome, $caminhos) as $id => $_) $caminhos[$id] = RegrasBackup::comId($caminhos[$id], (string)$id);
+            // leitura em paralelo, por depósito
+            $porDeposito = [];
+            $conteudo = [];
             foreach ($lote as $a) {
-                if (time() >= $fim) break 2;
                 $id = (string)$a['id'];
-                $caminho = RegrasBackup::caminho($raiz, $a);
-                if ($this->repo->caminhoOcupado($destino->nome(), $caminho, $id)) $caminho = RegrasBackup::comId($caminho, $id);
                 $s3 = $armazenamentos[$a['banca']][(int)($a['deposito'] ?? 1)] ?? null;
-                try {
-                    if ($s3 === null) throw new ErroBackup('depósito ' . ($a['deposito'] ?? 1) . ' da banca não configurado');
-                    $corpo = $s3->ler((string)$a['objeto']);
-                    $destino->enviar($caminho, $corpo);
-                    $this->repo->registrarEnvio($id, $destino->nome(), $caminho, strlen($corpo));
-                    $r['enviados']++;
-                    $bytes += strlen($corpo);
-                } catch (ErroBackup $e) {
-                    if ($e->parar) { $r['parou'] = $e->getMessage(); $log('backup ' . $destino->nome() . ' interrompido: ' . $e->getMessage()); break 2; }
-                    $this->falhou($destino, $id, $caminho, $e->getMessage(), $log, $r);
-                } catch (\RuntimeException $e) {
-                    $this->falhou($destino, $id, $caminho, $e->getMessage(), $log, $r);
+                if ($s3 === null) { $this->falhou($destino, $id, $caminhos[$id], 'depósito ' . ($a['deposito'] ?? 1) . ' da banca não configurado', $log, $r); continue; }
+                $porDeposito[spl_object_id($s3)]['s3'] = $s3;
+                $porDeposito[spl_object_id($s3)]['itens'][$id] = (string)$a['objeto'];
+            }
+            foreach ($porDeposito as $d) {
+                $lidos = method_exists($d['s3'], 'lerVarios') ? $d['s3']->lerVarios(array_values($d['itens']), $simultaneos)
+                    : array_combine(array_values($d['itens']), array_map(function ($o) use ($d) { try { return $d['s3']->ler($o); } catch (\RuntimeException $e) { return $e; } }, array_values($d['itens'])));
+                foreach ($d['itens'] as $id => $objeto) {
+                    $x = $lidos[$objeto] ?? new \RuntimeException('não lido');
+                    if ($x instanceof \Throwable) $this->falhou($destino, (string)$id, $caminhos[$id], $x->getMessage(), $log, $r);
+                    else $conteudo[(string)$id] = $x;
                 }
             }
+            if (!$conteudo) continue;
+            // envio em lote
+            $porCaminho = [];
+            foreach ($conteudo as $id => $c) $porCaminho[$caminhos[$id]] = $c;
+            try {
+                $res = $destino->enviarVarios($porCaminho, $simultaneos);
+            } catch (ErroBackup $e) {
+                if ($e->parar) { $r['parou'] = $e->getMessage(); $log("backup $nome interrompido: " . $e->getMessage()); break; }
+                $res = array_fill_keys(array_keys($porCaminho), $e->getMessage());
+            }
+            $ok = [];
+            foreach ($conteudo as $id => $c) {
+                $erro = array_key_exists($caminhos[$id], $res) ? $res[$caminhos[$id]] : 'sem resposta';   // null = enviado
+                if ($erro === null) { $ok[] = [(string)$id, $caminhos[$id], strlen($c)]; $bytes += strlen($c); }
+                else $this->falhou($destino, (string)$id, $caminhos[$id], $erro, $log, $r);
+            }
+            $this->repo->registrarEnvios($nome, $ok);
+            $r['enviados'] += count($ok);
+            unset($conteudo, $porCaminho);
         }
         $r['gb'] = round($bytes / 1e9, 3);
         return $r;

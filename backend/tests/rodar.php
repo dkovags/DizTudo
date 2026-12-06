@@ -287,8 +287,13 @@ confere(!preg_match('/[^\x20-\x7E]/', $argDbx) && str_contains($argDbx, 'NOT\\u0
 // envio com banco, armazenamento e Dropbox de mentira
 $bancoFalso = new class implements \DizTudo\Infra\Db\Database {
     public array $lotes = []; public array $escritas = []; public array $ocupados = [];
-    public function query(string $sql, array $params = []): array { return array_shift($this->lotes) ?? []; }
-    public function one(string $sql, array $params = []): ?array { return in_array(strtolower($params[1]), $this->ocupados, true) ? ['x' => '1'] : null; }
+    public function query(string $sql, array $params = []): array {
+        if (str_contains($sql, 'jsonb_to_recordset')) {   // caminhos ocupados do lote
+            return array_values(array_map(fn($x) => ['i' => $x['i']], array_filter(json_decode($params[0], true), fn($x) => in_array(mb_strtolower($x['c']), $this->ocupados, true))));
+        }
+        return array_shift($this->lotes) ?? [];
+    }
+    public function one(string $sql, array $params = []): ?array { return in_array(mb_strtolower($params[1]), $this->ocupados, true) ? ['x' => '1'] : null; }
     public function execute(string $sql, array $params = []): void { $this->escritas[] = [str_contains($sql, "'falha'") ? 'falha' : 'ok', $params]; }
     public function transaction(callable $fn): mixed { return $fn(); }
 };
@@ -299,6 +304,13 @@ $dbxFalso = new class implements \DizTudo\Infra\Backup\DestinoBackup {
     public function enviar(string $c, string $corpo): void {
         if ($this->semEspaco) throw new \DizTudo\Infra\Backup\ErroBackup('Dropbox (409): path/insufficient_space/', true);
         $this->enviados[$c] = $corpo;
+    }
+    public int $lotes = 0;
+    public function enviarVarios(array $arquivos, int $simultaneos = 6): array {
+        $this->lotes++;
+        $r = [];
+        foreach ($arquivos as $c => $corpo) { $this->enviar($c, $corpo); $r[$c] = null; }
+        return $r;
     }
     public array $movidos = [];
     public function mover(string $de, string $para): bool { if (str_contains($de, 'sumiu')) return false; $this->movidos[$de] = $para; return true; }
@@ -314,7 +326,14 @@ $rb = (new \DizTudo\Application\BackupService(new \DizTudo\Repository\BackupRepo
     ->executar($dbxFalso, ['fcc' => [1 => $s3Falso]], '/DizTudo', 60, fn() => null);
 igual([$rb['enviados'], $rb['falhas'], $rb['pendentes'], $rb['parou']], [2, 2, false, null], 'backup: envia o que dá, registra as falhas e termina a fila');
 confere(isset($dbxFalso->enviados['/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018/Provas/outra [3].pdf']), 'backup: caminho já usado por outro arquivo ganha o id');
-igual(array_map(fn($e) => $e[0] . ':' . $e[1][0], $bancoFalso->escritas), ['ok:1', 'falha:2', 'ok:3', 'falha:4'], 'backup: registro de cada arquivo (depósito ausente vira falha)');
+$regs = [];
+foreach ($bancoFalso->escritas as [$tipoE, $pE]) {
+    if ($tipoE === 'falha') { $regs[] = 'falha:' . $pE[0]; continue; }
+    for ($k = 0; $k < count($pE); $k += 4) $regs[] = 'ok:' . $pE[$k];
+}
+sort($regs);
+igual($regs, ['falha:2', 'falha:4', 'ok:1', 'ok:3'], 'backup: registro de cada arquivo (depósito ausente vira falha)');
+igual($dbxFalso->lotes, 1, 'backup: os arquivos do lote vão num envio só');
 $dbxFalso->semEspaco = true;
 $bancoFalso->lotes = [[$arq(['id' => '5'])], [$arq(['id' => '6'])]];
 $bancoFalso->escritas = [];

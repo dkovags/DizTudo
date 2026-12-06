@@ -30,7 +30,7 @@ final class BackupRepository
                        count(*) over (partition by banca, ano, lower(coalesce(nome, codigo))) > 1 as repetido
                   from diztudo.acervo_eventos
              )
-             select a.id, a.banca, a.tipo, a.evento, a.nome_arquivo, a.objeto, a.deposito, ev.ano, ev.nome, ev.repetido
+             select a.id, a.banca, a.tipo, a.evento, a.nome_arquivo, a.objeto, a.deposito, a.bytes, ev.ano, ev.nome, ev.repetido
                from diztudo.acervo_arquivos a
                join ev on ev.banca = a.banca and ev.codigo = a.evento
                left join diztudo.acervo_backups b on b.arquivo_id = a.id and b.destino = ?
@@ -82,6 +82,35 @@ final class BackupRepository
     {
         return $this->db->one('select 1 as x from diztudo.acervo_backups where destino = ? and lower(caminho) = lower(?) and arquivo_id <> ?',
             [$destino, $caminho, $arquivoId]) !== null;
+    }
+
+    /**
+     * Caminhos do lote já usados por outros arquivos no destino (uma consulta para o lote inteiro).
+     * @param array<string, string> $caminhos id do arquivo => caminho
+     * @return array<string, true> ids cujo caminho está ocupado
+     */
+    public function caminhosOcupados(string $destino, array $caminhos): array
+    {
+        if (!$caminhos) return [];
+        $json = json_encode(array_map(fn($id, $c) => ['i' => (string)$id, 'c' => $c], array_keys($caminhos), $caminhos), JSON_UNESCAPED_UNICODE);
+        $r = [];
+        foreach ($this->db->query("select x.i from jsonb_to_recordset(?::jsonb) as x(i bigint, c text)
+            where exists (select 1 from diztudo.acervo_backups b where b.destino = ? and lower(b.caminho) = lower(x.c) and b.arquivo_id <> x.i)",
+            [$json, $destino]) as $l) $r[(string)$l['i']] = true;
+        return $r;
+    }
+
+    /** Registra vários envios de uma vez. @param list<array{0:string,1:string,2:int}> $envios [id, caminho, bytes] */
+    public function registrarEnvios(string $destino, array $envios): void
+    {
+        foreach (array_chunk($envios, 100) as $lote) {
+            $valores = [];
+            $params = [];
+            foreach ($lote as [$id, $caminho, $bytes]) { $valores[] = "(?, ?, ?, 'ok', ?)"; array_push($params, $id, $destino, $caminho, $bytes); }
+            $this->db->execute('insert into diztudo.acervo_backups (arquivo_id, destino, caminho, situacao, bytes) values ' . implode(', ', $valores) . "
+                on conflict (arquivo_id, destino) do update
+                set caminho = excluded.caminho, situacao = 'ok', bytes = excluded.bytes, erro = null, enviado_em = now()", $params);
+        }
     }
 
     public function registrarEnvio(string $arquivoId, string $destino, string $caminho, int $bytes): void

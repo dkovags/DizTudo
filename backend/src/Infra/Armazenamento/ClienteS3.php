@@ -37,8 +37,48 @@ final class ClienteS3
         return $status === 200;
     }
 
+    /**
+     * Lê vários objetos ao mesmo tempo (até $simultaneos conexões).
+     * @param list<string> $objetos
+     * @return array<string, string|\RuntimeException> objeto => conteúdo, ou o erro daquele objeto
+     */
+    public function lerVarios(array $objetos, int $simultaneos = 6): array
+    {
+        $r = [];
+        foreach (array_chunk(array_values(array_unique($objetos)), max(1, $simultaneos)) as $grupo) {
+            $mh = curl_multi_init();
+            $hs = [];
+            foreach ($grupo as $o) { $hs[$o] = $this->preparar('GET', $o, ''); curl_multi_add_handle($mh, $hs[$o]); }
+            do {
+                $st = curl_multi_exec($mh, $ativos);
+                if ($ativos) curl_multi_select($mh, 1.0);
+            } while ($ativos && $st === CURLM_OK);
+            foreach ($hs as $o => $ch) {
+                $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+                $corpo = (string)curl_multi_getcontent($ch);
+                $r[$o] = $status === 200 ? $corpo : new \RuntimeException("armazenamento não entregou $o (" . ($status ?: curl_error($ch)) . ')');
+                curl_multi_remove_handle($mh, $ch);
+                curl_close($ch);
+            }
+            curl_multi_close($mh);
+        }
+        return $r;
+    }
+
     /** @return array{0:int,1:string} */
     private function requisitar(string $metodo, string $objeto, string $corpo, array $extra = []): array
+    {
+        $ch = $this->preparar($metodo, $objeto, $corpo, $extra);
+        $resp = (string)curl_exec($ch);
+        $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $erro = curl_error($ch);
+        curl_close($ch);
+        if ($status === 0) throw new \RuntimeException('sem resposta do armazenamento: ' . $erro);
+        return [$status, $resp];
+    }
+
+    /** Pedido assinado (SigV4), pronto para executar. */
+    private function preparar(string $metodo, string $objeto, string $corpo, array $extra = []): \CurlHandle
     {
         $host = parse_url($this->endpoint, PHP_URL_HOST);
         $caminho = '/' . rawurlencode($this->bucket) . '/' . implode('/', array_map('rawurlencode', explode('/', $objeto)));
@@ -70,11 +110,6 @@ final class ClienteS3
             CURLOPT_NOBODY => $metodo === 'HEAD',
         ]);
         if ($metodo === 'PUT') curl_setopt($ch, CURLOPT_POSTFIELDS, $corpo);
-        $resp = (string)curl_exec($ch);
-        $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $erro = curl_error($ch);
-        curl_close($ch);
-        if ($status === 0) throw new \RuntimeException('sem resposta do armazenamento: ' . $erro);
-        return [$status, $resp];
+        return $ch;
     }
 }

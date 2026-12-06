@@ -63,6 +63,76 @@ final class ClienteDropbox implements DestinoBackup
         }
     }
 
+    /**
+     * Vários arquivos de uma vez, como a API recomenda para muitos arquivos: cada conteúdo sobe numa sessão própria
+     * (em paralelo) e um único finish_batch grava todos, sem disputar a trava de gravação da conta.
+     */
+    public function enviarVarios(array $arquivos, int $simultaneos = 6): array
+    {
+        $r = [];
+        if (!$arquivos) return $r;
+        $token = $this->acesso();
+        $entradas = [];
+        $ordem = [];
+        $autorizacao = false;
+        // 1. sessões em paralelo, $simultaneos por vez
+        foreach (array_chunk($arquivos, max(1, $simultaneos), true) as $grupo) {
+            $mh = curl_multi_init();
+            $hs = [];
+            foreach ($grupo as $caminho => $corpo) {
+                if (strlen($corpo) > self::LIMITE) { $r[$caminho] = 'arquivo maior que 150 MB'; continue; }
+                $ch = curl_init('https://content.dropboxapi.com/2/files/upload_session/start');
+                curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $corpo, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 300,
+                    CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token, 'Dropbox-API-Arg: {"close":true}', 'Content-Type: application/octet-stream']]);
+                curl_multi_add_handle($mh, $ch);
+                $hs[$caminho] = $ch;
+            }
+            do {
+                $st = curl_multi_exec($mh, $ativos);
+                if ($ativos) curl_multi_select($mh, 1.0);
+            } while ($ativos && $st === CURLM_OK);
+            foreach ($hs as $caminho => $ch) {
+                $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+                $resp = (string)curl_multi_getcontent($ch);
+                $sessao = json_decode($resp, true)['session_id'] ?? null;
+                if ($status === 200 && $sessao) {
+                    $entradas[] = ['cursor' => ['session_id' => $sessao, 'offset' => strlen($arquivos[$caminho])],
+                        'commit' => ['path' => $caminho, 'mode' => 'overwrite', 'autorename' => false, 'mute' => true]];
+                    $ordem[] = $caminho;
+                } else {
+                    if ($status === 401 || $status === 403) $autorizacao = true;
+                    $r[$caminho] = "Dropbox ($status) ao abrir a sessão: " . mb_substr(strip_tags($resp ?: curl_error($ch)), 0, 150);
+                }
+                curl_multi_remove_handle($mh, $ch);
+                curl_close($ch);
+            }
+            curl_multi_close($mh);
+        }
+        if ($autorizacao && !$entradas) { $this->acesso = null; throw new ErroBackup('Dropbox recusou a autorização', true); }
+        if (!$entradas) return $r;
+        // 2. um commit para todas
+        $corpo = json_encode(['entries' => $entradas], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        for ($tentativa = 1; ; $tentativa++) {
+            [$status, $resp, $espera] = self::post('https://api.dropboxapi.com/2/files/upload_session/finish_batch_v2', $corpo, [
+                'Authorization: Bearer ' . $token, 'Content-Type: application/json',
+            ]);
+            if ($status === 200) break;
+            if (($status === 429 || $status >= 500) && $tentativa < 4) { sleep(max(1, min(60, $espera ?: 5 * $tentativa))); continue; }
+            $erro = (string)(json_decode($resp, true)['error_summary'] ?? mb_substr(strip_tags($resp), 0, 200));
+            throw new ErroBackup("Dropbox ($status) no envio em lote: $erro", $status === 401 || $status === 403);
+        }
+        foreach (json_decode($resp, true)['entries'] ?? [] as $i => $e) {
+            $caminho = $ordem[$i] ?? null;
+            if ($caminho === null) continue;
+            if (($e['.tag'] ?? '') === 'success') { $r[$caminho] = null; continue; }
+            $falha = json_encode($e['failure'] ?? $e, JSON_UNESCAPED_SLASHES);
+            if (str_contains($falha, 'insufficient_space')) throw new ErroBackup('Dropbox sem espaço', true);
+            $r[$caminho] = 'Dropbox recusou: ' . mb_substr($falha, 0, 200);
+        }
+        foreach ($ordem as $c) if (!array_key_exists($c, $r)) $r[$c] = 'Dropbox não confirmou o envio';
+        return $r;
+    }
+
     public function mover(string $de, string $para): bool
     {
         $corpo = json_encode(['from_path' => $de, 'to_path' => $para, 'autorename' => false], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);

@@ -106,7 +106,8 @@ return [
         'chave_app'   => '',                         // App key (acesso "Full Dropbox", permissão files.content.write)
         'segredo_app' => '',                         // App secret
         'pasta'       => '/DizTudo',                 // Editais/ e Provas e Gabaritos/ ficam dentro dela
-        'segundos'    => 150,                        // tempo de envio a cada execução do 'trabalhar' (0 pausa o backup)
+        'segundos_processo' => 540,                  // tempo de cada tarefa de backup, disparada em segundo plano (0 pausa o backup)
+        'paralelo'    => 6,                          // arquivos lidos e enviados ao mesmo tempo
         // depois, abrir /api/diztudo/backup/dropbox/autorizar logado como dono: o refresh token vai para config/dropbox_token.json
     ],
     'sessao' => [
