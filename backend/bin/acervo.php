@@ -106,7 +106,8 @@ switch ($cmd) {
             foreach ($listaBancas as $b) {
                 $marcaBanca = __DIR__ . "/../acervo_catalogo_$b.txt";
                 $atual = is_file($marcaBanca) ? (string)file_get_contents($marcaBanca) : '';
-                if (str_starts_with($atual, 'completo') && filemtime($marcaBanca) >= time() - 86400) continue;
+                // catálogo completo há menos de um dia: só refaz se houver concursos marcados para revisitar (sem atualização há 2 dias)
+                if (str_starts_with($atual, 'completo') && filemtime($marcaBanca) >= time() - 86400 && $repo->desatualizados($b) === 0) continue;
                 $retomar = $atual !== '';
                 $r = match (true) {
                     $b === 'cebraspe' => $servico->sincronizarCatalogo($log, $tempo, $retomar),

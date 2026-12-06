@@ -33,6 +33,13 @@ final class AcervoRepository
             [$banca, $evento['codigo'], Json::codificar($arquivos)]);
     }
 
+    /** Quantos concursos da banca estão sem atualização há mais de $horas horas (marcados para revisitar). */
+    public function desatualizados(string $banca, int $horas = 48): int
+    {
+        return (int)($this->db->one('select count(*) as n from diztudo.acervo_eventos where banca = ? and atualizado_em < now() - make_interval(hours => ?)',
+            [$banca, $horas])['n'] ?? 0);
+    }
+
     /** Concursos já atualizados nas últimas $horas horas (para retomar o catálogo de onde parou). @return array<string,true> */
     public function atualizadosDesde(int $horas, string $banca = 'cebraspe'): array
     {
