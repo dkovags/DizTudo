@@ -15,17 +15,7 @@ if (!is_file($arq)) { fwrite(STDERR, "uso: php bin/migrar.php [--bases] migratio
 $config = Config::carregar(__DIR__ . '/../config/config.php');
 $db = App::conectar($config);
 $alvos = $nasBases ? \DizTudo\Infra\Db\BasesQuestoes::doConfig($config, $db)->todas() : ['central' => $db];
-$sql = implode("\n", array_filter(explode("\n", file_get_contents($arq)), fn($l) => !str_starts_with(ltrim($l), '--')));
-$cmds = [];
-$atual = '';
-$aspas = false;
-foreach (str_split($sql) as $ch) {
-    if ($ch === "'") $aspas = !$aspas;
-    if ($ch === ';' && !$aspas) { $cmds[] = trim($atual); $atual = ''; continue; }
-    $atual .= $ch;
-}
-$cmds[] = trim($atual);
-$cmds = array_values(array_filter($cmds, fn($c) => $c !== '' && !preg_match('/^(begin|commit)$/i', $c)));
+$cmds = \DizTudo\Infra\Db\Migracao::comandos((string)file_get_contents($arq));   // respeita aspas e blocos $$ (funções)
 foreach ($alvos as $nome => $alvo) {
     $alvo->transaction(function () use ($alvo, $cmds) { foreach ($cmds as $c) $alvo->execute($c); });
     echo count($cmds) . " comandos aplicados de $arq em $nome\n";

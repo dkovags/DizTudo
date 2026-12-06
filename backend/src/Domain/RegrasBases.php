@@ -52,34 +52,4 @@ final class RegrasBases
     {
         return preg_match('/^([a-z0-9_]+):(\d+)$/', $id, $m) ? [$m[1], $m[2]] : null;
     }
-
-    /**
-     * Junta as candidatas de várias bases da mesma banca: a frequência de uma família é a soma dos concursos dela em
-     * cada base (um concurso fica numa base só) e a representante é a mais recente. Depois ordena por assunto
-     * (frequência, ano, id) e mantém até $porAssunto por assunto.
-     * @param array<string, array{fams: list<array>, reps: list<array>}> $porBase base → famílias (familia, freq) e representantes (id, familia, assunto, ano)
-     * @return list<array{id:string, familia:string, assunto:?string, ano:?int, freq:int, pos:int}>
-     */
-    public static function juntarCandidatas(array $porBase, int $porAssunto): array
-    {
-        $freq = [];
-        foreach ($porBase as $x) foreach ($x['fams'] as $f) $freq[(string)$f['familia']] = ($freq[(string)$f['familia']] ?? 0) + (int)$f['freq'];
-        $rep = [];
-        foreach ($porBase as $base => $x) foreach ($x['reps'] as $r) {
-            $fam = (string)$r['familia'];
-            $c = ['id' => "$base:{$r['id']}", 'familia' => $fam, 'assunto' => $r['assunto'], 'ano' => $r['ano'] !== null ? (int)$r['ano'] : null,
-                'freq' => $freq[$fam] ?? 1, 'n' => (int)$r['id']];
-            if (!isset($rep[$fam]) || [$c['ano'] ?? -1, $c['n']] > [$rep[$fam]['ano'] ?? -1, $rep[$fam]['n']]) $rep[$fam] = $c;
-        }
-        $ordem = fn($a, $b) => [$b['freq'], $b['ano'] ?? -1, $b['n']] <=> [$a['freq'], $a['ano'] ?? -1, $a['n']];
-        $porA = [];
-        foreach ($rep as $c) $porA[(string)$c['assunto']][] = $c;
-        $saida = [];
-        foreach ($porA as $lista) {
-            usort($lista, $ordem);
-            foreach (array_slice($lista, 0, $porAssunto) as $i => $c) $saida[] = $c + ['pos' => $i + 1];
-        }
-        usort($saida, $ordem);
-        return array_map(function ($c) { unset($c['n']); return $c; }, $saida);
-    }
 }

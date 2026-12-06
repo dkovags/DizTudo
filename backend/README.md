@@ -67,14 +67,19 @@ novas). O registro está em `diztudo.questoes_bases` (migração 014) e as conex
 base sem conexão fica de fora. As tabelas de cada base vêm de `migrations/bancas/` (`php bin/migrar.php --bases ...`).
 
 - Banco central: catálogo, cadernos (`acervo_arquivos.questoes_base` diz onde estão as questões de cada um), resumo de
-  incidência (`acervo_incidencia`, lido pelo gráfico e pelos pesos do caderno) e a numeração das famílias
-  (`acervo_familia_seq`), única em todas as bases.
-- Bases: `acervo_questoes` (classificação), `acervo_itens` (texto, gabarito, família) e `acervo_bases` (textos-base).
-- A busca de parecidas de uma questão nova percorre todas as bases da banca; o caderno junta as candidatas delas
-  (frequência da família somada) e identifica cada questão como `<base>:<id>`.
+  incidência por concurso (`acervo_incidencia`, ligada a `acervo_eventos.id`) com a view materializada
+  `mv_incidencia_ano` (lida pelo gráfico e pelos pesos do caderno; atualizada por `diztudo.atualizar_resumos()` ao fim
+  de cada rodada de classificação), o resumo das famílias (`familias`, com a questão representante, e
+  `familia_concursos`) e a numeração das famílias (`acervo_familia_seq`), única em todas as bases (migração 016).
+- Bases (`migrations/bancas/003_cadernos_e_questoes.sql`): `cadernos` (um por arquivo, com o número do concurso),
+  `questoes` (classificação enxuta: número, hash, disciplina, assunto, bloco), `questoes_texto` (enunciado, alternativas,
+  gabarito, texto de busca e família; uma vez por concurso) e `textos_base`.
+- A busca de parecidas de uma questão nova percorre todas as bases da banca; o resumo da família vai para o central, e o
+  caderno escolhe as candidatas só pelo central (frequência = concursos distintos), buscando o texto nas bases depois.
+  Cada questão é identificada como `<base>:<id>`.
 - Cebraspe: concursos com ano até o atual − 10 vão para `cebraspe_antigas`. `php bin/acervo.php rotacionar` move os que
   saíram da janela (copia, confere por contagem e soma de verificação, aponta os cadernos para a nova base no central e
-  só então apaga da principal); com `questoes.rotacao_mensal = true`, a tarefa da Cebraspe faz isso no dia 1.
+  só então apaga da principal, inclusive os textos-base órfãos); com `questoes.rotacao_mensal = true`, a tarefa da Cebraspe faz isso no dia 1.
   `php bin/acervo.php bases` mede o tamanho de cada base (alerta acima de 850 MB); a tarefa da Cebraspe mede uma vez por dia.
 - Testes com Postgres local: `DIZTUDO_TESTE_PG='postgresql://postgres@127.0.0.1:5433' php tests/bases_integracao.php`.
 
@@ -85,8 +90,8 @@ base sem conexão fica de fora. As tabelas de cada base vêm de `migrations/banc
   nome que o edital dá à disciplina (`RegrasEdital::reconhecer`).
 - Bloco de conhecimento (`basicos`, `especificos`, `especializados`, `complementares`): cada questão recebe o bloco do
   último título "CONHECIMENTOS ..." antes dela no caderno ou, sem título, o do arquivo (Cebraspe: `_CB1_`/`_CG1_` = básicos,
-  `_001_01` = específicos). Fica em `acervo_questoes.bloco` e `acervo_itens.bloco` nas bases (`migrations/bancas/002_bloco.sql`)
-  e em `acervo_incidencia.bloco` no central; `GET /acervo/incidencia?bloco=` filtra e a resposta traz `blocos`.
+  `_001_01` = específicos). Fica em `questoes.bloco` nas bases e em `acervo_incidencia.bloco` no
+  central; `GET /acervo/incidencia?bloco=` filtra e a resposta traz `blocos`.
 - Estrutura dos editais: `edital_cargos` → `edital_blocos` → `edital_conteudos` (disciplina reconhecida, nome do
   edital, questões, tópicos). A interface extrai com a IA (agora com bloco e nome do bloco) e grava com
   `POST /acervo/editais/{id}/estrutura`; `GET /acervo/editais/{id}?cargo=` devolve a estrutura já gravada para o cargo,

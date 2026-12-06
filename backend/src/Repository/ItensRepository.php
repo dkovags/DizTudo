@@ -10,22 +10,32 @@ use DizTudo\Infra\Db\Database;
 use DizTudo\Infra\Db\Json;
 
 /**
- * Questões reais com texto e gabarito (piloto), nas bases das bancas, agrupadas em famílias de questões parecidas.
- * A família tem numeração única do banco central (acervo_familia_seq), então questões parecidas em bases diferentes
- * da mesma banca (a Cebraspe tem duas) ficam na mesma família. O id de uma questão para a interface é "<base>:<id>".
+ * Texto e gabarito das questões do piloto (questoes_texto, nas bases das bancas), agrupadas em famílias de questões
+ * parecidas. A família tem numeração única do banco central (acervo_familia_seq), e o resumo de cada família fica no
+ * central (FamiliasRepository). O id de uma questão para a interface é "<base>:<id>".
  */
 final class ItensRepository
 {
     public const SEMELHANCA = 0.55;   // semelhança mínima de trigramas para duas questões serem da mesma família
 
     private readonly BasesQuestoes $bases;
+    private readonly FamiliasRepository $familias;
 
     public function __construct(private readonly Database $db, ?BasesQuestoes $bases = null)
     {
         $this->bases = $bases ?? new BasesQuestoes(fn() => [], fn() => null);
+        $this->familias = new FamiliasRepository($db, $this->bases);
     }
 
-    /** Grava as questões de um caderno na base (uma vez por concurso) e agrupa as novas em famílias. */
+    public function familias(): FamiliasRepository
+    {
+        return $this->familias;
+    }
+
+    /**
+     * Grava o texto das questões de um caderno (já gravado em questoes) e agrupa as novas em famílias. A mesma questão
+     * em cadernos de cargos diferentes do mesmo concurso tem texto uma vez só.
+     */
     public function gravar(array $caderno, array $itens, Database $base): int
     {
         if (!$itens) return 0;
@@ -33,33 +43,41 @@ final class ItensRepository
         foreach ($itens as $q) {
             if (($q['base'] ?? '') === '' || isset($ids[$q['base']])) continue;
             $h = substr(sha1($q['base']), 0, 20);
-            $base->execute('insert into diztudo.acervo_bases (hash, texto) values (?, ?) on conflict (hash) do nothing', [$h, $q['base']]);
-            $ids[$q['base']] = (string)$base->one('select id from diztudo.acervo_bases where hash = ?', [$h])['id'];
+            $base->execute('insert into diztudo.textos_base (hash, texto) values (?, ?) on conflict (hash) do nothing', [$h, $q['base']]);
+            $ids[$q['base']] = (string)$base->one('select id from diztudo.textos_base where hash = ?', [$h])['id'];
         }
-        $antes = (int)($base->one('select count(*) as n from diztudo.acervo_itens where arquivo_id = ?', [$caderno['id']])['n'] ?? 0);
+        $novos = 0;
         foreach (array_chunk($itens, 25) as $lote) {
-            $valores = [];
-            $params = [];
-            foreach ($lote as $q) {
-                $valores[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)';
-                array_push($params, $caderno['id'], $q['n'], $caderno['banca'], $caderno['evento'], $caderno['ano'], $q['hash'], $q['disciplina'], $q['assunto'],
-                    mb_substr($q['enunciado'], 0, 2000), json_encode($q['alternativas'], JSON_UNESCAPED_UNICODE), mb_substr($q['contexto'] ?? '', 0, 300) ?: null,
-                    ($q['base'] ?? '') !== '' ? $ids[$q['base']] : null, $q['gabarito'] ?? null, self::busca($q['enunciado'], $q['alternativas']), $q['bloco'] ?? null);
-            }
-            $base->execute('insert into diztudo.acervo_itens (arquivo_id, numero, banca, evento, ano, hash, disciplina, assunto, enunciado, alternativas,
-                contexto, base_id, gabarito, busca, bloco) values ' . implode(', ', $valores) . ' on conflict do nothing', $params);
+            $json = Json::codificar(array_map(fn($q) => [
+                'n' => (int)$q['n'], 'e' => mb_substr($q['enunciado'], 0, 2000), 'a' => array_values($q['alternativas']),
+                'c' => mb_substr($q['contexto'] ?? '', 0, 300) ?: null, 'b' => ($q['base'] ?? '') !== '' ? (int)$ids[$q['base']] : null,
+                'g' => $q['gabarito'] ?? null, 's' => self::busca($q['enunciado'], $q['alternativas']),
+            ], $lote));
+            $novos += (int)($base->one(
+                'with ins as (
+                   insert into diztudo.questoes_texto (questao_id, enunciado, alternativas, contexto, base_id, gabarito, busca)
+                   select distinct on (q.hash) q.id, x.e, x.a, x.c, x.b, x.g, x.s
+                     from jsonb_to_recordset(?::jsonb) as x(n smallint, e text, a jsonb, c text, b bigint, g text, s text)
+                     join diztudo.questoes q on q.arquivo_id = ? and q.numero = x.n
+                    where not exists (select 1 from diztudo.questoes q2 join diztudo.questoes_texto t2 on t2.questao_id = q2.id
+                                       where q2.evento_id = q.evento_id and q2.hash = q.hash)
+                    order by q.hash, q.numero
+                   on conflict (questao_id) do nothing returning 1)
+                 select count(*) as n from ins', [$json, $caderno['id']])['n'] ?? 0);
         }
         $this->agruparFamilias($caderno, $base);
-        return (int)($base->one('select count(*) as n from diztudo.acervo_itens where arquivo_id = ?', [$caderno['id']])['n'] ?? 0) - $antes;
+        return $novos;
     }
 
     /**
      * Liga cada questão nova do caderno à família da questão mais parecida de outro concurso da mesma banca e
-     * disciplina, procurando em todas as bases da banca; sem parecida, a questão abre uma família nova (número do central).
+     * disciplina, procurando em todas as bases da banca; sem parecida, a questão abre uma família nova (número do
+     * central). Depois refaz o resumo das famílias tocadas no central.
      */
     public function agruparFamilias(array $caderno, Database $base): void
     {
-        $novas = $base->query('select id, disciplina, busca from diztudo.acervo_itens where arquivo_id = ? and familia is null', [$caderno['id']]);
+        $novas = $base->query('select t.questao_id as id, q.disciplina, t.busca from diztudo.questoes_texto t
+            join diztudo.questoes q on q.id = t.questao_id where q.arquivo_id = ? and t.familia is null', [$caderno['id']]);
         if (!$novas) return;
         $consulta = Json::codificar(array_map(fn($l) => ['i' => (int)$l['id'], 'd' => $l['disciplina'], 'b' => $l['busca']], $novas));
         $melhor = [];   // id da nova => [semelhança, família]
@@ -69,11 +87,12 @@ final class ItensRepository
             foreach ($b->query(
                 "select n.i, m.familia, m.s from jsonb_to_recordset(?::jsonb) as n(i bigint, d text, b text)
                    cross join lateral (
-                     select f.familia, similarity(f.busca, n.b) as s from diztudo.acervo_itens f
-                      where f.banca = ? and f.disciplina = n.d and f.evento <> ? and f.familia is not null
-                        and f.busca % n.b and similarity(f.busca, n.b) >= ?
+                     select t.familia, similarity(t.busca, n.b) as s
+                       from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id join diztudo.cadernos c on c.arquivo_id = q.arquivo_id
+                      where c.banca = ? and q.disciplina = n.d and q.evento_id <> ? and t.familia is not null
+                        and t.busca % n.b and similarity(t.busca, n.b) >= ?
                       order by s desc limit 1) m",
-                [$consulta, $caderno['banca'], $caderno['evento'], self::SEMELHANCA]) as $m) {
+                [$consulta, $caderno['banca'], (int)$caderno['evento_id'], self::SEMELHANCA]) as $m) {
                 $i = (string)$m['i'];
                 if (!isset($melhor[$i]) || (float)$m['s'] > $melhor[$i][0]) $melhor[$i] = [(float)$m['s'], (string)$m['familia']];
             }
@@ -87,9 +106,10 @@ final class ItensRepository
             $valores = [];
             $params = [];
             foreach ($parte as $i => [, $f]) { $valores[] = '(?::bigint, ?::bigint)'; array_push($params, (string)$i, $f); }
-            $base->execute('update diztudo.acervo_itens i set familia = v.f from (values ' . implode(', ', $valores) . ') as v(i, f)
-                where i.id = v.i and i.familia is null', $params);
+            $base->execute('update diztudo.questoes_texto t set familia = v.f from (values ' . implode(', ', $valores) . ') as v(i, f)
+                where t.questao_id = v.i and t.familia is null', $params);
         }
+        $this->familias->atualizar((string)$caderno['banca'], array_map(fn($x) => $x[1], $melhor));
     }
 
     /** Texto normalizado para comparar questões: sem acentos, pontuação e números de item. */
@@ -111,7 +131,8 @@ final class ItensRepository
     {
         $ids = [];
         foreach ($this->bases->todas() as $b) {
-            foreach ($b->query('select distinct arquivo_id from diztudo.acervo_itens where gabarito is null limit 500') as $l) $ids[] = (int)$l['arquivo_id'];
+            foreach ($b->query('select distinct q.arquivo_id from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id
+                where t.gabarito is null limit 500') as $l) $ids[] = (int)$l['arquivo_id'];
         }
         if (!$ids) return [];
         return $this->db->query("select a.id, a.banca, a.evento, a.descricao, a.questoes_base from diztudo.acervo_arquivos a
@@ -130,31 +151,22 @@ final class ItensRepository
         $params = [];
         foreach ($respostas as $n => $r) { $valores[] = '(?::smallint, ?)'; array_push($params, $n, $r); }
         $params[] = $arquivoId;
-        $base->execute('update diztudo.acervo_itens i set gabarito = v.g from (values ' . implode(', ', $valores) . ') as v(n, g)
-            where i.numero = v.n and i.arquivo_id = ? and i.gabarito is null', $params);
+        $base->execute('update diztudo.questoes_texto t set gabarito = v.g from diztudo.questoes q, (values ' . implode(', ', $valores) . ') as v(n, g)
+            where q.id = t.questao_id and q.numero = v.n and q.arquivo_id = ? and t.gabarito is null', $params);
+        // o gabarito muda a questão representante das famílias do caderno
+        $fams = $base->query('select distinct t.familia, c.banca from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id
+            join diztudo.cadernos c on c.arquivo_id = q.arquivo_id where q.arquivo_id = ? and t.familia is not null', [$arquivoId]);
+        if ($fams) $this->familias->atualizar((string)$fams[0]['banca'], array_column($fams, 'familia'));
     }
 
     /**
-     * Candidatas para um caderno: uma questão por família (a mais recente), com a frequência da família (quantos
-     * concursos diferentes cobraram algo parecido, somando as bases da banca), só com gabarito válido.
+     * Candidatas para um caderno, pelo resumo do central: uma questão por família (a representante), com a frequência
+     * da família no período (quantos concursos cobraram algo parecido), só com gabarito válido.
      * @return list<array{id:string, familia:string, assunto:?string, ano:?int, freq:int, pos:int}>
      */
     public function candidatas(string $banca, string $disciplina, ?string $assunto, ?int $desde, int $porAssunto): array
     {
-        $porBase = [];
-        foreach ($this->bases->daBanca($banca) as $id => $b) {
-            $params = [$banca, $disciplina];
-            $filtro = '';
-            if ($desde !== null) { $filtro .= ' and ano >= ?'; $params[] = $desde; }
-            $fams = $b->query("select familia, count(distinct evento) as freq from diztudo.acervo_itens
-                where banca = ? and disciplina = ? and familia is not null and gabarito in ('A','B','C','D','E') $filtro group by familia", $params);
-            if ($assunto !== null) { $filtro .= ' and assunto = ?'; $params[] = $assunto; }
-            $reps = $b->query("select distinct on (familia) id, familia, assunto, ano from diztudo.acervo_itens
-                where banca = ? and disciplina = ? and familia is not null and gabarito in ('A','B','C','D','E') $filtro
-                order by familia, ano desc nulls last, id desc", $params);
-            $porBase[$id] = ['fams' => $fams, 'reps' => $reps];
-        }
-        return RegrasBases::juntarCandidatas($porBase, $porAssunto);
+        return $this->familias->candidatas($banca, $disciplina, $assunto, $desde, $porAssunto);
     }
 
     /** Questões completas para mostrar, com o concurso e onde mais a família foi cobrada. @param list<string> $ids "<base>:<id>" */
@@ -163,54 +175,30 @@ final class ItensRepository
         $porBase = [];
         foreach ($ids as $id) if ($p = RegrasBases::lerId($id)) $porBase[$p[0]][] = $p[1];
         $linhas = [];
-        $familias = [];
         foreach ($porBase as $baseId => $nums) {
             $b = $this->bases->db($baseId);
             if (!$b) continue;
-            foreach ($b->query("select i.id, i.familia, i.banca, i.evento, i.ano, i.disciplina, i.assunto, i.bloco, i.enunciado, i.alternativas::text as alternativas,
-                    i.contexto, x.texto as base, i.gabarito
-                  from diztudo.acervo_itens i left join diztudo.acervo_bases x on x.id = i.base_id
-                 where i.id = any(?::bigint[])", ['{' . implode(',', $nums) . '}']) as $l) {
+            foreach ($b->query("select q.id, t.familia, c.banca, c.evento_id, c.ano, q.disciplina, q.assunto, q.bloco, t.enunciado,
+                    t.alternativas::text as alternativas, t.contexto, x.texto as base, t.gabarito
+                  from diztudo.questoes q join diztudo.questoes_texto t on t.questao_id = q.id
+                  join diztudo.cadernos c on c.arquivo_id = q.arquivo_id left join diztudo.textos_base x on x.id = t.base_id
+                 where q.id = any(?::bigint[])", ['{' . implode(',', $nums) . '}']) as $l) {
                 $l['id'] = "$baseId:{$l['id']}";
                 $linhas[$l['id']] = $l;
-                $familias[(string)$l['banca']][(string)$l['familia']] = true;
             }
         }
-        // onde cada família foi cobrada, em todas as bases da banca
-        $ocorrencias = [];   // família => [evento => ano]
-        foreach ($familias as $banca => $fams) {
-            foreach ($this->bases->daBanca($banca) as $b) {
-                foreach ($b->query('select distinct familia, evento, ano from diztudo.acervo_itens where familia = any(?::bigint[])',
-                    ['{' . implode(',', array_keys($fams)) . '}']) as $o) $ocorrencias[(string)$o['familia']][(string)$o['evento']] = $o['ano'];
-            }
-        }
-        $nomes = $this->nomesConcursos($linhas, $ocorrencias);
+        // onde cada família foi cobrada e o nome dos concursos: só o central
+        $concursos = $this->familias->concursos(array_values(array_filter(array_map(fn($l) => (string)$l['familia'], $linhas))));
         $saida = [];
         foreach ($ids as $id) {
             if (!isset($linhas[$id])) continue;
             $l = $linhas[$id];
-            $occ = $ocorrencias[(string)$l['familia']] ?? [];
+            $occ = $concursos[(string)$l['familia']] ?? [];
+            $proprio = array_values(array_filter($occ, fn($o) => (string)$o['evento_id'] === (string)$l['evento_id']));
             $outras = [];
-            foreach ($occ as $ev => $ano) if ($ev !== $l['evento'] && count($outras) < 6) $outras[] = ($nomes["{$l['banca']}|$ev"] ?? $ev) . ($ano !== null ? " $ano" : '');
-            $saida[] = $l + ['concurso' => $nomes["{$l['banca']}|{$l['evento']}"] ?? $l['evento'], 'freq' => max(1, count($occ)), 'outras' => $outras ? implode(' · ', $outras) : null];
+            foreach ($occ as $o) if ((string)$o['evento_id'] !== (string)$l['evento_id'] && count($outras) < 6) $outras[] = $o['nome'] . ($o['ano'] !== null ? " {$o['ano']}" : '');
+            $saida[] = $l + ['concurso' => $proprio[0]['nome'] ?? null, 'freq' => max(1, count($occ)), 'outras' => $outras ? implode(' · ', $outras) : null];
         }
         return $saida;
-    }
-
-    /** Nomes dos concursos (banco central). @return array<string,string> "banca|evento" => nome */
-    private function nomesConcursos(array $linhas, array $ocorrencias): array
-    {
-        $pares = [];
-        foreach ($linhas as $l) {
-            $pares[$l['banca'] . '|' . $l['evento']] = [$l['banca'], $l['evento']];
-            foreach (array_keys($ocorrencias[(string)$l['familia']] ?? []) as $ev) $pares[$l['banca'] . '|' . $ev] = [$l['banca'], (string)$ev];
-        }
-        if (!$pares) return [];
-        $r = [];
-        foreach ($this->db->query('select banca, codigo, nome from diztudo.acervo_eventos where (banca || \'|\' || codigo) = any(?::text[])',
-            ['{' . implode(',', array_map(fn($k) => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $k) . '"', array_keys($pares))) . '}']) as $e) {
-            $r[$e['banca'] . '|' . $e['codigo']] = (string)$e['nome'];
-        }
-        return $r;
     }
 }

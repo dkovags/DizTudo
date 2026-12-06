@@ -5,6 +5,7 @@ namespace DizTudo\Application;
 
 use DizTudo\Domain\RegrasQuestoes;
 use DizTudo\Infra\Db\BasesQuestoes;
+use DizTudo\Infra\Db\ErroBanco;
 use DizTudo\Infra\Ia\ErroIa;
 use DizTudo\Infra\Ia\Modelo;
 use DizTudo\Repository\AcervoRepository;
@@ -51,7 +52,7 @@ final class ClassificacaoService
             // bloco de conhecimento de cada questão (títulos do caderno ou nome do arquivo)
             $blocos = RegrasQuestoes::blocos((string)$texto, $lista, (string)($c['nome_arquivo'] ?? ''), (string)($c['descricao'] ?? ''));
             foreach ($lista as $k => $q) $lista[$k]['bloco'] = $blocos[$q['n']] ?? null;
-            $conhecidas = $this->questoes->conhecidas($base, (string)$c['banca'], (string)$c['evento']);
+            $conhecidas = $this->questoes->conhecidas($base, (int)$c['evento_id']);
             $faltam = [];
             foreach ($lista as $k => $q) {
                 $lista[$k]['hash'] = RegrasQuestoes::hash($q['texto']);
@@ -60,7 +61,7 @@ final class ClassificacaoService
             }
             try {
                 foreach (array_chunk($faltam, RegrasQuestoes::POR_PEDIDO) as $grupo) {
-                    if ($this->questoes->pedidosHoje() >= $this->limiteDiario) { $r['motivo'] = 'limite diário'; return $r; }
+                    if ($this->questoes->pedidosHoje() >= $this->limiteDiario) { $r['motivo'] = 'limite diário'; return $this->fechar($r); }
                     $qs = array_map(fn($k) => $lista[$k], $grupo);
                     $this->questoes->contarPedido();
                     $r['pedidos']++;
@@ -69,8 +70,13 @@ final class ClassificacaoService
                     if (count($cls) < count($qs) * 0.6) throw new \RuntimeException('a IA classificou só ' . count($cls) . ' de ' . count($qs));
                     foreach ($grupo as $k) if (isset($cls[$lista[$k]['n']])) $lista[$k] = $cls[$lista[$k]['n']] + $lista[$k];
                 }
+            } catch (ErroBanco $e) {
+                // problema de banco (base fora do ar, estrutura em troca): passageiro, não conta tentativa do caderno
+                $r['motivo'] = 'banco indisponível';
+                $log("questões: caderno $id: " . $e->getMessage());
+                return $this->fechar($r);
             } catch (ErroIa $e) {
-                if ($e->sobrecarga) { $r['motivo'] = 'cota da IA no momento'; $log('questões: ' . $e->getMessage()); return $r; }
+                if ($e->sobrecarga) { $r['motivo'] = 'cota da IA no momento'; $log('questões: ' . $e->getMessage()); return $this->fechar($r); }
                 $this->questoes->falhou($id);
                 $log("questões: caderno $id: " . $e->getMessage());
                 continue;
@@ -79,9 +85,14 @@ final class ClassificacaoService
                 $log("questões: caderno $id: " . $e->getMessage());
                 continue;
             }
-            $this->questoes->gravar($c, array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'], 'assunto' => $q['assunto'],
-                'bloco' => $q['bloco'] ?? null], $lista),
-                $baseId, $base);
+            try {
+                $this->questoes->gravar($c, array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'], 'assunto' => $q['assunto'],
+                    'bloco' => $q['bloco'] ?? null], $lista), $baseId, $base);
+            } catch (ErroBanco $e) {
+                $r['motivo'] = 'banco indisponível';
+                $log("questões: caderno $id não gravado: " . $e->getMessage());
+                return $this->fechar($r);
+            }
             $r['cadernos']++;
             $r['questoes'] += count($lista);
             // piloto do caderno de questões: guarda o texto das questões das disciplinas com assuntos, com o gabarito se já houver
@@ -93,6 +104,15 @@ final class ClassificacaoService
                     $r['itens'] = ($r['itens'] ?? 0) + $this->itens->gravar($c, $doPiloto, $base);
                 }
             }
+        }
+        return $this->fechar($r);
+    }
+
+    /** No fim da rodada: atualiza as views materializadas de resumo, se algum caderno foi gravado. */
+    private function fechar(array $r): array
+    {
+        if ($r['cadernos'] > 0) {
+            try { $this->questoes->atualizarResumos(); } catch (\Throwable) { /* a próxima rodada atualiza */ }
         }
         return $r;
     }
