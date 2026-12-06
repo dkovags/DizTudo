@@ -8,8 +8,9 @@ declare(strict_types=1);
 //   php bin/acervo.php trabalhar [bancas] – catálogo uma vez por dia e extração do que couber; com uma banca (ou
 //                                          várias separadas por vírgula, como vunesp,funrio,consulplan), só elas, com
 //                                          trava própria: uma tarefa agendada por banca (ou grupo) roda em paralelo
-//   Bancas: cebraspe, fgv e quadrix pelos sites oficiais; fcc, vunesp, funrio e consulplan pelo Estude Grátis;
-//   cesgranrio e ibfc pelos portais oficiais (concursos de 2023 em diante) e pelo Estude Grátis (os anteriores).
+//   Bancas: cebraspe pelo site oficial (2015 em diante) e pelo Estude Grátis (até 2014); fgv e quadrix pelos sites oficiais;
+//   fcc, vunesp, funrio, consulplan, iades, aocp, idecan, ibgp e fundatec pelo Estude Grátis; cesgranrio e ibfc pelos
+//   portais oficiais (concursos de 2023 em diante) e pelo Estude Grátis (os anteriores).
 //   php bin/acervo.php backup [segundos] – copia para o Dropbox os PDFs ainda sem cópia; com o backup autorizado, o
 //                                          'trabalhar' dispara esta tarefa em segundo plano (trava própria), ao lado da coleta
 //   php bin/acervo.php textos [bancas] [segundos] – leva para o armazenamento os textos ainda guardados no banco (o
@@ -139,7 +140,12 @@ switch ($cmd) {
                 if (str_starts_with($atual, 'completo') && filemtime($marcaBanca) >= time() - 86400 && $repo->desatualizados($b, in_array($b, RegrasAcervo::AGREGADOR, true) ? 24 * 22 : 48) === 0) continue;
                 $retomar = $atual !== '';
                 $r = match (true) {
-                    $b === 'cebraspe' => $servico->sincronizarCatalogo($log, $tempo, $retomar),
+                    // site oficial (2015 em diante) e agregador (até 2014), dividindo o tempo
+                    $b === 'cebraspe' => (function () use ($servico, $log, $tempo, $retomar) {
+                        $o = $servico->sincronizarCatalogo($log, $tempo - intdiv($tempo, 3), $retomar);
+                        $a = $servico->sincronizarAgregador('cebraspe', $log, intdiv($tempo, 3), $retomar);
+                        return ['eventos' => $o['eventos'] + $a['eventos'], 'arquivos' => $o['arquivos'] + $a['arquivos'], 'falhas' => array_merge($o['falhas'], $a['falhas'])];
+                    })(),
                     $b === 'fgv' => $servico->sincronizarFgv($log, $tempo, $retomar),
                     $b === 'quadrix' => $servico->sincronizarQuadrix($log, $tempo, $retomar),
                     // portal oficial (concursos recentes) e agregador (os antigos), dividindo o tempo
