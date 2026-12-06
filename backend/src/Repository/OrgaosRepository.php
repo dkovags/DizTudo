@@ -183,6 +183,6 @@ final class OrgaosRepository
     /** Lista para "= any(?::text[])", com aspas. @param list<string> $l */
     private static function lista(array $l): string
     {
-        return '{' . implode(',', array_map(fn($x) => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $x) . '"', $l)) . '}';
+        return '{' . implode(',', array_map(fn($x) => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], (string)$x) . '"', $l)) . '}';
     }
 }

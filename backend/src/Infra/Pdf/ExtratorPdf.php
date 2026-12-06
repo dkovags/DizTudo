@@ -16,7 +16,11 @@ final class ExtratorPdf
     public static function doServidor(): self
     {
         if (!function_exists('proc_open')) return new self(null);
-        foreach (['/usr/bin/pdftotext', '/usr/local/bin/pdftotext', '/bin/pdftotext'] as $b) {
+        // pdftotext (poppler ou Xpdf, binário estático): umas 5 vezes mais rápido que o pdf.js. Na hospedagem compartilhada não
+        // há o do sistema; um binário estático pode ser posto em bin/pdftotext (fora do Git) ou em ~/bin/pdftotext.
+        $casa = getenv('HOME') ?: (function_exists('posix_getpwuid') ? (posix_getpwuid(posix_geteuid())['dir'] ?? '') : '');
+        foreach ([dirname(__DIR__, 3) . '/bin/pdftotext', $casa !== '' ? "$casa/bin/pdftotext" : '', '/usr/bin/pdftotext', '/usr/local/bin/pdftotext', '/bin/pdftotext'] as $b) {
+            if ($b === '') continue;
             if (is_file($b) && is_executable($b)) return new self($b);
         }
         $nodes = array_merge(
@@ -52,8 +56,11 @@ final class ExtratorPdf
         $arq = tempnam(sys_get_temp_dir(), 'dz');
         file_put_contents($arq, $pdf);
         try {
-            $cmd = $this->binario ? [$this->binario, '-layout', '-enc', 'UTF-8', $arq, '-'] : [$this->node, self::script(), $arq];
-            $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos);
+            // Node com o mínimo de threads: na hospedagem, threads contam no limite de processos da conta, e com várias bancas
+            // extraindo ao mesmo tempo o Node chegava a falhar ao criar as suas ("WorkerThreadsTaskRunner ... Assertion failed")
+            $cmd = $this->binario ? [$this->binario, '-layout', '-enc', 'UTF-8', $arq, '-'] : [$this->node, '--v8-pool-size=1', self::script(), $arq];
+            $env = $this->binario ? null : array_merge(getenv(), ['UV_THREADPOOL_SIZE' => '1']);
+            $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos, null, $env);
             if (!is_resource($p)) throw new \RuntimeException('não foi possível rodar o pdftotext');
             $texto = stream_get_contents($tubos[1]);
             $erro = stream_get_contents($tubos[2]);

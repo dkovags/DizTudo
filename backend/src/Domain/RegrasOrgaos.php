@@ -89,7 +89,7 @@ final class RegrasOrgaos
             if ($ufc !== '' && !str_ends_with($s, $ufc)) $r[$s . $ufc] ??= 'sigla';
         }
         $c = self::chave($nome);
-        if (!preg_match(self::INSTITUICOES, $c)) return $r;
+        if (!preg_match(self::INSTITUICOES, $c)) return self::semNumeros($r);
         // UF no fim ("... do Estado da Paraíba", "... de São Paulo", "... - PB")
         $estado = $ufc;
         foreach (self::ESTADOS as $nomeUf => $sig) {
@@ -105,7 +105,16 @@ final class RegrasOrgaos
             if ($p !== 'estado') $sem .= $p[0];
         }
         foreach ([$com, $sem] as $g) if (strlen($g) >= 2 && !in_array($g . $estado, self::AMBIGUAS, true)) $r[$g . $estado] ??= 'gerada';
-        return $r;
+        return self::semNumeros($r);
+    }
+
+    /**
+     * Tira os apelidos só de algarismos ("2", "2019"): não identificam órgão nenhum, juntariam órgãos diferentes e, como
+     * chave de array, o PHP os transforma em número.
+     */
+    private static function semNumeros(array $r): array
+    {
+        return array_filter($r, fn($k) => !ctype_digit((string)$k), ARRAY_FILTER_USE_KEY);
     }
 
     /**
