@@ -268,17 +268,19 @@ lanca(fn() => RCA::filtrosCaderno(['banca' => 'fgv', 'disciplina' => 'adm', 'ass
 use DizTudo\Domain\RegrasBackup as RB;
 $arq = fn(array $x) => $x + ['banca' => 'fcc', 'tipo' => 'prova_objetiva', 'evento' => 'prova-advogado-x-2018', 'ano' => '2018',
     'nome' => 'Advogado - X - SP - 2018', 'nome_arquivo' => 'prova-advogado-x-2018.pdf', 'objeto' => 'fcc/prova-advogado-x-2018/prova-advogado-x-2018.pdf', 'repetido' => 'f'];
-igual(RB::caminho('/DizTudo', $arq([])), '/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018/prova-advogado-x-2018.pdf', 'backup: prova vai para Provas e Gabaritos, pasta "ano - concurso"');
+igual(RB::caminho('/DizTudo', $arq([])), '/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018/Provas/prova-advogado-x-2018.pdf', 'backup: prova vai para Provas e Gabaritos, pasta "ano - concurso", subpasta Provas');
 igual(RB::caminho('/DizTudo/', $arq(['banca' => 'cebraspe', 'tipo' => 'edital_abertura', 'nome' => 'TJ CE 25 NOTÁRIOS', 'evento' => 'TJ_CE_25', 'ano' => '2025', 'nome_arquivo' => 'Ed_1.pdf'])),
     '/DizTudo/Editais/Cebraspe/2025 - TJ CE 25 NOTÁRIOS/Ed_1.pdf', 'backup: edital vai para Editais, acentos mantidos');
-igual(RB::caminho('/DizTudo', $arq(['repetido' => 't', 'evento' => 'prova-advogado-x-2018-3'])), '/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018 (prova-advogado-x-2018-3)/prova-advogado-x-2018.pdf',
+igual(RB::caminho('/DizTudo', $arq(['repetido' => 't', 'evento' => 'prova-advogado-x-2018-3'])), '/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018 (prova-advogado-x-2018-3)/Provas/prova-advogado-x-2018.pdf',
     'backup: concurso com mesmo ano e nome leva o código na pasta');
 igual(RB::caminho('/DizTudo', $arq(['nome' => null, 'ano' => null, 'nome_arquivo' => null, 'objeto' => 'quadrix/2265-cfp/91a7.zip', 'banca' => 'quadrix', 'evento' => '2265-cfp'])),
-    '/DizTudo/Provas e Gabaritos/Quadrix/Sem ano - 2265-cfp/91a7.zip', 'backup: sem nome nem ano, usa o código; zip mantém a extensão');
-igual(RB::caminho('/DizTudo', $arq(['nome' => 'Edital: "Retificação" 1/2024 <final>?', 'nome_arquivo' => 'edital'])), '/DizTudo/Provas e Gabaritos/FCC/2018 - Edital Retificação 1 2024 final/edital.pdf',
+    '/DizTudo/Provas e Gabaritos/Quadrix/Sem ano - 2265-cfp/Provas/91a7.zip', 'backup: sem nome nem ano, usa o código; zip mantém a extensão');
+igual(RB::caminho('/DizTudo', $arq(['nome' => 'Edital: "Retificação" 1/2024 <final>?', 'nome_arquivo' => 'edital'])), '/DizTudo/Provas e Gabaritos/FCC/2018 - Edital Retificação 1 2024 final/Provas/edital.pdf',
     'backup: caracteres proibidos saem e o arquivo sem extensão ganha .pdf');
 confere(mb_strlen(basename(dirname(RB::caminho('/D', $arq(['nome' => str_repeat('Concurso muito longo ', 20)]))))) <= 120, 'backup: nome da pasta limitado');
 igual(RB::comId('/D/x/prova.pdf', '42'), '/D/x/prova [42].pdf', 'backup: colisão desfeita com o id antes da extensão');
+igual(RB::caminho('/DizTudo', $arq(['tipo' => 'gabarito_definitivo', 'nome_arquivo' => 'gab.pdf'])), '/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018/Gabaritos/gab.pdf', 'backup: gabarito na subpasta Gabaritos');
+igual(RB::caminho('/DizTudo', $arq(['tipo' => 'padrao_resposta', 'nome_arquivo' => 'pr.pdf'])), '/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018/Gabaritos/pr.pdf', 'backup: padrão de resposta junto dos gabaritos');
 $argDbx = \DizTudo\Infra\Backup\ClienteDropbox::argumento(['path' => '/DizTudo/Editais/Cebraspe/2025 - NOTÁRIOS/a.pdf']);
 confere(!preg_match('/[^\x20-\x7E]/', $argDbx) && str_contains($argDbx, 'NOT\\u00c1RIOS') && str_contains($argDbx, '/DizTudo/'), 'backup: cabeçalho do Dropbox só com ASCII', $argDbx);
 
@@ -305,11 +307,11 @@ $bancoFalso->lotes = [[
     $arq(['id' => '3', 'nome_arquivo' => 'outra.pdf', 'objeto' => 'fcc/y/outra.pdf']),
     $arq(['id' => '4', 'banca' => 'fgv', 'deposito' => '2']),
 ]];
-$bancoFalso->ocupados = [strtolower('/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018/outra.pdf')];
+$bancoFalso->ocupados = [strtolower('/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018/Provas/outra.pdf')];
 $rb = (new \DizTudo\Application\BackupService(new \DizTudo\Repository\BackupRepository($bancoFalso)))
     ->executar($dbxFalso, ['fcc' => [1 => $s3Falso]], '/DizTudo', 60, fn() => null);
 igual([$rb['enviados'], $rb['falhas'], $rb['pendentes'], $rb['parou']], [2, 2, false, null], 'backup: envia o que dá, registra as falhas e termina a fila');
-confere(isset($dbxFalso->enviados['/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018/outra [3].pdf']), 'backup: caminho já usado por outro arquivo ganha o id');
+confere(isset($dbxFalso->enviados['/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018/Provas/outra [3].pdf']), 'backup: caminho já usado por outro arquivo ganha o id');
 igual(array_map(fn($e) => $e[0] . ':' . $e[1][0], $bancoFalso->escritas), ['ok:1', 'falha:2', 'ok:3', 'falha:4'], 'backup: registro de cada arquivo (depósito ausente vira falha)');
 $dbxFalso->semEspaco = true;
 $bancoFalso->lotes = [[$arq(['id' => '5'])], [$arq(['id' => '6'])]];

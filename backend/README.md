@@ -79,7 +79,8 @@ de ser marcado. As cópias antigas (`texto`, `texto_gz`) continuam no banco como
 ## Backup dos PDFs (Dropbox; depois Google Drive)
 
 Os PDFs guardados no armazenamento de cada banca são copiados, aos poucos, para
-`/DizTudo/Editais/<Banca>/<ano> - <concurso>/` e `/DizTudo/Provas e Gabaritos/<Banca>/<ano> - <concurso>/`.
+`/DizTudo/Editais/<Banca>/<ano> - <concurso>/` e `/DizTudo/Provas e Gabaritos/<Banca>/<ano> - <concurso>/Provas/`
+(ou `/Gabaritos/`, que inclui os padrões de resposta), conforme a `categoria` do arquivo.
 Cada execução do `trabalhar` usa até `backup_dropbox.segundos` (trava própria, uma cópia por vez) e segue de onde a
 anterior parou; `php bin/acervo.php backup [segundos]` faz o mesmo na hora. O que já foi copiado fica em
 `diztudo.acervo_backups` (migração 011); um arquivo com 3 falhas é deixado de lado, e falta de espaço ou de autorização

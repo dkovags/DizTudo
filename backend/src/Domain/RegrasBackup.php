@@ -6,11 +6,16 @@ namespace DizTudo\Domain;
 /**
  * Onde cada PDF do acervo fica na cópia de segurança (Dropbox, Google Drive):
  *   <raiz>/Editais/<Banca>/<ano> - <concurso>/<arquivo>              editais de qualquer tipo
- *   <raiz>/Provas e Gabaritos/<Banca>/<ano> - <concurso>/<arquivo>   provas, gabaritos, padrões de resposta e o resto
+ *   <raiz>/Provas e Gabaritos/<Banca>/<ano> - <concurso>/Provas/<arquivo>      provas objetivas e discursivas
+ *   <raiz>/Provas e Gabaritos/<Banca>/<ano> - <concurso>/Gabaritos/<arquivo>   gabaritos e padrões de resposta
+ *   (categoria "outro": subpasta Outros)
  * Quando dois concursos da mesma banca têm o mesmo ano e nome, o código do concurso vai entre parênteses.
  */
 final class RegrasBackup
 {
+    /** Dentro de cada concurso de "Provas e Gabaritos": uma subpasta por categoria (os editais não têm subpasta). */
+    public const SUBPASTAS = ['prova' => 'Provas', 'gabarito' => 'Gabaritos', 'outro' => 'Outros'];
+
     public const NOMES = ['cebraspe' => 'Cebraspe', 'fgv' => 'FGV', 'fcc' => 'FCC', 'vunesp' => 'Vunesp', 'funrio' => 'Funrio',
         'quadrix' => 'Quadrix', 'consulplan' => 'Consulplan', 'cesgranrio' => 'Cesgranrio', 'ibfc' => 'IBFC'];
 
@@ -26,7 +31,8 @@ final class RegrasBackup
         $pasta = ($ano > 0 ? "$ano - " : 'Sem ano - ') . self::limpar($nome, 110);
         if (in_array($a['repetido'] ?? false, [true, 't', 'true', 1, '1'], true)) $pasta .= ' (' . self::limpar($a['evento'], 60) . ')';
         $arquivo = trim((string)($a['nome_arquivo'] ?? '')) ?: basename($a['objeto']);
-        return rtrim($raiz, '/') . "/$grupo/$banca/$pasta/" . self::nomeArquivo($arquivo);
+        $sub = self::SUBPASTAS[RegrasAcervo::categoria($a['tipo'])] ?? null;   // provas e gabaritos separados dentro do concurso
+        return rtrim($raiz, '/') . "/$grupo/$banca/$pasta/" . ($sub ? "$sub/" : '') . self::nomeArquivo($arquivo);
     }
 
     /** Acrescenta o id antes da extensão, para desfazer uma colisão de caminhos. */
