@@ -19,6 +19,7 @@ declare(strict_types=1);
 //   php bin/acervo.php manutencao – textos antigos para o armazenamento e órgãos dos eventos novos (o despachante dispara);
 //                                          instala o pdftotext do Xpdf em ~/bin se faltar
 //   php bin/acervo.php pdftotext – instala o pdftotext (se faltar) e mostra o extrator em uso
+//   php bin/acervo.php editais [n] – extrai na hora a estrutura de até n editais com a IA (a manutenção faz aos poucos)
 //   php bin/acervo.php bases | rotacionar – tamanho das bases de questões | passa para a base auxiliar os concursos que
 //                                          saíram da janela da principal (Cebraspe: 10 anos); mensal com questoes.rotacao_mensal
 //   php bin/acervo.php resumo
@@ -102,6 +103,9 @@ $repo->usarArmazenamento($armazenamentos, (bool)$config->get('acervo.editais_no_
 // Questões nas bases das bancas (registro no banco central, conexões em 'questoes_bases' no config.php).
 $basesQ = BasesQuestoes::doConfig($config, $db);
 $pdf = ExtratorPdf::doServidor();
+$estruturaEditais = fn() => new \DizTudo\Application\EstruturaEditaisService(new \DizTudo\Repository\EditaisRepository($db), $repo,
+    App::modelo($config, (int)$config->get('ia.editais_max_tokens', 32000)), (new \DizTudo\Repository\TaxonomiaRepository($db))->paraReconhecer(),
+    (int)$config->get('ia.editais_diaria', 60), fn() => (new QuestoesRepository($db, $basesQ))->contarPedido());
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
     cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc(), oficiais: ['iades' => new ClienteIades(), 'ibgp' => new ClienteIbgp(), 'aocp' => new ClienteAocp(), 'fundatec' => new ClienteFundatec()]);
 $marca = __DIR__ . '/../acervo_catalogo.txt';
@@ -261,6 +265,19 @@ switch ($cmd) {
         } catch (\Throwable $e) {
             $log('órgãos e concursos: ' . $e->getMessage());
         }
+        // estrutura dos editais de abertura com a IA (todos os cargos de uma vez), os concursos mais recentes primeiro
+        if ((bool)$config->get('ia.editais_em_massa', true)) {
+            try {
+                $ee = $estruturaEditais()->processar($log, (int)$config->get('acervo.editais_segundos', 240));
+                if ($ee['editais'] || $ee['sem_estrutura'] || $ee['falhas']) $log('editais: ' . json_encode($ee, JSON_UNESCAPED_UNICODE));
+            } catch (\Throwable $e) {
+                $log('editais: ' . $e->getMessage());
+            }
+        }
+        break;
+    case 'editais':   // php bin/acervo.php editais [n] – extrai na hora a estrutura de até n editais (padrão 3)
+        $log('editais: ' . json_encode($estruturaEditais()->processar($log, 900, max(1, (int)($argv[2] ?? 3))), JSON_UNESCAPED_UNICODE));
+        $log('editais (total): ' . json_encode((new \DizTudo\Repository\EditaisRepository($db))->resumo()));
         break;
     case 'textos':   // php bin/acervo.php textos [bancas] [segundos] – leva os textos antigos para o armazenamento na hora
         $log('textos para o armazenamento: ' . json_encode($repo->migrarTextos(($argv[2] ?? '') ?: null, (int)($argv[3] ?? 600), $log)));

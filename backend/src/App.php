@@ -108,11 +108,11 @@ final class App
     }
 
     /** Modelo de IA conforme ia.provedor ('gemini', padrão, ou 'anthropic'); sem chave, IA desligada. */
-    public static function modelo(Config $config): ?Modelo
+    public static function modelo(Config $config, ?int $maxTokens = null): ?Modelo
     {
         $chave = (string)$config->get('ia.chave', '');
         if ($chave === '') return null;
-        $max = (int)$config->get('ia.max_tokens', 8000);
+        $max = $maxTokens ?? (int)$config->get('ia.max_tokens', 8000);
         return match ($config->get('ia.provedor', 'gemini')) {
             'gemini' => new ClienteGemini($chave, (string)$config->get('ia.modelo', 'gemini-3.5-flash'), $max),
             'anthropic' => new ClienteAnthropic($chave, (string)$config->get('ia.modelo', 'claude-sonnet-5-5'), $max),

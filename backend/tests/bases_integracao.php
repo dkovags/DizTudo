@@ -35,9 +35,10 @@ $aplicar = fn($db, string $arq) => array_map(fn($c) => $db->execute($c), Migraca
 foreach (["create schema diztudo",
     "create table diztudo.acervo_eventos (banca text, codigo text, nome text, nome_abreviado text, cargos text, ano int, primary key (banca, codigo))",
     "create table diztudo.acervo_arquivos (id bigint primary key, banca text, evento text, tipo text, categoria text, descricao text, status text,
-        questoes_status text, questoes smallint, questoes_tentativas smallint not null default 0, gabarito_tentado_em timestamptz)",
+        questoes_status text, questoes smallint, questoes_tentativas smallint not null default 0, gabarito_tentado_em timestamptz,
+        texto text, texto_gz bytea, texto_armazenado boolean not null default false, objeto text, deposito smallint, data_arquivo timestamptz)",
     "create table diztudo.acervo_uso_ia (dia date primary key, pedidos int not null default 0)"] as $sql) $central->execute($sql);
-foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql'] as $m) $aplicar($central, $m);
+foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '021_estrutura_editais.sql'] as $m) $aplicar($central, $m);
 $central->execute("update diztudo.questoes_bases set situacao = 'cheia' where id not in ('cebraspe', 'cebraspe_antigas')");
 foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql'] as $m) $aplicar($base, $m);
 
@@ -128,6 +129,36 @@ $er->gravar('90', $estr);
 $lida = $er->buscar('90', 'analista judiciario');
 igual2([count($lida['blocos']), $lida['blocos'][1]['conteudos'][0]['disciplina'], (int)$central->one('select count(*) as n from diztudo.edital_blocos')['n']], [2, 'adm', 2],
     'estrutura do edital gravada, reconhecida e lida pela chave do cargo');
+$ligado = $central->one("select c.evento_id, k.origem, k.nome from diztudo.edital_cargos c join diztudo.cargos k on k.id = c.cargo_id where c.arquivo_id = 90");
+igual2([(int)($ligado['evento_id'] ?? 0), $ligado['origem'] ?? null, $ligado['nome'] ?? null], [$ev['E24'], 'edital', 'Analista Judiciário'], 'edital ligado ao concurso e ao cargo');
+igual2($central->query("select texto, disciplina, assunto from diztudo.edital_topicos order by id"), [
+    ['texto' => 'Crase', 'disciplina' => 'por', 'assunto' => 'p09'], ['texto' => 'Atos', 'disciplina' => null, 'assunto' => null],
+    ['texto' => 'Licitações', 'disciplina' => null, 'assunto' => null]], 'tópicos do edital com o assunto reconhecido (só quando há certeza)');
+
+// extração em massa: um pedido por edital, todos os cargos, comuns uma vez só
+$respostaIa = json_encode(['dataProva' => '2025-03-16', 'comuns' => [['nome' => 'Língua Portuguesa', 'bloco' => 'basicos', 'questoes' => 15,
+    'topicos' => ['Concordância verbal e nominal', 'Emprego do sinal indicativo de crase']]],
+    'cargos' => [['cargo' => 'Técnico Judiciário - Área Administrativa', 'disciplinas' => [['nome' => 'Direito Administrativo', 'bloco' => 'especificos', 'questoes' => 20,
+        'topicos' => ['Atos administrativos', 'Lei nº 8.112/1990']]]],
+        ['cargo' => 'Analista Judiciário - Área Judiciária', 'disciplinas' => [['nome' => 'Direito Constitucional', 'bloco' => 'especificos', 'topicos' => ['Controle de constitucionalidade']]]],
+        ['cargo' => 'Técnico Judiciário - Área Administrativa', 'disciplinas' => [['nome' => 'Repetido']]]]], JSON_UNESCAPED_UNICODE);
+$ia = new class($respostaIa) implements \DizTudo\Infra\Ia\Modelo {
+    public int $pedidos = 0;
+    public function __construct(private string $r) {}
+    public function enviar(string $prompt): array { $this->pedidos++; return ['texto' => "```json\n{$this->r}\n```", 'entrada' => 1, 'saida' => 1]; }
+};
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status, texto) values
+    (91, 'cebraspe', 'E24', 'edital_abertura', 'edital', 'extraido', ?), (92, 'cebraspe', 'E17', 'edital_abertura', 'edital', 'extraido', 'curto')", [str_repeat('Conteúdo programático. ', 300)]);
+$svc = new \DizTudo\Application\EstruturaEditaisService($er, new \DizTudo\Repository\AcervoRepository($central), $ia, $tx->paraReconhecer(), 60);
+$rEd = $svc->processar(fn() => null);
+igual2([$rEd['editais'], $rEd['cargos'], $rEd['sem_estrutura'], $rEd['falhas'], $ia->pedidos], [1, 2, 1, 0, 1], 'extração em massa: 2 cargos de um edital, edital curto sem pedido');
+$tec = $er->buscar('91', 'Técnico Judiciário - Área Administrativa');
+igual2([count($tec['blocos'] ?? []), $tec['blocos'][0]['conteudos'][0]['disciplina'] ?? null, $tec['blocos'][1]['conteudos'][0]['disciplina'] ?? null], [2, 'por', 'adm'],
+    'extração em massa: comuns + as do cargo');
+igual2($central->one("select data_prova::text as d, cargos::text as cargos from diztudo.edital_extracoes where arquivo_id = 91"), ['d' => '2025-03-16', 'cargos' => '2'], 'extração registrada com a data da prova');
+igual2((int)$central->one("select count(*) as n from diztudo.edital_topicos where assunto in ('p07', 'p09', 'a04', 'a05', 'c13')")['n'], 8, 'tópicos ligados aos assuntos (comuns em cada cargo; 1 do edital anterior)');
+igual2($svc->processar(fn() => null)['motivo'], 'fila vazia', 'extração em massa: não repete');
+
 
 // rotação: em 2027, o concurso de 2017 sai da janela e vai para a auxiliar
 $bases27 = new BasesQuestoes($registro, fn(string $id) => $conexoes[$id] ?? null, 2027);
@@ -167,7 +198,7 @@ ok($c1['concurso_id'] !== null && $c1['concurso_id'] === $c2['concurso_id'], 'do
 ok($c3['concurso_id'] !== $c1['concurso_id'] && $c3['orgao_id'] === $c1['orgao_id'], 'TJ-PE 2013: outro concurso, mesmo órgão');
 ok($cc('portal-77')['concurso_id'] !== $c1['concurso_id'], 'evento do portal oficial é o próprio concurso');
 ok($cc('prova-sem-formato')['concurso_id'] !== null && $cc('prova-sem-formato')['orgao_id'] === null && $cc('prova-sem-formato')['orgao_lido_em'] !== null, 'sem órgão reconhecido: concurso próprio, marcado como lido');
-igual2((int)$central->one("select count(*) as n from diztudo.cargos where nome = 'Analista Judiciário - Área Judiciária'")['n'], 1, 'cargo do catálogo gravado');
+igual2((int)$central->one("select count(*) as n from diztudo.cargos where nome = 'Analista Judiciário - Área Judiciária' and origem = 'catalogo'")['n'], 1, 'cargo do catálogo gravado');
 igual2($orgRepo->preencher(1000)['lidos'], 0, 'segunda rodada: nada a ler');
 $central->execute("insert into diztudo.familias (id, banca, disciplina, assunto, concursos, rep_base, rep_id, rep_ano) values (900001, 'fcc', 'por', null, 2, 'x', 1, 2012)");
 foreach (['fcc-2012-tj-pe-analista-judiciario-area-judiciaria', 'fcc-2012-tj-pe-tecnico-judiciario-area-administrativa'] as $cod) {

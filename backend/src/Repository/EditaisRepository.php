@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace DizTudo\Repository;
 
 use DizTudo\Domain\RegrasEdital;
+use DizTudo\Domain\RegrasOrgaos;
+use DizTudo\Domain\RegrasQuestoes;
 use DizTudo\Infra\Db\Database;
 
 /** Estrutura dos cargos dos editais do acervo (edital_cargos, edital_blocos, edital_conteudos). */
@@ -31,24 +33,84 @@ final class EditaisRepository
         return ['cargo' => (string)$c['cargo'], 'blocos' => array_values($blocos)];
     }
 
-    /** Grava (ou substitui) a estrutura de um cargo. @param array{cargo:string, blocos:list<array>} $e saída de RegrasEdital::estrutura */
+    /**
+     * Grava (ou substitui) a estrutura de um cargo, ligada ao concurso do edital e ao cargo do concurso (cargos, origem
+     * 'edital'), com os tópicos em edital_topicos (assunto reconhecido pela taxonomia). Também mantém edital_conteudos.topicos.
+     * @param array{cargo:string, blocos:list<array>} $e saída de RegrasEdital::estrutura
+     */
     public function gravar(string $arquivoId, array $e): void
     {
         $db = $this->db;
         $chave = RegrasEdital::chaveCargo($e['cargo']);
-        $id = (string)($db->one("insert into diztudo.edital_cargos (arquivo_id, cargo, cargo_chave) values (?, ?, ?)
-            on conflict (arquivo_id, cargo_chave) do update set cargo = excluded.cargo, atualizado_em = now() returning id", [$arquivoId, $e['cargo'], $chave])['id']);
+        $ev = $db->one('select e.id from diztudo.acervo_arquivos a join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento where a.id = ?', [$arquivoId]);
+        $eventoId = $ev && $ev['id'] !== null ? (int)$ev['id'] : null;
+        $cargoId = null;
+        $chaveCat = RegrasOrgaos::chave($e['cargo']);
+        if ($eventoId !== null && $chaveCat !== '') {
+            $db->execute("insert into diztudo.cargos (evento_id, nome, chave, origem) values (?, ?, ?, 'edital') on conflict (evento_id, chave) do nothing",
+                [$eventoId, mb_substr($e['cargo'], 0, 300), $chaveCat]);
+            $cargoId = (int)($db->one('select id from diztudo.cargos where evento_id = ? and chave = ?', [$eventoId, $chaveCat])['id'] ?? 0) ?: null;
+        }
+        $id = (string)($db->one("insert into diztudo.edital_cargos (arquivo_id, cargo, cargo_chave, evento_id, cargo_id) values (?, ?, ?, ?, ?)
+            on conflict (arquivo_id, cargo_chave) do update set cargo = excluded.cargo, evento_id = excluded.evento_id, cargo_id = excluded.cargo_id,
+            atualizado_em = now() returning id", [$arquivoId, $e['cargo'], $chave, $eventoId, $cargoId])['id']);
         $db->execute('delete from diztudo.edital_blocos where cargo_id = ?', [$id]);
+        $assuntos = RegrasQuestoes::assuntos();
         foreach ($e['blocos'] as $i => $b) {
             $bid = (string)$db->one('insert into diztudo.edital_blocos (cargo_id, bloco, nome_original, questoes, ordem) values (?, ?, ?, ?, ?) returning id',
                 [$id, $b['bloco'], $b['nome_original'], $b['questoes'], $i + 1])['id'];
-            $valores = [];
-            $params = [];
             foreach ($b['conteudos'] as $j => $c) {
-                $valores[] = '(?, ?, ?, ?, ?::jsonb, ?)';
-                array_push($params, $bid, $c['disciplina'], $c['nome_original'], $c['questoes'], json_encode($c['topicos'], JSON_UNESCAPED_UNICODE), $j + 1);
+                $cid = (string)$db->one('insert into diztudo.edital_conteudos (bloco_id, disciplina, nome_original, questoes, topicos, ordem) values (?, ?, ?, ?, ?::jsonb, ?) returning id',
+                    [$bid, $c['disciplina'], $c['nome_original'], $c['questoes'], json_encode($c['topicos'], JSON_UNESCAPED_UNICODE), $j + 1])['id'];
+                if (!$c['topicos']) continue;
+                $valores = [];
+                $params = [];
+                foreach (array_values($c['topicos']) as $k => $t) {
+                    $as = $c['disciplina'] !== null && isset($assuntos[$c['disciplina']]) ? RegrasEdital::assuntoDoTopico($t, $assuntos[$c['disciplina']]) : null;
+                    $valores[] = '(?, ?, ?, ?, ?)';
+                    array_push($params, $cid, $k + 1, $t, $as !== null ? $c['disciplina'] : null, $as);
+                }
+                $db->execute('insert into diztudo.edital_topicos (conteudo_id, ordem, texto, disciplina, assunto) values ' . implode(', ', $valores), $params);
             }
-            if ($valores) $db->execute('insert into diztudo.edital_conteudos (bloco_id, disciplina, nome_original, questoes, topicos, ordem) values ' . implode(', ', $valores), $params);
         }
+    }
+
+    /**
+     * Editais de abertura com texto e ainda sem extração em massa (ou que falharam menos de 3 vezes, há mais de um dia),
+     * os mais recentes primeiro (concursos abertos ou recém-abertos antes).
+     * @return list<array{id:string, banca:string, ano:?int}>
+     */
+    public function pendentes(int $n): array
+    {
+        return array_map(fn($l) => ['id' => (string)$l['id'], 'banca' => (string)$l['banca'], 'ano' => $l['ano'] !== null ? (int)$l['ano'] : null],
+            $this->db->query("select a.id, a.banca, e.ano from diztudo.acervo_arquivos a
+                join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
+                left join diztudo.edital_extracoes x on x.arquivo_id = a.id
+               where a.tipo = 'edital_abertura' and (a.texto_armazenado or a.texto is not null or a.texto_gz is not null)
+                 and not exists (select 1 from diztudo.edital_cargos c where c.arquivo_id = a.id)
+                 and (x.arquivo_id is null or (x.situacao = 'falhou' and x.tentativas < 3 and x.em < now() - interval '1 day'))
+               order by e.ano desc nulls last, a.data_arquivo desc nulls last, a.id desc limit ?", [$n]));
+    }
+
+    public function registrar(string $arquivoId, string $situacao, ?int $cargos, ?string $dataProva, ?string $erro): void
+    {
+        $this->db->execute("insert into diztudo.edital_extracoes (arquivo_id, situacao, cargos, data_prova, erro) values (?, ?, ?, ?::date, ?)
+            on conflict (arquivo_id) do update set situacao = excluded.situacao, cargos = excluded.cargos, data_prova = excluded.data_prova,
+            erro = excluded.erro, tentativas = diztudo.edital_extracoes.tentativas + 1, em = now()",
+            [$arquivoId, $situacao, $cargos, $dataProva, $erro !== null ? mb_substr($erro, 0, 500) : null]);
+    }
+
+    /** Editais tentados hoje (limite diário da extração em massa). */
+    public function tentadosHoje(): int
+    {
+        return (int)($this->db->one('select count(*) as n from diztudo.edital_extracoes where em >= current_date')['n'] ?? 0);
+    }
+
+    /** @return array<string,int> situação => editais */
+    public function resumo(): array
+    {
+        $r = [];
+        foreach ($this->db->query('select situacao, count(*) as n from diztudo.edital_extracoes group by situacao') as $l) $r[(string)$l['situacao']] = (int)$l['n'];
+        return $r;
     }
 }

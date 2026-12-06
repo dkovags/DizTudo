@@ -91,4 +91,104 @@ final class RegrasEdital
         }
         return ['cargo' => $cargo, 'disciplinas' => $disc];
     }
+
+    public const MAX_CARGOS = 60;
+
+    /** Trecho do edital para a IA: inteiro até 90 mil caracteres; senão o começo e o conteúdo programático (como a interface). */
+    public static function trecho(string $txt): string
+    {
+        if (mb_strlen($txt) <= 90000) return $txt;
+        $ini = -1;
+        $primeiro = -1;
+        if (preg_match_all('/(anexo[^\n]{0,40}conte[úu]do|conte[úu]dos?\s+program[áa]tic|objetos?\s+de\s+avalia[çc][ãa]o)/iu', $txt, $m, PREG_OFFSET_CAPTURE)) {
+            foreach ($m[0] as [$t, $pos]) {
+                if ($primeiro < 0) $primeiro = $pos;
+                if ($pos > strlen($txt) * 0.25) { $ini = $pos; break; }
+            }
+        }
+        if ($ini < 0) $ini = max(0, $primeiro);
+        return mb_strcut($txt, 0, 6000) . "\n[…]\n" . mb_strcut($txt, $ini, 240000);
+    }
+
+    /** Pedido à IA com todos os cargos do edital; as disciplinas iguais para todos vêm uma vez só, em "comuns". */
+    public static function promptTodos(string $trecho): string
+    {
+        return 'Extraia a estrutura deste edital de concurso público brasileiro, com TODOS os cargos que têm prova objetiva. '
+            . 'Responda SOMENTE com JSON válido: {"dataProva":"AAAA-MM-DD ou vazio","comuns":[DISCIPLINA],'
+            . '"cargos":[{"cargo":"","disciplinas":[DISCIPLINA]}]}, em que DISCIPLINA = {"nome":"","bloco":"basicos|especificos|especializados|complementares",'
+            . '"nomeBloco":"","questoes":0,"topicos":[""]}. Ponha em "comuns" as disciplinas cobradas igualmente de todos os cargos '
+            . '(com os mesmos tópicos) e, em cada cargo, só as dele. Use o nome do cargo como está no edital (com a área ou especialidade). '
+            . 'Use os tópicos do conteúdo programático, curtos e sem numeração. Em "bloco", diga se a disciplina está nos conhecimentos '
+            . 'básicos (também chamados gerais ou comuns), específicos, especializados ou complementares, e em "nomeBloco" o nome do bloco '
+            . 'como está no edital; se o edital não separar blocos, deixe os dois vazios. Em "questoes", o número de questões da disciplina '
+            . 'na prova objetiva, se o edital informar. Se o texto não for um edital com conteúdo programático, responda {"cargos":[]}. '
+            . "Texto do edital:\n\n" . $trecho;
+    }
+
+    /**
+     * Resposta da IA (promptTodos) → estrutura de cada cargo (comuns + as do cargo), já conferida por estrutura().
+     * Cargos repetidos (mesma chave) ficam com a primeira ocorrência.
+     * @return array{data_prova:?string, cargos:list<array{cargo:string, blocos:list<array>}>}
+     */
+    public static function lerTodos(mixed $j, array $disciplinas): array
+    {
+        if (!is_array($j)) throw new ErroValidacao('Resposta da IA sem JSON.');
+        $data = is_string($j['dataProva'] ?? null) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $j['dataProva'], $dm)
+            && checkdate((int)$dm[2], (int)$dm[3], (int)$dm[1]) ? $j['dataProva'] : null;
+        $comuns = is_array($j['comuns'] ?? null) ? array_values(array_filter($j['comuns'], 'is_array')) : [];
+        $cargos = [];
+        foreach (array_slice(is_array($j['cargos'] ?? null) ? $j['cargos'] : [], 0, self::MAX_CARGOS) as $c) {
+            if (!is_array($c)) continue;
+            $nome = trim(mb_substr((string)($c['cargo'] ?? ''), 0, 200));
+            $chave = self::chaveCargo($nome);
+            if ($nome === '' || isset($cargos[$chave])) continue;
+            $proprias = is_array($c['disciplinas'] ?? null) ? array_values(array_filter($c['disciplinas'], 'is_array')) : [];
+            $todas = array_slice(array_merge($comuns, $proprias), 0, self::MAX_DISCIPLINAS);
+            if (!$todas) continue;
+            try {
+                $cargos[$chave] = self::estrutura(['cargo' => $nome, 'disciplinas' => $todas], $disciplinas);
+            } catch (ErroValidacao) {
+                continue;
+            }
+        }
+        return ['data_prova' => $data, 'cargos' => array_values($cargos)];
+    }
+
+    /**
+     * Assunto da taxonomia para um tópico do edital: compara os radicais (sem "s" final, até 6 letras, sem palavras
+     * vazias) do nome do assunto com os do tópico; nota = parte do nome do assunto presente no tópico, mínimo 2/3; o
+     * maior vence (empate: o nome mais longo). Número de lei presente nos dois ("8.112/1990") vale nota cheia.
+     * @param array<string,string> $assuntos código => nome (da disciplina do tópico)
+     */
+    public static function assuntoDoTopico(string $topico, array $assuntos): ?string
+    {
+        $t = self::radicais($topico);
+        if (!$t) return null;
+        $melhor = null;
+        $nota = 0.0;
+        $tam = 0;
+        foreach ($assuntos as $codigo => $nome) {
+            $a = self::radicais($nome);
+            if (!$a) continue;
+            $leis = array_filter($a, fn($r) => str_starts_with($r, 'lei:'));
+            $n = $leis && array_intersect($leis, $t) ? 1.0 : count(array_intersect($a, $t)) / count($a);
+            if ($n > $nota + 1e-9 || (abs($n - $nota) < 1e-9 && count($a) > $tam)) { $melhor = (string)$codigo; $nota = $n; $tam = count($a); }
+        }
+        return $nota >= 0.66 ? $melhor : null;
+    }
+
+    /** @return list<string> */
+    private static function radicais(string $texto): array
+    {
+        $leis = [];
+        if (preg_match_all('/\b(\d{1,2})\.?(\d{3})\s*\/\s*\d{2,4}/u', $texto, $m, PREG_SET_ORDER)) foreach ($m as $x) $leis[] = 'lei:' . $x[1] . $x[2];
+        $vazias = ['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o', 'as', 'os', 'em', 'no', 'na', 'nos', 'nas', 'por', 'para', 'com', 'lei',
+            'art', 'arts', 'seu', 'sua', 'suas', 'seus', 'ao', 'aos', 'um', 'uma', 'nocoes', 'nocao', 'geral', 'gerais', 'conceito', 'conceitos'];
+        $r = [];
+        foreach (explode(' ', RegrasQuestoes::dobrarTexto($texto)) as $w) {
+            if ($w === '' || ctype_digit($w) || in_array($w, $vazias, true) || mb_strlen($w) < 3) continue;
+            $r[] = mb_substr(rtrim($w, 's') ?: $w, 0, 6);
+        }
+        return array_values(array_unique(array_merge($r, $leis)));
+    }
 }

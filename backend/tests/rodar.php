@@ -594,5 +594,19 @@ igual([$r1['situacao'], str_contains($r1['detalhe'] ?? '', 'SHA-256'), $r2['situ
     'instalador: pacote com soma diferente não instala e espera um dia');
 @unlink("$dirX/bin/pdftotext.falhou"); @rmdir("$dirX/bin"); @rmdir($dirX);
 
+// editais em massa: trecho, leitura de todos os cargos e assunto de cada tópico
+use DizTudo\Domain\RegrasEdital as REd;
+use DizTudo\Domain\RegrasQuestoes as RQed;
+$longo = str_repeat('x', 50000) . ' ANEXO II – CONTEÚDO PROGRAMÁTICO ' . str_repeat('y', 60000);
+igual([mb_strlen(REd::trecho('curto')), str_contains(REd::trecho($longo), 'CONTEÚDO PROGRAMÁTICO'), str_starts_with(REd::trecho($longo), 'xxxx')], [5, true, true], 'trecho do edital longo leva o conteúdo programático');
+$discTx = array_map(fn($n) => ['nome' => $n, 'apelidos' => []], RQed::disciplinas());
+$lidoEd = REd::lerTodos(['dataProva' => '2025-13-99', 'comuns' => [['nome' => 'Língua Portuguesa', 'topicos' => ['Crase']]],
+    'cargos' => [['cargo' => 'Analista', 'disciplinas' => [['nome' => 'Direito Administrativo']]], ['cargo' => 'ANALISTA'], ['cargo' => ''], 'x']], $discTx);
+igual([$lidoEd['data_prova'], count($lidoEd['cargos']), count($lidoEd['cargos'][0]['blocos'][0]['conteudos'] ?? [])], [null, 1, 2], 'lerTodos: comuns no cargo, repetidos e vazios fora, data inválida ignorada');
+igual(REd::lerTodos(['cargos' => []], $discTx)['cargos'], [], 'lerTodos: edital sem estrutura');
+igual([REd::assuntoDoTopico('Emprego do sinal indicativo de crase.', RQed::assuntos()['por']), REd::assuntoDoTopico('Lei nº 8.112/1990 e alterações.', RQed::assuntos()['adm']),
+    REd::assuntoDoTopico('Organização da administração pública: centralização.', RQed::assuntos()['adm']), REd::assuntoDoTopico('Noções de arquivologia.', RQed::assuntos()['por'])],
+    ['p09', 'a05', 'a02', null], 'assunto do tópico do edital');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);
