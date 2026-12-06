@@ -63,8 +63,8 @@ $repo = new AcervoRepository($db);
 // Armazenamento por banca (config.php e diztudo.acervo_armazenamentos): ver Depositos.
 ['armazenamentos' => $armazenamentos, 'disparar' => $disparar] = Depositos::montar($config, $repo);
 @file_put_contents(__DIR__ . '/../acervo_disparar.txt', implode("\n", array_values($disparar)));
-// Texto extraído no armazenamento, ao lado do PDF (editais também, se acervo.editais_no_armazenamento = true).
-$repo->usarArmazenamento($armazenamentos, (bool)$config->get('acervo.editais_no_armazenamento', false));
+// Texto extraído (editais, provas e gabaritos) no armazenamento, ao lado do PDF; acervo.editais_no_armazenamento = false mantém os editais no banco.
+$repo->usarArmazenamento($armazenamentos, (bool)$config->get('acervo.editais_no_armazenamento', true));
 $pdf = ExtratorPdf::doServidor();
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
     cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc());

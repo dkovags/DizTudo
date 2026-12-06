@@ -13,6 +13,20 @@ final class RegrasAcervo
     public const AGREGADOR = ['fcc', 'vunesp', 'funrio', 'consulplan', 'cesgranrio', 'ibfc'];
     public const BANCAS = ['cebraspe', 'fgv', 'quadrix', 'fcc', 'vunesp', 'funrio', 'consulplan', 'cesgranrio', 'ibfc'];
 
+    /** Tipos aceitos (lista fechada também no banco) e a categoria de cada um: edital, prova, gabarito ou outro. */
+    public const CATEGORIAS = [
+        'edital_abertura' => 'edital', 'edital_retificacao' => 'edital', 'edital_outro' => 'edital',
+        'prova_objetiva' => 'prova', 'prova_outro_tipo' => 'prova', 'discursiva' => 'prova',
+        'gabarito' => 'gabarito', 'gabarito_preliminar' => 'gabarito', 'gabarito_definitivo' => 'gabarito', 'padrao_resposta' => 'gabarito',
+        'outro' => 'outro',
+    ];
+
+    /** Mesma regra de diztudo.categoria_arquivo() (migração 013). */
+    public static function categoria(?string $tipo): string
+    {
+        return self::CATEGORIAS[(string)$tipo] ?? 'outro';
+    }
+
     public static function tipo(string $descricao): string
     {
         $d = mb_strtoupper($descricao);

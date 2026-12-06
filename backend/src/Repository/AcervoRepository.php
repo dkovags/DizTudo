@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace DizTudo\Repository;
 
+use DizTudo\Domain\RegrasAcervo;
 use DizTudo\Infra\Db\Database;
 use DizTudo\Infra\Db\Json;
 
@@ -20,11 +21,11 @@ final class AcervoRepository
     }
 
     /**
-     * Liga o texto no armazenamento: textos novos de provas, gabaritos e demais (editais só com $editais) vão para o S3 da
+     * Liga o texto no armazenamento: textos novos de editais, provas, gabaritos e demais (editais podem ficar no banco com $editais = false) vão para o S3 da
      * banca, ao lado do PDF; a leitura vai ao S3 quando texto_armazenado = true. Sem isso, tudo segue no banco.
      * @param array<string, array<int, object>>|\Closure $depositos objetos com guardar() e ler() (ClienteS3)
      */
-    public function usarArmazenamento(array|\Closure $depositos, bool $editais = false): void
+    public function usarArmazenamento(array|\Closure $depositos, bool $editais = true): void
     {
         $this->depositos = $depositos;
         $this->editaisNoArmazenamento = $editais;
@@ -39,7 +40,7 @@ final class AcervoRepository
 
     private function vaiParaArmazenamento(?string $tipo): bool
     {
-        return $this->depositos !== null && ($this->editaisNoArmazenamento || !str_starts_with((string)$tipo, 'edital'));
+        return $this->depositos !== null && ($this->editaisNoArmazenamento || RegrasAcervo::categoria($tipo) !== 'edital');
     }
 
     /** Grava o concurso e seus arquivos de uma vez (uma consulta por concurso). Arquivos já extraídos não mudam. */
@@ -203,7 +204,7 @@ final class AcervoRepository
         $r = ['migrados' => 0, 'falhas' => 0, 'restam' => true];
         if ($this->depositos === null) return $r;
         $fim = time() + $segundos;
-        $editais = $this->editaisNoArmazenamento ? '' : " and tipo not like 'edital%'";
+        $editais = $this->editaisNoArmazenamento ? '' : " and categoria <> 'edital'";
         $enviados = [];   // chave → sha256 do conteúdo já gravado nesta execução
         $ultimo = 0;
         while (time() < $fim) {

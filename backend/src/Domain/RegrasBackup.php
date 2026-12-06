@@ -19,7 +19,7 @@ final class RegrasBackup
      */
     public static function caminho(string $raiz, array $a): string
     {
-        $grupo = str_starts_with((string)$a['tipo'], 'edital') ? 'Editais' : 'Provas e Gabaritos';
+        $grupo = RegrasAcervo::categoria($a['tipo']) === 'edital' ? 'Editais' : 'Provas e Gabaritos';
         $banca = self::NOMES[$a['banca']] ?? ucfirst($a['banca']);
         $nome = trim((string)($a['nome'] ?? '')) ?: $a['evento'];
         $ano = (int)($a['ano'] ?? 0);

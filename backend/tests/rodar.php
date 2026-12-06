@@ -318,6 +318,16 @@ $rb = (new \DizTudo\Application\BackupService(new \DizTudo\Repository\BackupRepo
     ->executar($dbxFalso, ['fcc' => [1 => $s3Falso]], '/DizTudo', 60, fn() => null);
 confere($rb['parou'] !== null && $rb['enviados'] === 0 && $bancoFalso->escritas === [], 'backup: sem espaço no Dropbox, para tudo sem marcar falha nos arquivos');
 
+// ------------------------------------------------------------------ categoria de cada arquivo (mesma regra do banco, migração 013)
+igual(array_count_values(RegrasAcervo::CATEGORIAS), ['edital' => 3, 'prova' => 3, 'gabarito' => 4, 'outro' => 1], 'categorias: 11 tipos em edital, prova, gabarito e outro');
+igual([RegrasAcervo::categoria('padrao_resposta'), RegrasAcervo::categoria('discursiva'), RegrasAcervo::categoria('gabarito'), RegrasAcervo::categoria('tipo_inventado')],
+    ['gabarito', 'prova', 'gabarito', 'outro'], 'categorias: padrão de resposta é gabarito, discursiva é prova, desconhecido é outro');
+foreach (['Edital de abertura', 'Prova objetiva - Cargo 1', 'Gabarito definitivo', 'Gabarito preliminar', 'Padrão de resposta', 'Prova discursiva', 'Resultado final'] as $d) {
+    confere(isset(RegrasAcervo::CATEGORIAS[RegrasAcervo::tipo($d)]), "categorias: o tipo de \"$d\" está na lista fechada", RegrasAcervo::tipo($d));
+}
+$sql013 = file_get_contents(__DIR__ . '/../migrations/013_acervo_categoria.sql');
+foreach (RegrasAcervo::CATEGORIAS as $tipoC => $catC) confere(str_contains($sql013, "'$tipoC'"), "categorias: $tipoC também na migração 013");
+
 // ------------------------------------------------------------------ texto extraído no armazenamento (S3), ao lado do PDF
 use DizTudo\Repository\AcervoRepository as AR;
 $s3Mem = new class { public array $obj = []; public bool $corromper = false; public int $gravacoes = 0;
@@ -339,7 +349,13 @@ confere(gzdecode($s3Mem->obj['fgv/pmerj24/prova.pdf.txt.gz'] ?? '') === 'Questã
 $bancoT->escritas = [];
 $bancoT->linhas['8'] = ['banca' => 'fgv', 'tipo' => 'edital_abertura', 'objeto' => 'fgv/pmerj24/edital.pdf', 'deposito' => '1'];
 $repoT->gravarTexto('8', 'Conteúdo programático', 40, 9000, 'def');
-confere(!isset($s3Mem->obj['fgv/pmerj24/edital.pdf.txt.gz']) && str_contains($bancoT->escritas[0][0], "texto_gz = decode("), 'texto de edital continua no banco (sem a opção dos editais)');
+confere(gzdecode($s3Mem->obj['fgv/pmerj24/edital.pdf.txt.gz'] ?? '') === 'Conteúdo programático', 'texto de edital também vai para o armazenamento (padrão)');
+$bancoT->escritas = [];
+$repoEd = new AR($bancoT);
+$repoEd->usarArmazenamento(['fgv' => [1 => $s3Mem]], false);
+$bancoT->linhas['8'] = ['banca' => 'fgv', 'tipo' => 'edital_retificacao', 'objeto' => 'fgv/pmerj24/retif.pdf', 'deposito' => '1'];
+$repoEd->gravarTexto('8', 'Retificação', 2, 900, 'def');
+confere(!isset($s3Mem->obj['fgv/pmerj24/retif.pdf.txt.gz']) && str_contains($bancoT->escritas[0][0], "texto_gz = decode("), 'com editais_no_armazenamento = false, o edital fica no banco');
 $bancoT->escritas = [];
 $bancoT->linhas['9'] = ['banca' => 'fgv', 'tipo' => 'prova_objetiva', 'objeto' => null, 'deposito' => null];
 $repoT->gravarTexto('9', 'Prova sem PDF guardado', 3, 10, 'g');

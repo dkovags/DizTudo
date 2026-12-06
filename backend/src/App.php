@@ -68,7 +68,7 @@ final class App
         // texto no armazenamento: os clientes S3 só são montados se uma leitura precisar deles
         $acervoRepo = new AcervoRepository($db);
         $acervoRepo->usarArmazenamento(fn() => Depositos::montar($config, $acervoRepo)['armazenamentos'],
-            (bool)$config->get('acervo.editais_no_armazenamento', false));
+            (bool)$config->get('acervo.editais_no_armazenamento', true));
         $acervoC = new AcervoController(new AcervoConsultaRepository($db, $acervoRepo), new QuestoesRepository($db),
             new \DizTudo\Application\CadernoService(new \DizTudo\Repository\ItensRepository($db)));
 

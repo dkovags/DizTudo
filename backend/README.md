@@ -61,9 +61,13 @@ candidatos e não servem ao estudo. Outros comandos: `sondar`, `catalogo`, `extr
 
 ## Texto extraído no armazenamento
 
-O texto extraído de provas, gabaritos e demais documentos fica no armazenamento da banca, compactado (gzip), ao lado do
+Cada arquivo tem `tipo` (lista fechada no banco) e `categoria` (`edital`, `prova`, `gabarito` ou `outro`), preenchida pelo
+próprio banco a partir do tipo (migração 013; mesma regra em `RegrasAcervo::categoria`). O padrão de resposta das
+discursivas conta como gabarito.
+
+O texto extraído de editais, provas, gabaritos e demais documentos fica no armazenamento da banca, compactado (gzip), ao lado do
 PDF: chave do PDF + `.txt.gz`, no mesmo depósito (`texto_armazenado = true`; migração 012). O banco central guarda só o
-registro. Os editais continuam com o texto no banco, a não ser com `acervo.editais_no_armazenamento = true`. Sem PDF
+registro (`acervo.editais_no_armazenamento = false` mantém só os editais no banco). Sem PDF
 guardado, ou se o armazenamento falhar, o texto fica no banco.
 
 Os textos antigos vão para o armazenamento aos poucos: cada `trabalhar` de banca usa até `acervo.migracao_segundos`, e
