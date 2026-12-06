@@ -89,6 +89,13 @@ return [
         'chave'    => 'nak_live_...',
         'segredo'  => 'nsk_live_...',
     ],
+    'backup_dropbox' => [                        // cópia dos PDFs no Dropbox (sem chave_app, desligado); app em dropbox.com/developers
+        'chave_app'   => '',                         // App key (acesso "Full Dropbox", permissão files.content.write)
+        'segredo_app' => '',                         // App secret
+        'pasta'       => '/DizTudo',                 // Editais/ e Provas e Gabaritos/ ficam dentro dela
+        'segundos'    => 150,                        // tempo de envio a cada execução do 'trabalhar' (0 pausa o backup)
+        // depois, abrir /api/diztudo/backup/dropbox/autorizar logado como dono: o refresh token vai para config/dropbox_token.json
+    ],
     'sessao' => [
         'cookie' => 'diztudo_sessao',
         'dias'   => 30,

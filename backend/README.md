@@ -59,6 +59,23 @@ Cada prova do agregador é um "evento"; editais repetidos entre provas são guar
 `diztudo-arquivos-fcc` (`armazenamento_fcc`). Resultados, convocações e demais editais ficam só no catálogo (com o endereço oficial): trazem dados pessoais de
 candidatos e não servem ao estudo. Outros comandos: `sondar`, `catalogo`, `extrair N`, `resumo`.
 
+## Backup dos PDFs (Dropbox; depois Google Drive)
+
+Os PDFs guardados no armazenamento de cada banca são copiados, aos poucos, para
+`/DizTudo/Editais/<Banca>/<ano> - <concurso>/` e `/DizTudo/Provas e Gabaritos/<Banca>/<ano> - <concurso>/`.
+Cada execução do `trabalhar` usa até `backup_dropbox.segundos` (trava própria, uma cópia por vez) e segue de onde a
+anterior parou; `php bin/acervo.php backup [segundos]` faz o mesmo na hora. O que já foi copiado fica em
+`diztudo.acervo_backups` (migração 011); um arquivo com 3 falhas é deixado de lado, e falta de espaço ou de autorização
+interrompe o envio sem marcar os arquivos.
+
+1. Em dropbox.com/developers/apps: *Create app* → *Scoped access* → *Full Dropbox*. Na aba *Permissions*, marcar
+   `files.content.write` e salvar. Na aba *Settings*, em *Redirect URIs*, cadastrar
+   `https://kovags.com/api/diztudo/backup/dropbox/retorno`.
+2. No `config.php` do servidor, o bloco `backup_dropbox` com *App key* e *App secret* (ver `config.example.php`).
+3. Logado no DizTudo como dono, abrir `https://kovags.com/api/diztudo/backup/dropbox/autorizar` e permitir. O refresh
+   token fica em `config/dropbox_token.json` (fora do Git, permissão 600).
+4. Acompanhar em `GET /backup/dropbox` (por banca: guardados, copiados, falhas, pendentes e GB).
+
 ## Rodar local
 
 ```bash

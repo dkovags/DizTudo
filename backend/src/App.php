@@ -31,6 +31,8 @@ use DizTudo\Repository\UsuarioRepository;
 use DizTudo\Repository\AcervoConsultaRepository;
 use DizTudo\Repository\QuestoesRepository;
 use DizTudo\Controller\AcervoController;
+use DizTudo\Controller\BackupController;
+use DizTudo\Repository\BackupRepository;
 
 /**
  * Monta as camadas (infra → repositórios → serviços → controllers), registra as rotas e trata cada
@@ -64,6 +66,8 @@ final class App
         $acervoC = new AcervoController(new AcervoConsultaRepository($db), new QuestoesRepository($db),
             new \DizTudo\Application\CadernoService(new \DizTudo\Repository\ItensRepository($db)));
 
+        $backupC = new BackupController($config, dirname(__DIR__) . '/config', new BackupRepository($db));
+
         $r = $this->router = new Router();
         $r->add('GET', '/saude', fn() => Response::json(['ok' => true]), true);
         $r->add('GET', '/versao', fn() => Response::json(['versao' => trim((string)@file_get_contents(dirname(__DIR__) . '/versao.txt')) ?: 'desconhecida']), true);
@@ -81,6 +85,9 @@ final class App
         $r->add('GET', '/acervo/editais/{id}', [$acervoC, 'edital']);
         $r->add('GET', '/acervo/incidencia', [$acervoC, 'incidencia']);
         $r->add('GET', '/acervo/caderno', [$acervoC, 'caderno']);
+        $r->add('GET', '/backup/dropbox', [$backupC, 'situacao']);
+        $r->add('GET', '/backup/dropbox/autorizar', [$backupC, 'autorizar']);
+        $r->add('GET', '/backup/dropbox/retorno', [$backupC, 'retorno']);
     }
 
     /** Modelo de IA conforme ia.provedor ('gemini', padrão, ou 'anthropic'); sem chave, IA desligada. */

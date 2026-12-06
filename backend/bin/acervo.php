@@ -10,11 +10,14 @@ declare(strict_types=1);
 //                                          trava própria: uma tarefa agendada por banca (ou grupo) roda em paralelo
 //   Bancas: cebraspe, fgv e quadrix pelos sites oficiais; fcc, vunesp, funrio e consulplan pelo Estude Grátis;
 //   cesgranrio e ibfc pelos portais oficiais (concursos de 2023 em diante) e pelo Estude Grátis (os anteriores).
+//   php bin/acervo.php backup [segundos] – copia para o Dropbox os PDFs ainda sem cópia (o 'trabalhar' também copia um
+//                                          pouco a cada execução, com trava própria, quando o backup está autorizado)
 //   php bin/acervo.php resumo
 require __DIR__ . '/../src/bootstrap.php';
 
 use DizTudo\App;
 use DizTudo\Application\AcervoService;
+use DizTudo\Application\BackupService;
 use DizTudo\Application\ClassificacaoService;
 use DizTudo\Application\Config;
 use DizTudo\Domain\RegrasAcervo;
@@ -27,6 +30,7 @@ use DizTudo\Infra\Ibfc\ClienteIbfc;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Infra\Quadrix\ClienteQuadrix;
 use DizTudo\Repository\AcervoRepository;
+use DizTudo\Repository\BackupRepository;
 use DizTudo\Repository\QuestoesRepository;
 use DizTudo\Repository\ItensRepository;
 
@@ -82,6 +86,17 @@ $pdf = ExtratorPdf::doServidor();
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
     cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc());
 $marca = __DIR__ . '/../acervo_catalogo.txt';
+// Backup no Dropbox: só com o app configurado e autorizado; uma execução por vez (trava própria), com limite de tempo.
+$backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): void {
+    $dropbox = BackupService::dropbox($config, __DIR__ . '/../config');
+    if ($dropbox === null || $segundos <= 0) return;
+    $travaB = fopen(sys_get_temp_dir() . '/diztudo_backup.lock', 'c');
+    if (!$travaB || !flock($travaB, LOCK_EX | LOCK_NB)) return;
+    $r = (new BackupService(new BackupRepository($db)))->executar($dropbox, $armazenamentos,
+        (string)$config->get('backup_dropbox.pasta', '/DizTudo'), $segundos, $log);
+    if ($r['enviados'] || $r['falhas'] || $r['parou']) $log('backup dropbox: ' . json_encode($r, JSON_UNESCAPED_UNICODE));
+    flock($travaB, LOCK_UN);
+};
 
 switch ($cmd) {
     case 'sondar':
@@ -150,6 +165,7 @@ switch ($cmd) {
                 $c = $repo->compactarAntigos(400);
                 if ($c) $log("textos compactados: $c");
             }
+            $backup((int)$config->get('backup_dropbox.segundos', 150));
             break;
         }
         // Versões do catálogo: v2 trouxe os editais da Cebraspe; v3, a FGV; v4, a FCC pelo Estude Grátis.
@@ -165,6 +181,12 @@ switch ($cmd) {
             $log('catálogo: ' . json_encode(['cebraspe' => [$r1['eventos'], $r1['arquivos'], count($r1['falhas'])], 'fgv' => [$r2['eventos'], $r2['arquivos'], count($r2['falhas'])], 'fcc' => [$r3['eventos'], $r3['arquivos'], count($r3['falhas'])], 'completo' => $completo]));
         }
         $log('processamento: ' . json_encode($servico->processar(300, $log, 520)));
+        $backup((int)$config->get('backup_dropbox.segundos', 150));
+        break;
+    case 'backup':
+        if (BackupService::dropbox($config, __DIR__ . '/../config') === null) { $log('backup: Dropbox não configurado ou não autorizado'); break; }
+        $backup((int)($argv[2] ?? 600));
+        $log('backup dropbox: ' . json_encode((new BackupRepository($db))->resumo('dropbox'), JSON_UNESCAPED_UNICODE));
         break;
     default:
         $log('resumo: ' . json_encode($repo->resumo(), JSON_UNESCAPED_UNICODE));

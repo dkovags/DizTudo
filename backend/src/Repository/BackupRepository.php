@@ -1,0 +1,89 @@
+<?php
+declare(strict_types=1);
+
+namespace DizTudo\Repository;
+
+use DizTudo\Infra\Db\Database;
+
+/** O que já foi copiado para cada destino de backup (diztudo.acervo_backups). */
+final class BackupRepository
+{
+    public const TENTATIVAS = 3;
+
+    public function __construct(private readonly Database $db)
+    {
+    }
+
+    /**
+     * PDFs guardados ainda sem cópia no destino (ou com falha e menos de 3 tentativas), por banca e id.
+     * "repetido": outro concurso da mesma banca tem o mesmo ano e nome (a pasta leva o código do concurso).
+     * @param list<string> $bancas só as bancas cujo armazenamento está configurado
+     * @return list<array<string, ?string>>
+     */
+    public function pendentes(string $destino, int $n, array $bancas): array
+    {
+        if (!$bancas) return [];
+        $marcas = implode(',', array_fill(0, count($bancas), '?'));
+        return $this->db->query(
+            "with ev as (
+                select banca, codigo, ano, nome,
+                       count(*) over (partition by banca, ano, lower(coalesce(nome, codigo))) > 1 as repetido
+                  from diztudo.acervo_eventos
+             )
+             select a.id, a.banca, a.tipo, a.evento, a.nome_arquivo, a.objeto, a.deposito, ev.ano, ev.nome, ev.repetido
+               from diztudo.acervo_arquivos a
+               join ev on ev.banca = a.banca and ev.codigo = a.evento
+               left join diztudo.acervo_backups b on b.arquivo_id = a.id and b.destino = ?
+              where a.objeto is not null and a.banca in ($marcas)
+                and (b.arquivo_id is null or (b.situacao = 'falha' and b.tentativas < " . self::TENTATIVAS . "))
+              order by a.banca, a.id
+              limit " . max(1, $n),
+            array_merge([$destino], $bancas)
+        );
+    }
+
+    /** Outro arquivo já usa este caminho no destino? */
+    public function caminhoOcupado(string $destino, string $caminho, string $arquivoId): bool
+    {
+        return $this->db->one('select 1 as x from diztudo.acervo_backups where destino = ? and lower(caminho) = lower(?) and arquivo_id <> ?',
+            [$destino, $caminho, $arquivoId]) !== null;
+    }
+
+    public function registrarEnvio(string $arquivoId, string $destino, string $caminho, int $bytes): void
+    {
+        $this->db->execute(
+            "insert into diztudo.acervo_backups (arquivo_id, destino, caminho, situacao, bytes) values (?, ?, ?, 'ok', ?)
+             on conflict (arquivo_id, destino) do update
+                set caminho = excluded.caminho, situacao = 'ok', bytes = excluded.bytes, erro = null, enviado_em = now()",
+            [$arquivoId, $destino, $caminho, $bytes]
+        );
+    }
+
+    public function registrarFalha(string $arquivoId, string $destino, string $caminho, string $erro): void
+    {
+        $this->db->execute(
+            "insert into diztudo.acervo_backups (arquivo_id, destino, caminho, situacao, erro) values (?, ?, ?, 'falha', ?)
+             on conflict (arquivo_id, destino) do update
+                set situacao = 'falha', tentativas = diztudo.acervo_backups.tentativas + 1, erro = excluded.erro, enviado_em = now()",
+            [$arquivoId, $destino, $caminho, mb_substr($erro, 0, 500)]
+        );
+    }
+
+    /** Por banca: PDFs guardados, copiados, com falha definitiva, pendentes e GB copiados. */
+    public function resumo(string $destino): array
+    {
+        return $this->db->query(
+            "select a.banca, count(*) as guardados,
+                    count(*) filter (where b.situacao = 'ok') as copiados,
+                    count(*) filter (where b.situacao = 'falha' and b.tentativas >= " . self::TENTATIVAS . ") as falhas,
+                    count(*) filter (where b.arquivo_id is null or (b.situacao = 'falha' and b.tentativas < " . self::TENTATIVAS . ")) as pendentes,
+                    round(coalesce(sum(b.bytes) filter (where b.situacao = 'ok'), 0) / 1e9, 2) as gb_copiados,
+                    max(b.enviado_em) as ultimo_envio
+               from diztudo.acervo_arquivos a
+               left join diztudo.acervo_backups b on b.arquivo_id = a.id and b.destino = ?
+              where a.objeto is not null
+              group by a.banca order by a.banca",
+            [$destino]
+        );
+    }
+}

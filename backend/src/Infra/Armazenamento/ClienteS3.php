@@ -24,6 +24,13 @@ final class ClienteS3
         if ($status !== 200) throw new \RuntimeException("armazenamento recusou ($status): " . mb_substr(strip_tags($resp), 0, 200));
     }
 
+    public function ler(string $objeto): string
+    {
+        [$status, $resp] = $this->requisitar('GET', $objeto, '');
+        if ($status !== 200) throw new \RuntimeException("armazenamento não entregou $objeto ($status)");
+        return $resp;
+    }
+
     public function existe(string $objeto): bool
     {
         [$status] = $this->requisitar('HEAD', $objeto, '');
