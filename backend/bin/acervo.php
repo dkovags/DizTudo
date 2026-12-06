@@ -105,6 +105,16 @@ $trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup
 if (!flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); exit(0); }
 
 $config = Config::carregar(__DIR__ . '/../config/config.php');
+// Prioridade de CPU entre as tarefas (de 1 a 3; 3 = maior). Todas dividem a mesma cota de CPU da hospedagem, e a extração
+// dos PDFs (pdftotext, filho deste processo) herda a prioridade. Padrão: Cebraspe 3, FCC 2, demais bancas, backup e
+// manutenção 1; o processo principal (que pega pendências de qualquer banca) fica com 2. Ajustável em acervo.prioridades.
+if (function_exists('proc_nice')) {
+    $cfgPrio = $config->get('acervo.prioridades', []);
+    $prioridades = (is_array($cfgPrio) ? $cfgPrio : []) + ['cebraspe' => 3, 'fcc' => 2];
+    $p = $cmd === 'trabalhar' && $soBanca === null ? 2 : (int)($soBanca !== null && count($listaBancas) === 1 ? ($prioridades[$listaBancas[0]] ?? 1) : 1);
+    $p = max(1, min(3, $p));
+    if ($p < 3) @proc_nice((3 - $p) * 5);   // 3 → nice 0; 2 → 5; 1 → 10
+}
 $db = App::conectar($config);
 $repo = new AcervoRepository($db);
 // Armazenamento por banca (config.php e diztudo.acervo_armazenamentos): ver Depositos.
