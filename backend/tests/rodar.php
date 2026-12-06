@@ -300,6 +300,8 @@ $dbxFalso = new class implements \DizTudo\Infra\Backup\DestinoBackup {
         if ($this->semEspaco) throw new \DizTudo\Infra\Backup\ErroBackup('Dropbox (409): path/insufficient_space/', true);
         $this->enviados[$c] = $corpo;
     }
+    public array $movidos = [];
+    public function mover(string $de, string $para): bool { if (str_contains($de, 'sumiu')) return false; $this->movidos[$de] = $para; return true; }
 };
 $bancoFalso->lotes = [[
     $arq(['id' => '1']),
@@ -319,6 +321,19 @@ $bancoFalso->escritas = [];
 $rb = (new \DizTudo\Application\BackupService(new \DizTudo\Repository\BackupRepository($bancoFalso)))
     ->executar($dbxFalso, ['fcc' => [1 => $s3Falso]], '/DizTudo', 60, fn() => null);
 confere($rb['parou'] !== null && $rb['enviados'] === 0 && $bancoFalso->escritas === [], 'backup: sem espaço no Dropbox, para tudo sem marcar falha nos arquivos');
+$dbxFalso->semEspaco = false;
+$bancoFalso->escritas = [];
+$antigo = '/DizTudo/Provas e Gabaritos/FCC/2018 - Advogado - X - SP - 2018/';
+$bancoFalso->lotes = [[
+    $arq(['id' => '40', 'caminho' => $antigo . 'prova-advogado-x-2018.pdf']),
+    $arq(['id' => '41', 'tipo' => 'gabarito', 'nome_arquivo' => 'gab.pdf', 'caminho' => $antigo . 'gab [41].pdf']),
+    $arq(['id' => '42', 'nome_arquivo' => 'sumiu.pdf', 'caminho' => $antigo . 'sumiu.pdf']),
+]];
+$re = (new \DizTudo\Application\BackupService(new \DizTudo\Repository\BackupRepository($bancoFalso)))->reorganizar($dbxFalso, '/DizTudo', 60, fn() => null);
+igual([$re['movidos'], $re['reenviar'], $re['restam']], [2, 1, false], 'reorganização: move o que existe e devolve à fila o que sumiu');
+igual($dbxFalso->movidos, [$antigo . 'prova-advogado-x-2018.pdf' => $antigo . 'Provas/prova-advogado-x-2018.pdf', $antigo . 'gab [41].pdf' => $antigo . 'Gabaritos/gab [41].pdf'],
+    'reorganização: provas e gabaritos nas subpastas, mantendo o id de uma colisão');
+igual(array_map(fn($e) => str_starts_with($e[1][0], '/') ? 'caminho' : 'esquecer:' . $e[1][0], $bancoFalso->escritas), ['caminho', 'caminho', 'esquecer:42'], 'reorganização: atualiza o caminho no banco');
 
 // ------------------------------------------------------------------ categoria de cada arquivo (mesma regra do banco, migração 013)
 igual(array_count_values(RegrasAcervo::CATEGORIAS), ['edital' => 3, 'prova' => 3, 'gabarito' => 4, 'outro' => 1], 'categorias: 11 tipos em edital, prova, gabarito e outro');

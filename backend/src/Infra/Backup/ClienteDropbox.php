@@ -63,6 +63,23 @@ final class ClienteDropbox implements DestinoBackup
         }
     }
 
+    public function mover(string $de, string $para): bool
+    {
+        $corpo = json_encode(['from_path' => $de, 'to_path' => $para, 'autorename' => false], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        for ($tentativa = 1; ; $tentativa++) {
+            [$status, $resp, $espera] = self::post('https://api.dropboxapi.com/2/files/move_v2', $corpo, [
+                'Authorization: Bearer ' . $this->acesso(), 'Content-Type: application/json',
+            ]);
+            if ($status === 200) return true;
+            $erro = (string)(json_decode($resp, true)['error_summary'] ?? mb_substr(strip_tags($resp), 0, 200));
+            if ($status === 409 && str_contains($erro, 'from_lookup/not_found')) return false;   // sumiu: enviar de novo
+            if ($status === 409 && str_contains($erro, 'to/conflict')) return true;              // já está no destino
+            if ($status === 401 && $tentativa === 1) { $this->acesso = null; continue; }
+            if (($status === 429 || $status >= 500) && $tentativa < 4) { sleep(max(1, min(60, $espera ?: 5 * $tentativa))); continue; }
+            throw new ErroBackup("Dropbox ($status): $erro", $status === 401 || $status === 403);
+        }
+    }
+
     /** Cabeçalho Dropbox-API-Arg: JSON só com ASCII (acentos como \uXXXX, como a API exige). */
     public static function argumento(array $dados): string
     {

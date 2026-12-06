@@ -75,8 +75,12 @@ $backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): vo
     if ($dropbox === null || $segundos <= 0) return;
     $travaB = fopen(sys_get_temp_dir() . '/diztudo_backup.lock', 'c');
     if (!$travaB || !flock($travaB, LOCK_EX | LOCK_NB)) return;
-    $r = (new BackupService(new BackupRepository($db)))->executar($dropbox, $armazenamentos,
-        (string)$config->get('backup_dropbox.pasta', '/DizTudo'), $segundos, $log);
+    $servicoB = new BackupService(new BackupRepository($db));
+    $raiz = (string)$config->get('backup_dropbox.pasta', '/DizTudo');
+    $inicio = time();
+    $re = $servicoB->reorganizar($dropbox, $raiz, $segundos, $log);   // cópias da regra anterior vão para as subpastas primeiro
+    if ($re['movidos'] || $re['reenviar']) $log('backup dropbox, reorganização: ' . json_encode($re));
+    $r = $servicoB->executar($dropbox, $armazenamentos, $raiz, max(0, $segundos - (time() - $inicio)), $log);
     if ($r['enviados'] || $r['falhas'] || $r['parou']) $log('backup dropbox: ' . json_encode($r, JSON_UNESCAPED_UNICODE));
     flock($travaB, LOCK_UN);
 };

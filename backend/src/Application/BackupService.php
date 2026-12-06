@@ -75,6 +75,38 @@ final class BackupService
         return $r;
     }
 
+    /**
+     * Move para o lugar da regra atual as cópias feitas com a regra anterior (antes das subpastas Provas e Gabaritos).
+     * @return array{movidos:int, reenviar:int, restam:bool}
+     */
+    public function reorganizar(DestinoBackup $destino, string $raiz, int $segundos, callable $log): array
+    {
+        $fim = time() + $segundos;
+        $r = ['movidos' => 0, 'reenviar' => 0, 'restam' => true];
+        while (time() < $fim) {
+            $lote = $this->repo->foraDaRegra($destino->nome(), 100);
+            if (!$lote) { $r['restam'] = false; break; }
+            foreach ($lote as $a) {
+                if (time() >= $fim) break 2;
+                $id = (string)$a['id'];
+                $de = (string)$a['caminho'];
+                $para = RegrasBackup::caminho($raiz, $a);
+                if (str_contains(basename($de), " [$id]")) $para = RegrasBackup::comId($para, $id);   // mantém o id de uma colisão
+                elseif ($this->repo->caminhoOcupado($destino->nome(), $para, $id)) $para = RegrasBackup::comId($para, $id);
+                try {
+                    if ($destino->mover($de, $para)) { $this->repo->atualizarCaminho($id, $destino->nome(), $para); $r['movidos']++; }
+                    else { $this->repo->esquecer($id, $destino->nome()); $r['reenviar']++; }
+                } catch (ErroBackup $e) {
+                    $log("backup {$destino->nome()}: não moveu o arquivo $id: " . $e->getMessage());
+                    if ($e->parar) break 2;
+                    $this->repo->esquecer($id, $destino->nome());   // não move: envia de novo no lugar certo
+                    $r['reenviar']++;
+                }
+            }
+        }
+        return $r;
+    }
+
     private function falhou(DestinoBackup $destino, string $id, string $caminho, string $erro, callable $log, array &$r): void
     {
         $this->repo->registrarFalha($id, $destino->nome(), $caminho, $erro);

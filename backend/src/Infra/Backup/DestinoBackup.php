@@ -11,4 +11,7 @@ interface DestinoBackup
 
     /** Grava (ou substitui) o arquivo no caminho. Lança ErroBackup; com $parar = true, não adianta seguir com outros arquivos. */
     public function enviar(string $caminho, string $corpo): void;
+
+    /** Move um arquivo já enviado. Devolve false se a origem não existe mais (o arquivo deve ser enviado de novo). */
+    public function mover(string $de, string $para): bool;
 }

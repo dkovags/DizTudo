@@ -42,6 +42,41 @@ final class BackupRepository
         );
     }
 
+    /**
+     * Cópias feitas antes das subpastas Provas/Gabaritos/Outros (só arquivos que não são editais e estão direto na pasta
+     * do concurso), para mover para o lugar da regra atual.
+     * @return list<array<string, ?string>>
+     */
+    public function foraDaRegra(string $destino, int $n): array
+    {
+        return $this->db->query(
+            "with ev as (
+                select banca, codigo, ano, nome,
+                       count(*) over (partition by banca, ano, lower(coalesce(nome, codigo))) > 1 as repetido
+                  from diztudo.acervo_eventos
+             )
+             select a.id, a.banca, a.tipo, a.evento, a.nome_arquivo, a.objeto, ev.ano, ev.nome, ev.repetido, b.caminho
+               from diztudo.acervo_backups b
+               join diztudo.acervo_arquivos a on a.id = b.arquivo_id
+               join ev on ev.banca = a.banca and ev.codigo = a.evento
+              where b.destino = ? and b.situacao = 'ok' and a.categoria <> 'edital'
+                and b.caminho !~ '/(Provas|Gabaritos|Outros)/[^/]+$'
+              order by a.id limit " . max(1, $n),
+            [$destino]
+        );
+    }
+
+    public function atualizarCaminho(string $arquivoId, string $destino, string $caminho): void
+    {
+        $this->db->execute('update diztudo.acervo_backups set caminho = ? where arquivo_id = ? and destino = ?', [$caminho, $arquivoId, $destino]);
+    }
+
+    /** Esquece a cópia (o arquivo volta para a fila de envio). */
+    public function esquecer(string $arquivoId, string $destino): void
+    {
+        $this->db->execute('delete from diztudo.acervo_backups where arquivo_id = ? and destino = ?', [$arquivoId, $destino]);
+    }
+
     /** Outro arquivo já usa este caminho no destino? */
     public function caminhoOcupado(string $destino, string $caminho, string $arquivoId): bool
     {
