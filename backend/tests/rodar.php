@@ -219,9 +219,15 @@ confere(\DizTudo\Infra\Download\Baixador::ehCdn('https://cdn.cebraspe.org.br/con
 igual([\DizTudo\Domain\RegrasOrgaos::eventoPorCargo('fcc', 'fcc-2012-tj-pe-analista'), \DizTudo\Domain\RegrasOrgaos::eventoPorCargo('cebraspe', 'cespe-2010-stf-analista'),
     \DizTudo\Domain\RegrasOrgaos::eventoPorCargo('cebraspe', 'STF_10_ANALISTA'), \DizTudo\Domain\RegrasOrgaos::eventoPorCargo('iades', 'portal-ed5bc7ae9b'),
     \DizTudo\Domain\RegrasOrgaos::eventoPorCargo('fgv', 'tjrn-2023')], [true, true, false, false, false], 'evento por cargo: só os do agregador');
-igual([\DizTudo\Domain\RegrasOrgaos::chaveConcurso('fcc', 'fcc-2012-tj-pe-analista', 10, 'TJ-PE', 2012), \DizTudo\Domain\RegrasOrgaos::chaveConcurso('fcc', 'fcc-2012-tj-pe-tecnico', 11, 'tj pe', 2012),
-    \DizTudo\Domain\RegrasOrgaos::chaveConcurso('fcc', 'fcc-2012-x', 12, null, 2012), \DizTudo\Domain\RegrasOrgaos::chaveConcurso('cebraspe', 'STF_10', 13, 'STF', 2010)],
-    ['o:tj pe:2012', 'o:tj pe:2012', 'e:12', 'e:13'], 'chave do concurso: cargos do mesmo órgão e ano juntos; o resto, cada evento');
+igual([\DizTudo\Domain\RegrasOrgaos::chaveConcurso('fcc', 'fcc-2012-tj-pe-analista', 10, 7, 2012), \DizTudo\Domain\RegrasOrgaos::chaveConcurso('fcc', 'fcc-2012-x', 12, null, 2012),
+    \DizTudo\Domain\RegrasOrgaos::chaveConcurso('cebraspe', 'STF_10', 13, 3, 2010)], ['o:7:2012', 'e:12', 'e:13'], 'chave do concurso: cargos do mesmo órgão e ano juntos; o resto, cada evento');
+$ap = fn($n, $s = null, $u = null) => array_keys(\DizTudo\Domain\RegrasOrgaos::apelidos($n, $s, $u));
+igual([$ap('Tribunal de Contas do Estado da Paraíba'), $ap('TCE-PB'), $ap('Tribunal Regional do Trabalho da 3ª Região'), $ap('TRT 3ª REGIÃO')],
+    [['tribunaldecontasdoestadodaparaiba', 'tcepb', 'tcpb'], ['tcepb'], ['tribunalregionaldotrabalhoda3', 'trt3'], ['trt3']], 'apelidos: nome por extenso e sigla em comum');
+igual([$ap('MPE', null, 'AL'), $ap('MPE-AL'), $ap('TRE'), $ap('Supremo Tribunal Federal', 'STF'), $ap('Câmara de Belo Horizonte', null, 'MG'), $ap('Tribunal de Justiça do Estado de Pernambuco')],
+    [['mpeal'], ['mpeal'], [], ['supremotribunalfederal', 'stf'], ['camaradebelohorizontemg'], ['tribunaldejusticadoestadodepernambuco', 'tjepe', 'tjpe']],
+    'apelidos: UF junto da sigla, sigla ambígua sem UF descartada, órgão municipal só pelo nome');
+
 confere(RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/images/provas/prova-x.pdf') && !RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/minha-conta/'), 'agregador: só os arquivos públicos de provas');
 foreach ([['Provas aplicadas', 'prova_objetiva'], ['Gabarito definitivo (prova objetiva)', 'gabarito_definitivo'],
     ['Gabarito preliminar (prova objetiva)', 'gabarito_preliminar'], ['Edital nº 1 (abertura)', 'edital_abertura'],

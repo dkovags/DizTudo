@@ -31,13 +31,13 @@ $a = new PdoDatabase("$pg/base_a?sslmode=disable");
 $b = new PdoDatabase("$pg/base_b?sslmode=disable");
 $aplicar = fn($db, string $arq) => array_map(fn($c) => $db->execute($c), Migracao::comandos(file_get_contents(__DIR__ . "/../migrations/$arq")));
 
-// banco central mínimo (as tabelas que as questões usam) + migrações 014 a 017
+// banco central mínimo (as tabelas que as questões usam) + migrações 014 a 018
 foreach (["create schema diztudo",
     "create table diztudo.acervo_eventos (banca text, codigo text, nome text, nome_abreviado text, cargos text, ano int, primary key (banca, codigo))",
     "create table diztudo.acervo_arquivos (id bigint primary key, banca text, evento text, tipo text, categoria text, descricao text, status text,
         questoes_status text, questoes smallint, questoes_tentativas smallint not null default 0, gabarito_tentado_em timestamptz)",
     "create table diztudo.acervo_uso_ia (dia date primary key, pedidos int not null default 0)"] as $sql) $central->execute($sql);
-foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql'] as $m) $aplicar($central, $m);
+foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql'] as $m) $aplicar($central, $m);
 $central->execute("update diztudo.questoes_bases set situacao = 'cheia' where id not in ('cebraspe', 'cebraspe_antigas')");
 foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql'] as $m) $aplicar($base, $m);
 
@@ -178,6 +178,26 @@ $candF = $ir->candidatas('fcc', 'por', null, null, 10);
 igual2($candF[0]['freq'] ?? null, 1, 'família: a mesma questão em dois cargos do mesmo concurso conta um concurso');
 $ondeF = $ir->familias()->concursos(['900001']);
 igual2(count($ondeF['900001'] ?? []), 1, 'onde mais caiu: um por concurso, com o nome do concurso');
+
+// apelidos: a sigla e o nome por extenso do mesmo órgão, em bancas e rodadas diferentes, viram um órgão só
+foreach ([['vunesp', 'vunesp-2015-tj-pe-escrevente', 'VUNESP - 2015 - TJ-PE - Escrevente'],
+    ['ibfc', 'ibfc-2017-tribunal-de-justica-do-estado-de-pernambuco-tecnico', 'IBFC - 2017 - Tribunal de Justiça do Estado de Pernambuco - Técnico']] as [$bc, $cod, $nome]) {
+    $central->execute("insert into diztudo.acervo_eventos (banca, codigo, nome, ano) values (?, ?, ?, ?)", [$bc, $cod, $nome, (int)substr(preg_replace('/\D/', '', $nome), 0, 4)]);
+}
+$orgRepo->preencher(1000);
+$orgDe = fn($bc, $cod) => $central->one('select orgao_id from diztudo.acervo_eventos where banca = ? and codigo = ?', [$bc, $cod])['orgao_id'];
+ok($orgDe('ibfc', 'ibfc-2017-tribunal-de-justica-do-estado-de-pernambuco-tecnico') === $c1['orgao_id'] && $orgDe('vunesp', 'vunesp-2015-tj-pe-escrevente') === $c1['orgao_id'],
+    'TJ-PE e "Tribunal de Justiça do Estado de Pernambuco": o mesmo órgão, em bancas diferentes');
+// apelido manual juntando dois órgãos já gravados: concursos do mesmo ano viram um só
+$central->execute("insert into diztudo.acervo_eventos (banca, codigo, nome, ano) values ('fcc', 'fcc-2012-tjpe-sede-assistente', 'FCC - 2012 - Poder Judiciário de Pernambuco - Assistente', 2012)");
+$orgRepo->preencher(1000);
+$poder = $cc('fcc-2012-tjpe-sede-assistente');
+ok($poder['orgao_id'] !== $c1['orgao_id'] && $poder['concurso_id'] !== $c1['concurso_id'], 'nome sem apelido em comum: outro órgão (até cadastrar o apelido)');
+$orgRepo->apelidar((int)$c1['orgao_id'], 'Poder Judiciário de Pernambuco');
+$poder2 = $cc('fcc-2012-tjpe-sede-assistente');
+ok($poder2['orgao_id'] === $c1['orgao_id'] && $poder2['concurso_id'] === $cc('fcc-2012-tj-pe-analista-judiciario-area-judiciaria')['concurso_id'],
+    'apelido manual: órgãos e concursos de 2012 juntados', json_encode([$poder2, $c1]));
+igual2((int)$central->one('select count(*) as n from diztudo.orgaos where id = ?', [(int)$poder['orgao_id']])['n'], 0, 'órgão duplicado removido');
 
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de integração passaram\n";
 exit($falhas ? 1 : 0);

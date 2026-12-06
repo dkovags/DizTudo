@@ -34,22 +34,78 @@ final class RegrasOrgaos
     }
 
     /**
-     * Chave do concurso a que o evento pertence: eventos por cargo do mesmo órgão e ano formam um concurso ("o:<órgão>:<ano>");
-     * os demais, e os sem órgão ou ano reconhecido, são o próprio concurso ("e:<id>").
+     * Chave do concurso a que o evento pertence: eventos por cargo do mesmo órgão (pelo número do órgão, já com os apelidos
+     * resolvidos) e do mesmo ano formam um concurso ("o:<órgão>:<ano>"); os demais, e os sem órgão ou ano, são o próprio
+     * concurso ("e:<id do evento>").
      */
-    public static function chaveConcurso(string $banca, string $codigo, int|string $eventoId, ?string $orgao, ?int $ano): string
+    public static function chaveConcurso(string $banca, string $codigo, int|string $eventoId, ?int $orgaoId, ?int $ano): string
     {
-        if ($orgao !== null && $ano !== null && $ano > 0 && self::eventoPorCargo($banca, $codigo)) {
-            $o = self::chave($orgao);
-            if ($o !== '') return mb_substr("o:$o:$ano", 0, 240);
-        }
+        if ($orgaoId !== null && $ano !== null && $ano > 0 && self::eventoPorCargo($banca, $codigo)) return "o:$orgaoId:$ano";
         return 'e:' . $eventoId;
     }
+
+    private const ESTADOS = ['acre' => 'ac', 'alagoas' => 'al', 'amapa' => 'ap', 'amazonas' => 'am', 'bahia' => 'ba', 'ceara' => 'ce',
+        'distrito federal' => 'df', 'espirito santo' => 'es', 'goias' => 'go', 'maranhao' => 'ma', 'mato grosso do sul' => 'ms',
+        'mato grosso' => 'mt', 'minas gerais' => 'mg', 'para' => 'pa', 'paraiba' => 'pb', 'parana' => 'pr', 'pernambuco' => 'pe', 'piaui' => 'pi',
+        'rio de janeiro' => 'rj', 'rio grande do norte' => 'rn', 'rio grande do sul' => 'rs', 'rondonia' => 'ro', 'roraima' => 'rr',
+        'santa catarina' => 'sc', 'sao paulo' => 'sp', 'sergipe' => 'se', 'tocantins' => 'to'];
+    /** Órgãos cujo nome por extenso costuma aparecer também como sigla (TCE-PB, TRT 3ª Região, MPE-AL). */
+    private const INSTITUICOES = '/^(tribunal|ministerio|defensoria|procuradoria|secretaria|agencia|conselho|instituto|universidade|policia|assembleia|banco|caixa|companhia|superintendencia|departamento|fundacao|empresa|advocacia|controladoria|camara dos deputados|senado)\b/';
+    /** Siglas que, sozinhas, valem para vários órgãos (falta a UF ou a região). */
+    private const AMBIGUAS = ['tre', 'trt', 'trf', 'tj', 'tje', 'tce', 'tcm', 'mp', 'mpe', 'mpt', 'dpe', 'pc', 'pm', 'pge', 'sefaz', 'detran', 'seduc',
+        'ses', 'tc', 'cm', 'crea', 'crm', 'cro', 'crc', 'coren', 'oab', 'ifs', 'if', 'uf', 'prefeitura', 'camara', 'camaramunicipal', 'prefeituramunicipal'];
+    private const VAZIAS = ['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o', 'para', 'em', 'regiao'];
 
     /** Chave de comparação (minúsculas, sem acento nem pontuação). */
     public static function chave(string $nome): string
     {
         return mb_substr(RegrasQuestoes::dobrarTexto($nome), 0, 200);
+    }
+
+    /** Forma compacta de um nome ou sigla: minúsculas, sem acento, sem espaços nem pontuação, "3ª Região" → "3". */
+    public static function compacta(string $s): string
+    {
+        $c = self::chave($s);
+        $c = (string)preg_replace('/(\d+)\s*[ªºa]?\s*regiao/u', '$1', $c);
+        return (string)preg_replace('/[^a-z0-9]/', '', $c);
+    }
+
+    /**
+     * Apelidos de um órgão, todos na forma compacta: o nome, a sigla (com a UF, quando houver) e, para tribunais, ministérios
+     * e afins escritos por extenso, as siglas geradas pelas iniciais ("Tribunal de Contas do Estado da Paraíba" → tcepb e
+     * tcpb; "Tribunal Regional do Trabalho da 3ª Região" → trt3). Dois nomes com um apelido em comum são o mesmo órgão.
+     * @return array<string, string> apelido => origem (nome, sigla ou gerada)
+     */
+    public static function apelidos(string $nome, ?string $sigla = null, ?string $uf = null): array
+    {
+        $r = [];
+        $ufc = $uf !== null ? mb_strtolower(trim($uf)) : '';
+        $n = self::compacta($nome);
+        if ($n !== '' && $ufc !== '' && !str_ends_with($n, $ufc)) $n .= $ufc;   // "MPE" + AL → mpeal
+        if ($n === '' || in_array($n, self::AMBIGUAS, true)) return [];         // "TRT", "MPE" sem região nem UF: não dá para saber qual
+        $r[$n] = 'nome';
+        if ($sigla !== null && ($s = self::compacta($sigla)) !== '' && !in_array($s, self::AMBIGUAS, true)) {
+            $r[$s] ??= 'sigla';
+            if ($ufc !== '' && !str_ends_with($s, $ufc)) $r[$s . $ufc] ??= 'sigla';
+        }
+        $c = self::chave($nome);
+        if (!preg_match(self::INSTITUICOES, $c)) return $r;
+        // UF no fim ("... do Estado da Paraíba", "... de São Paulo", "... - PB")
+        $estado = $ufc;
+        foreach (self::ESTADOS as $nomeUf => $sig) {
+            if (preg_match('/\b' . preg_quote($nomeUf, '/') . '$/u', $c)) { $estado = $sig; $c = trim((string)preg_replace('/\b' . preg_quote($nomeUf, '/') . '$/u', '', $c)); break; }
+        }
+        if ($estado === '' && preg_match('/\b(' . implode('|', array_values(self::ESTADOS)) . ')$/u', $c, $m)) { $estado = $m[1]; $c = trim(substr($c, 0, -2)); }
+        $com = '';
+        $sem = '';
+        foreach (preg_split('/\s+/', $c) ?: [] as $p) {
+            if ($p === '' || in_array($p, self::VAZIAS, true)) continue;
+            if (preg_match('/^(\d+)/', $p, $d)) { $com .= $d[1]; $sem .= $d[1]; continue; }
+            $com .= $p[0];
+            if ($p !== 'estado') $sem .= $p[0];
+        }
+        foreach ([$com, $sem] as $g) if (strlen($g) >= 2 && !in_array($g . $estado, self::AMBIGUAS, true)) $r[$g . $estado] ??= 'gerada';
+        return $r;
     }
 
     /**
