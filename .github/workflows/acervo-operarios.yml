@@ -1,0 +1,63 @@
+# Operários do acervo: processam a fila de PDFs das bancas mais atrasadas (baixar, guardar no armazenamento, extrair o
+# texto) nas máquinas do GitHub, fora da hospedagem compartilhada (um núcleo de CPU para tudo). Catálogo, classificação,
+# backup e manutenção continuam no cPanel. Enquanto um operário avisa que está vivo (tabela diztudo.operarios), a tarefa
+# da banca no cPanel não mexe na fila dela; quando o operário para, o cPanel volta a processar sozinho em até 20 minutos.
+#
+# Precisa do segredo DIZTUDO_CONFIG (Settings → Secrets and variables → Actions) com o conteúdo do config.php do servidor.
+# Os logs deste repositório são públicos: o comando não imprime configuração, só nomes de arquivos e contagens.
+name: Operários do acervo
+
+on:
+  schedule:
+    - cron: '13 * * * *'          # de hora em hora; cada rodada dura ~50 minutos
+  workflow_dispatch:
+    inputs:
+      bancas:
+        description: 'Bancas, em JSON (ex.: ["cebraspe","fcc"])'
+        required: false
+        default: '["cebraspe","fcc","cesgranrio"]'
+      minutos:
+        description: 'Minutos de trabalho por banca'
+        required: false
+        default: '50'
+
+permissions:
+  contents: read
+
+jobs:
+  operario:
+    if: github.repository == 'dkovags/DizTudo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        banca: ${{ fromJSON(github.event.inputs.bancas || '["cebraspe","fcc","cesgranrio"]') }}
+    concurrency:
+      group: acervo-operario-${{ matrix.banca }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: backend
+      - name: pdftotext (poppler)
+        run: |
+          command -v pdftotext || (sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils)
+          php -v | head -1
+          php -m | grep -E '^(curl|mbstring|zlib)$'
+      - name: Configuração
+        env:
+          DIZTUDO_CONFIG: ${{ secrets.DIZTUDO_CONFIG }}
+        run: |
+          test -n "$DIZTUDO_CONFIG" || { echo "falta o segredo DIZTUDO_CONFIG"; exit 1; }
+          umask 077
+          printf '%s' "$DIZTUDO_CONFIG" > backend/config/config.php
+          php -l backend/config/config.php > /dev/null
+      - name: Processar a fila de ${{ matrix.banca }}
+        env:
+          DIZTUDO_OPERARIO: github
+          DIZTUDO_SIMULTANEOS: '8'
+        run: php backend/bin/acervo.php operario ${{ matrix.banca }} $(( ${{ github.event.inputs.minutos || '50' }} * 60 ))
+      - name: Limpar a configuração
+        if: always()
+        run: rm -f backend/config/config.php

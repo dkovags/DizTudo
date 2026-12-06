@@ -108,7 +108,7 @@ $config = Config::carregar(__DIR__ . '/../config/config.php');
 // Prioridade de CPU entre as tarefas (de 1 a 3; 3 = maior). Todas dividem a mesma cota de CPU da hospedagem, e a extração
 // dos PDFs (pdftotext, filho deste processo) herda a prioridade. Padrão: Cebraspe 3, FCC 2, demais bancas, backup e
 // manutenção 1; o processo principal (que pega pendências de qualquer banca) fica com 2. Ajustável em acervo.prioridades.
-if (function_exists('proc_nice')) {
+if ($cmd !== 'operario' && function_exists('proc_nice')) {
     $cfgPrio = $config->get('acervo.prioridades', []);
     $prioridades = (is_array($cfgPrio) ? $cfgPrio : []) + ['cebraspe' => 3, 'fcc' => 2];
     $p = $cmd === 'trabalhar' && $soBanca === null ? 2 : (int)($soBanca !== null && count($listaBancas) === 1 ? ($prioridades[$listaBancas[0]] ?? 1) : 1);
@@ -133,6 +133,14 @@ $repo->usarArmazenamento($armazenamentos, (bool)$config->get('acervo.editais_no_
 // Questões nas bases das bancas (registro no banco central, conexões em 'questoes_bases' no config.php).
 $basesQ = BasesQuestoes::doConfig($config, $db);
 $pdf = ExtratorPdf::doServidor();
+// Operário externo ativo para a banca (aviso nos últimos 20 minutos; sem a tabela da migração 022, nenhum).
+$operarioExterno = function (string $banca) use ($db): bool {
+    try {
+        return (bool)$db->one("select 1 as ok from diztudo.operarios where banca = ? and onde <> 'cpanel' and visto_em > now() - interval '20 minutes' limit 1", [$banca]);
+    } catch (\Throwable) {
+        return false;
+    }
+};
 // Backups além dos PDFs (snapshot diário do Neon às 15h; banco, fontes e config.php cifrado no Drive): ver BackupDadosService
 $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
     $sp = new \DateTimeZone('America/Sao_Paulo');
@@ -236,6 +244,30 @@ switch ($cmd) {
     case 'extrair':
         $log('processamento: ' . json_encode($servico->processar((int)($argv[2] ?? 40), $log), JSON_UNESCAPED_UNICODE));
         break;
+    case 'operario':   // php bin/acervo.php operario <banca> [segundos] – só a fila da banca, em rodadas, fora da hospedagem (GitHub Actions)
+        $b = (string)($argv[2] ?? '');
+        if (!in_array($b, RegrasAcervo::BANCAS, true)) { $log("banca desconhecida: $b"); exit(1); }
+        $fim = time() + max(120, (int)($argv[3] ?? 3000));
+        $onde = getenv('DIZTUDO_OPERARIO') ?: 'github';
+        $simult = max(1, (int)(getenv('DIZTUDO_SIMULTANEOS') ?: 8));
+        $aviso = fn(?array $ultimo) => $db->execute('insert into diztudo.operarios (id, banca, onde, visto_em, ultimo) values (?, ?, ?, now(), ?::jsonb)
+            on conflict (id) do update set visto_em = now(), ultimo = coalesce(excluded.ultimo, diztudo.operarios.ultimo)',
+            ["$onde:$b", $b, $onde, $ultimo !== null ? json_encode($ultimo) : null]);
+        $aviso(null);
+        $log("operário $onde:$b: extrator " . $pdf->descricao());
+        $total = ['pdfs' => 0, 'textos' => 0, 'falhas' => 0];
+        $proc = null;
+        while (($resta = $fim - time()) > 90) {
+            $proc = $servico->processar(2000, $log, min(540, $resta - 60), $b, $simult);
+            $log("processamento $b: " . json_encode($proc));
+            foreach ($total as $k => $v) $total[$k] = $v + $proc[$k];
+            $aviso($proc);
+            if ($proc['pdfs'] + $proc['textos'] + $proc['falhas'] === 0) break;   // fila vazia: o cPanel retoma (e classifica)
+        }
+        $log("operário $onde:$b: " . json_encode($total));
+        // fila vazia: o aviso deixa de valer na hora, para a tarefa do cPanel classificar sem esperar 20 minutos
+        if ($proc !== null && $proc['pdfs'] + $proc['textos'] + $proc['falhas'] === 0) $db->execute('delete from diztudo.operarios where id = ?', ["$onde:$b"]);
+        break;
     case 'trabalhar':
         if ($soBanca !== null) {
             // Só estas bancas: catálogo de cada uma uma vez por dia (retomando de onde parou) e a fila só delas.
@@ -275,10 +307,17 @@ switch ($cmd) {
                 $log("catálogo $b: " . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas']), 'completo' => $completo]));
             }
             // lotes em paralelo (downloads e armazenamento); acervo.simultaneos ajusta (a CPU da hospedagem é o limite: a extração é em sequência)
-            $proc = $servico->processar(2000, $log, 540, $soBanca, max(1, (int)$config->get('acervo.simultaneos', 4)));
-            $log("processamento $soBanca: " . json_encode($proc));
+            // com um operário externo (GitHub Actions) ativo para a banca, a fila fica com ele (migração 022)
+            if ($operarioExterno($soBanca)) {
+                $filaVazia = !$repo->pendentes(1, array_keys($armazenamentos), true, $soBanca);
+                $log("processamento $soBanca: com o operário externo" . ($filaVazia ? ' (fila vazia)' : ''));
+            } else {
+                $proc = $servico->processar(2000, $log, 540, $soBanca, max(1, (int)$config->get('acervo.simultaneos', 4)));
+                $log("processamento $soBanca: " . json_encode($proc));
+                $filaVazia = $proc['pdfs'] + $proc['textos'] + $proc['falhas'] === 0;
+            }
             // fila da banca vazia: a tarefa ajuda a separar e classificar as questões dos cadernos (uma de cada vez)
-            if ($proc['pdfs'] + $proc['textos'] + $proc['falhas'] === 0) {
+            if ($filaVazia) {
                 $travaQ = fopen(sys_get_temp_dir() . '/diztudo_questoes.lock', 'c');
                 if ($travaQ && flock($travaQ, LOCK_EX | LOCK_NB)) {
                     $cls = new ClassificacaoService(new QuestoesRepository($db, $basesQ), $repo, App::modelo($config), (int)$config->get('ia.classificacao_diaria', 400),
