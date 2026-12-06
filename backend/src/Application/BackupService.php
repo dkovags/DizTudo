@@ -69,7 +69,7 @@ final class BackupService
             $conteudo = [];
             foreach ($lote as $a) {
                 $id = (string)$a['id'];
-                $s3 = $armazenamentos[$a['banca']][(int)($a['deposito'] ?? 1)] ?? null;
+                $s3 = $armazenamentos[$a['banca_deposito'] ?? $a['banca']][(int)($a['deposito'] ?? 1)] ?? null;
                 if ($s3 === null) { $this->falhou($destino, $id, $caminhos[$id], 'depósito ' . ($a['deposito'] ?? 1) . ' da banca não configurado', $log, $r); continue; }
                 $porDeposito[spl_object_id($s3)]['s3'] = $s3;
                 $porDeposito[spl_object_id($s3)]['itens'][$id] = (string)$a['objeto'];

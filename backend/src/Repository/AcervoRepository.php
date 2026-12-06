@@ -43,7 +43,10 @@ final class AcervoRepository
         return $this->depositos !== null && ($this->editaisNoArmazenamento || RegrasAcervo::categoria($tipo) !== 'edital');
     }
 
-    /** Grava o concurso e seus arquivos de uma vez (uma consulta por concurso). Arquivos já extraídos não mudam. */
+    /**
+     * Grava o concurso e seus arquivos de uma vez. Arquivos novos entram nas filas conforme o tipo (PDF a guardar, texto a
+     * extrair); arquivos já extraídos não mudam de descrição.
+     */
     public function gravarEvento(array $evento, array $arquivos, string $banca = 'cebraspe'): void
     {
         $this->db->execute(
@@ -54,14 +57,29 @@ final class AcervoRepository
             [$banca, $evento['codigo'], $evento['id_evento'], $evento['nome'], $evento['nome_abreviado'], $evento['ano'], $evento['fase'],
                 Json::codificar($evento['cargos'])]);
         if (!$arquivos) return;
+        $json = Json::codificar($arquivos);
         $this->db->execute(
+            // status e pdf_status: colunas antigas, mantidas só até a limpeza (a sincronização das filas lê delas)
             "insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, descricao, tipo, data_arquivo, url, status, pdf_status)
              select ?, ?, a.nome_arquivo, a.descricao, a.tipo, a.data_arquivo::timestamptz, a.url, a.status, a.pdf_status
              from jsonb_to_recordset(?::jsonb) as a(nome_arquivo text, descricao text, tipo text, data_arquivo text, url text, status text, pdf_status text)
              on conflict (banca, evento, nome_arquivo) do update set descricao = excluded.descricao, tipo = excluded.tipo,
                data_arquivo = excluded.data_arquivo, url = excluded.url
-             where diztudo.acervo_arquivos.status <> 'extraido'",
-            [$banca, $evento['codigo'], Json::codificar($arquivos)]);
+             where not exists (select 1 from diztudo.fila_texto f where f.arquivo_id = diztudo.acervo_arquivos.id and f.situacao = 'extraido')",
+            [$banca, $evento['codigo'], $json]);
+        // filas dos arquivos que ainda não estão nelas (statusInicial decide: pendente entra, ignorado não)
+        $this->db->execute(
+            "insert into diztudo.fila_pdf (arquivo_id, situacao)
+             select x.id, 'pendente' from diztudo.acervo_arquivos x
+               join jsonb_to_recordset(?::jsonb) as a(nome_arquivo text, pdf_status text) on a.nome_arquivo = x.nome_arquivo
+             where x.banca = ? and x.evento = ? and a.pdf_status = 'pendente' and x.documento_id is null
+             on conflict (arquivo_id) do nothing", [$json, $banca, $evento['codigo']]);
+        $this->db->execute(
+            "insert into diztudo.fila_texto (arquivo_id, situacao)
+             select x.id, 'pendente' from diztudo.acervo_arquivos x
+               join jsonb_to_recordset(?::jsonb) as a(nome_arquivo text, status text) on a.nome_arquivo = x.nome_arquivo
+             where x.banca = ? and x.evento = ? and a.status = 'pendente'
+             on conflict (arquivo_id) do nothing", [$json, $banca, $evento['codigo']]);
     }
 
     /** Quantos concursos da banca estão sem atualização há mais de $horas horas (marcados para revisitar). */
@@ -105,58 +123,102 @@ final class AcervoRepository
     }
 
     /**
-     * Fila: arquivos com texto a extrair ou PDF a guardar. Provas objetivas e gabaritos primeiro, mais recentes antes.
+     * Fila: arquivos com texto a extrair ou PDF a guardar. Provas objetivas e gabaritos primeiro, mais recentes antes, com
+     * revezamento entre bancas (1º de cada, 2º de cada...). $soBanca: uma banca ou várias separadas por vírgula.
      * @param list<string> $bancasComPdf bancas com armazenamento configurado
-     * @return list<array{id:string,banca:string,url:string,evento:string,nome_arquivo:string,status:string,pdf_status:string}>
+     * @return list<array{id:string,banca:string,url:string,evento:string,nome_arquivo:string,status:string,pdf_status:string,tipo:?string,objeto:?string,deposito:?string}>
      */
-    /** $soBanca: uma banca ou várias separadas por vírgula ("vunesp,funrio"). */
     public function pendentes(int $n, array $bancasComPdf, bool $comTexto = true, ?string $soBanca = null): array
     {
-        // Revezamento entre bancas: numera a fila de cada banca pela prioridade e intercala (1º de cada, 2º de cada...),
-        // para todas avançarem juntas em vez de uma esperar a outra terminar.
         return $this->db->query(
-            "select id, banca, url, evento, nome_arquivo, status, pdf_status, tipo, objeto, deposito from (
-               select id, banca, url, evento, nome_arquivo, status, pdf_status, tipo, objeto, deposito,
-                      row_number() over (partition by banca order by
-                        case tipo when 'prova_objetiva' then 0 when 'edital_abertura' then 1 when 'gabarito_definitivo' then 2 when 'gabarito' then 2
-                                  when 'edital_retificacao' then 3 when 'gabarito_preliminar' then 4 when 'discursiva' then 5
-                                  when 'padrao_resposta' then 6 else 7 end,
-                        data_arquivo desc nulls last, id) as ordem
-               from diztudo.acervo_arquivos
-               where ((? and status = 'pendente' and tentativas < 3)
-                  or (banca = any(string_to_array(?, ',')) and pdf_status = 'pendente' and pdf_tentativas < 3))
-                 and (?::text is null or banca = any(string_to_array(?::text, ',')))
+            "select * from (
+               select a.id, a.banca, a.url, a.evento, a.nome_arquivo, a.tipo, d.objeto, d.deposito, d.banca as documento_banca,
+                      coalesce(t.situacao, 'ignorado') as status,
+                      case when d.id is not null then 'guardado' else coalesce(p.situacao, 'ignorado') end as pdf_status,
+                      row_number() over (partition by a.banca order by
+                        case a.tipo when 'prova_objetiva' then 0 when 'edital_abertura' then 1 when 'gabarito_definitivo' then 2 when 'gabarito' then 2
+                                    when 'edital_retificacao' then 3 when 'gabarito_preliminar' then 4 when 'discursiva' then 5
+                                    when 'padrao_resposta' then 6 else 7 end,
+                        a.data_arquivo desc nulls last, a.id) as ordem
+               from diztudo.acervo_arquivos a
+               left join diztudo.fila_texto t on t.arquivo_id = a.id
+               left join diztudo.fila_pdf p on p.arquivo_id = a.id
+               left join diztudo.documentos d on d.id = a.documento_id
+               where ((? and t.situacao = 'pendente' and t.tentativas < 3)
+                  or (a.banca = any(string_to_array(?, ',')) and p.situacao = 'pendente' and p.tentativas < 3 and a.documento_id is null))
+                 and (?::text is null or a.banca = any(string_to_array(?::text, ',')))
              ) f
              order by ordem, banca
              limit ?", [$comTexto, implode(',', $bancasComPdf), $soBanca, $soBanca, $n]);
     }
 
     /**
-     * Vários PDFs guardados numa consulta só. @param list<array{id:string, objeto:string, bytes:int, sha256:string, deposito:int}> $l
+     * PDFs guardados: cria o documento (um por sha256) e liga o arquivo a ele, numa consulta só.
+     * @param list<array{id:string, objeto:string, bytes:int, sha256:string, deposito:int, banca?:string}> $l
      */
     public function gravarPdfs(array $l): void
     {
         if (!$l) return;
-        $valores = [];
-        $p = [];
-        foreach ($l as $x) { $valores[] = '(?::bigint, ?, ?::bigint, ?, ?::int)'; array_push($p, $x['id'], $x['objeto'], $x['bytes'], $x['sha256'], $x['deposito']); }
+        $v = []; $p = [];
+        foreach ($l as $x) { $v[] = '(?::bigint, ?, ?, ?::smallint, ?, ?::bigint)'; array_push($p, $x['id'], $x['sha256'], $x['banca'] ?? null, $x['deposito'], $x['objeto'], $x['bytes']); }
+        $valores = implode(', ', $v);
         $this->db->execute(
-            "update diztudo.acervo_arquivos a set pdf_status = 'guardado', objeto = v.objeto, bytes = v.bytes, sha256 = v.sha256, deposito = v.deposito,
-               pdf_tentativas = a.pdf_tentativas + 1
-             from (values " . implode(', ', $valores) . ") as v(id, objeto, bytes, sha256, deposito) where a.id = v.id", $p);
+            "with v(id, sha256, banca, deposito, objeto, bytes) as (values $valores),
+             novos as (
+               insert into diztudo.documentos (sha256, banca, deposito, objeto, bytes)
+               select distinct on (v.sha256) v.sha256, coalesce(v.banca, a.banca), v.deposito, v.objeto, v.bytes
+                 from v join diztudo.acervo_arquivos a on a.id = v.id
+               on conflict (sha256) do nothing returning id, sha256),
+             docs as (select id, sha256 from novos union all select d.id, d.sha256 from diztudo.documentos d join v on v.sha256 = d.sha256),
+             liga as (update diztudo.acervo_arquivos a set documento_id = (select min(id) from docs where docs.sha256 = v.sha256)
+                        from v where a.id = v.id returning a.id)
+             insert into diztudo.fila_pdf (arquivo_id, situacao, tentativas)
+             select id, 'guardado', 1 from liga
+             on conflict (arquivo_id) do update set situacao = 'guardado', tentativas = diztudo.fila_pdf.tentativas + 1, erro = null, atualizado_em = now()",
+            $p);
+    }
+
+    /** Documentos já guardados com estes sha256 (o mesmo PDF publicado em outro concurso ou banca). @param list<string> $shas @return array<string, array{id:string, objeto:string, deposito:string, banca:string}> */
+    public function documentosPorSha(array $shas): array
+    {
+        if (!$shas) return [];
+        $r = [];
+        foreach ($this->db->query('select id, sha256, objeto, deposito, banca, texto_armazenado from diztudo.documentos where sha256 = any(?::text[])',
+            ['{' . implode(',', array_unique($shas)) . '}']) as $l) $r[$l['sha256']] = $l;
+        return $r;
+    }
+
+    /** Liga arquivos a documentos já guardados. @param array<string, string> $ligacoes id do arquivo => id do documento */
+    public function ligarDocumentos(array $ligacoes): void
+    {
+        if (!$ligacoes) return;
+        $v = []; $p = [];
+        foreach ($ligacoes as $arq => $doc) { $v[] = '(?::bigint, ?::bigint)'; array_push($p, (string)$arq, (string)$doc); }
+        $this->db->execute("with v(arq, doc) as (values " . implode(', ', $v) . "),
+             liga as (update diztudo.acervo_arquivos a set documento_id = v.doc from v where a.id = v.arq returning a.id)
+             insert into diztudo.fila_pdf (arquivo_id, situacao, tentativas) select id, 'guardado', 1 from liga
+             on conflict (arquivo_id) do update set situacao = 'guardado', erro = null, atualizado_em = now()", $p);
+    }
+
+    /** Arquivos cujo documento já tem o texto no armazenamento: dá o texto por extraído. @param list<string> $ids */
+    public function textosJaExtraidos(array $ids): void
+    {
+        if (!$ids) return;
+        $this->db->execute("update diztudo.fila_texto set situacao = 'extraido', extraido_em = now(), erro = null, atualizado_em = now()
+            where arquivo_id = any(?::bigint[]) and situacao = 'pendente'", ['{' . implode(',', $ids) . '}']);
     }
 
     /**
-     * Vários textos de uma vez: os que têm PDF guardado vão para o armazenamento em paralelo (o objeto do texto é o do PDF
-     * com SUFIXO_TEXTO) e são marcados numa consulta só; os demais, e os que o armazenamento recusar, seguem por gravarTexto.
-     * @param list<array{id:string, texto:string, paginas:int, bytes:int, sha256:string, banca:string, tipo:?string, objeto:?string, deposito:int}> $l
+     * Vários textos de uma vez: os que têm documento vão para o armazenamento em paralelo (objeto do documento + SUFIXO_TEXTO)
+     * e são marcados numa consulta só; os demais, e os que o armazenamento recusar, seguem por gravarTexto.
+     * @param list<array{id:string, texto:string, paginas:int, bytes:int, sha256:string, banca:string, tipo:?string, objeto:?string, deposito:int, documento_banca?:string}> $l
      */
     public function gravarTextos(array $l, int $simultaneos = 6): void
     {
         $porDeposito = [];
         $resto = [];
         foreach ($l as $x) {
-            $s3 = ($x['objeto'] !== null && $this->vaiParaArmazenamento($x['tipo'])) ? $this->deposito($x['banca'], $x['deposito']) : null;
+            $s3 = ($x['objeto'] !== null && $this->vaiParaArmazenamento($x['tipo'])) ? $this->deposito($x['documento_banca'] ?? $x['banca'], $x['deposito']) : null;
             if ($s3 === null || !method_exists($s3, 'guardarVarios')) { $resto[] = $x; continue; }
             $porDeposito[spl_object_id($s3)]['s3'] = $s3;
             $porDeposito[spl_object_id($s3)]['itens'][] = $x;
@@ -171,71 +233,75 @@ final class AcervoRepository
             }
         }
         if ($ok) {
-            $valores = [];
-            $p = [];
-            foreach ($ok as $x) { $valores[] = '(?::bigint, ?::int, ?::bigint, ?)'; array_push($p, $x['id'], $x['paginas'], $x['bytes'], $x['sha256']); }
+            $v = []; $p = [];
+            foreach ($ok as $x) { $v[] = '(?::bigint, ?::int)'; array_push($p, $x['id'], $x['paginas']); }
             $this->db->execute(
-                "update diztudo.acervo_arquivos a set status = 'extraido', texto = null, texto_gz = null, texto_armazenado = true, paginas = v.paginas,
-                   bytes = v.bytes, sha256 = v.sha256, erro = null, extraido_em = now(), tentativas = a.tentativas + 1
-                 from (values " . implode(', ', $valores) . ") as v(id, paginas, bytes, sha256) where a.id = v.id", $p);
+                "with v(id, paginas) as (values " . implode(', ', $v) . "),
+                 d as (update diztudo.documentos d set texto_armazenado = true, paginas = v.paginas
+                         from v join diztudo.acervo_arquivos a on a.id = v.id where d.id = a.documento_id returning d.id)
+                 insert into diztudo.fila_texto (arquivo_id, situacao, tentativas, extraido_em)
+                 select id, 'extraido', 1, now() from v
+                 on conflict (arquivo_id) do update set situacao = 'extraido', tentativas = diztudo.fila_texto.tentativas + 1, erro = null,
+                   extraido_em = now(), atualizado_em = now()", $p);
         }
         foreach ($resto as $x) $this->gravarTexto($x['id'], $x['texto'], $x['paginas'], $x['bytes'], $x['sha256']);
     }
 
     public function gravarTexto(string $id, string $texto, int $paginas, int $bytes, string $sha256): void
     {
-        // com o PDF já guardado, o texto vai para o mesmo depósito; se o armazenamento falhar, fica no banco
-        $l = $this->vaiParaArmazenamento(null) ? $this->db->one('select banca, tipo, objeto, deposito from diztudo.acervo_arquivos where id = ?', [$id]) : null;
+        // com o PDF guardado, o texto vai para o armazenamento, ao lado dele; se não houver documento ou o armazenamento
+        // falhar, fica compactado no banco (coluna texto_gz do arquivo)
+        $l = $this->db->one('select a.tipo, d.id as documento, d.banca, d.objeto, d.deposito from diztudo.acervo_arquivos a
+            left join diztudo.documentos d on d.id = a.documento_id where a.id = ?', [$id]);
         $s3 = ($l && $l['objeto'] !== null && $this->vaiParaArmazenamento($l['tipo'])) ? $this->deposito((string)$l['banca'], (int)($l['deposito'] ?? 1)) : null;
+        $noArmazenamento = false;
         if ($s3 !== null) {
             try {
                 $s3->guardar($l['objeto'] . self::SUFIXO_TEXTO, (string)gzencode($texto, 9), 'application/gzip');
-                $this->db->execute(
-                    "update diztudo.acervo_arquivos set status = 'extraido', texto = null, texto_gz = null, texto_armazenado = true, paginas = ?,
-                       bytes = ?, sha256 = ?, erro = null, extraido_em = now(), tentativas = tentativas + 1 where id = ?",
-                    [$paginas, $bytes, $sha256, $id]);
-                return;
+                $this->db->execute('update diztudo.documentos set texto_armazenado = true, paginas = ? where id = ?', [$paginas, $l['documento']]);
+                $noArmazenamento = true;
             } catch (\RuntimeException) {
                 // segue para o banco
             }
         }
+        if (!$noArmazenamento) {
+            $this->db->execute("update diztudo.acervo_arquivos set texto = null, texto_gz = decode(?, 'base64') where id = ?", [self::compactar($texto), $id]);
+        }
         $this->db->execute(
-            "update diztudo.acervo_arquivos set status = 'extraido', texto = null, texto_gz = decode(?, 'base64'), paginas = ?, bytes = ?,
-               sha256 = ?, erro = null, extraido_em = now(), tentativas = tentativas + 1 where id = ?",
-            [self::compactar($texto), $paginas, $bytes, $sha256, $id]);
+            "insert into diztudo.fila_texto (arquivo_id, situacao, tentativas, extraido_em) values (?, 'extraido', 1, now())
+             on conflict (arquivo_id) do update set situacao = 'extraido', tentativas = diztudo.fila_texto.tentativas + 1, erro = null,
+               extraido_em = now(), atualizado_em = now()", [$id]);
     }
 
     public function registrarFalha(string $id, string $erro): void
     {
         $this->db->execute(
-            "update diztudo.acervo_arquivos set tentativas = tentativas + 1, erro = ?,
-               status = case when tentativas + 1 >= 3 then 'falhou' else 'pendente' end where id = ? and status = 'pendente'",
+            "update diztudo.fila_texto set tentativas = tentativas + 1, erro = ?, atualizado_em = now(),
+               situacao = case when tentativas + 1 >= 3 then 'falhou' else 'pendente' end where arquivo_id = ? and situacao = 'pendente'",
             [mb_substr($erro, 0, 500), $id]);
     }
 
     /**
-     * Mesmo arquivo já guardado em outro registro (o agregador repete o edital em cada prova do concurso):
-     * aproveita PDF e texto sem baixar de novo. Devolve true se aproveitou.
+     * Mesmo endereço já guardado em outro registro (o agregador repete o edital em cada prova do concurso): liga o arquivo
+     * ao documento, sem baixar de novo, e dá o texto por extraído se o documento já o tem. Devolve true se aproveitou.
      */
     public function reaproveitar(string $id, string $url): bool
     {
-        return (bool)$this->db->one(
-            "update diztudo.acervo_arquivos a set pdf_status = o.pdf_status, objeto = o.objeto, bytes = o.bytes, sha256 = o.sha256,
-               status = case when a.status = 'pendente' and o.status = 'extraido' then 'extraido' else a.status end,
-               texto = case when a.status = 'pendente' and o.status = 'extraido' then o.texto else a.texto end,
-               texto_gz = case when a.status = 'pendente' and o.status = 'extraido' then o.texto_gz else a.texto_gz end,
-               texto_armazenado = case when a.status = 'pendente' and o.status = 'extraido' then o.texto_armazenado else a.texto_armazenado end,
-               deposito = o.deposito,
-               paginas = coalesce(o.paginas, a.paginas), extraido_em = case when o.status = 'extraido' then now() else a.extraido_em end
-             from (select * from diztudo.acervo_arquivos where url = ? and id <> ? and pdf_status = 'guardado' limit 1) o
-             where a.id = ? returning a.id", [$url, $id, $id]);
+        $o = $this->db->one("select d.id, d.texto_armazenado or exists (select 1 from diztudo.acervo_arquivos x join diztudo.fila_texto t on t.arquivo_id = x.id
+                where x.documento_id = d.id and t.situacao = 'extraido') as com_texto
+            from diztudo.acervo_arquivos a join diztudo.documentos d on d.id = a.documento_id where a.url = ? and a.id <> ? limit 1", [$url, $id]);
+        if (!$o) return false;
+        $this->ligarDocumentos([$id => (string)$o['id']]);
+        if (in_array($o['com_texto'], [true, 't', 'true', '1'], true)) {
+            $this->db->execute("update diztudo.fila_texto set situacao = 'extraido', extraido_em = now(), erro = null, atualizado_em = now()
+                where arquivo_id = ? and situacao = 'pendente'", [$id]);
+        }
+        return true;
     }
 
     public function gravarPdf(string $id, string $objeto, int $bytes, string $sha256, int $deposito = 1): void
     {
-        $this->db->execute(
-            "update diztudo.acervo_arquivos set pdf_status = 'guardado', objeto = ?, bytes = ?, sha256 = ?, deposito = ?,
-               pdf_tentativas = pdf_tentativas + 1 where id = ?", [$objeto, $bytes, $sha256, $deposito, $id]);
+        $this->gravarPdfs([['id' => $id, 'objeto' => $objeto, 'bytes' => $bytes, 'sha256' => $sha256, 'deposito' => $deposito]]);
     }
 
     /** Texto compactado (gzip) em base64, para gravar com decode(?, 'base64') sem depender de parâmetro binário. */
@@ -251,11 +317,11 @@ final class AcervoRepository
         return $t === false ? null : $t;
     }
 
-    /** Texto extraído de um arquivo (compactado ou, nos registros antigos ainda não convertidos, em texto puro). */
+    /** Texto extraído de um arquivo: do armazenamento (pelo documento) ou, na falta, da cópia compactada no banco. */
     public function texto(string $id): ?string
     {
-        $l = $this->db->one("select banca, objeto, deposito, texto_armazenado, texto, encode(texto_gz, 'base64') as gz
-            from diztudo.acervo_arquivos where id = ?", [$id]);
+        $l = $this->db->one("select d.banca, d.objeto, d.deposito, d.texto_armazenado, a.texto, encode(a.texto_gz, 'base64') as gz
+            from diztudo.acervo_arquivos a left join diztudo.documentos d on d.id = a.documento_id where a.id = ?", [$id]);
         if (!$l) return null;
         if (in_array($l['texto_armazenado'], [true, 't', 'true', '1'], true) && $l['objeto'] !== null) {
             $s3 = $this->deposito((string)$l['banca'], (int)($l['deposito'] ?? 1));
@@ -266,12 +332,16 @@ final class AcervoRepository
                 // usa a cópia do banco, se ainda houver
             }
         }
-        return $l['gz'] !== null ? self::descompactar((string)$l['gz']) : ($l['texto'] ?? null);
+        if ($l['gz'] !== null || $l['texto'] !== null) return $l['gz'] !== null ? self::descompactar((string)$l['gz']) : $l['texto'];
+        // outro arquivo do mesmo documento com a cópia no banco (o edital repetido, aproveitado antes de o texto ir para o armazenamento)
+        $o = $this->db->one("select x.texto, encode(x.texto_gz, 'base64') as gz from diztudo.acervo_arquivos a join diztudo.acervo_arquivos x on x.documento_id = a.documento_id
+            where a.id = ? and a.documento_id is not null and (x.texto is not null or x.texto_gz is not null) limit 1", [$id]);
+        return $o ? ($o['gz'] !== null ? self::descompactar((string)$o['gz']) : $o['texto']) : null;
     }
 
     /**
-     * Leva para o armazenamento os textos que ainda estão no banco (só de arquivos com PDF guardado), conferindo cada um
-     * (grava, lê de volta e compara) antes de marcar texto_armazenado. As cópias no banco ficam até a limpeza, que é
+     * Leva para o armazenamento os textos que ainda estão no banco (só de arquivos com documento), conferindo cada um
+     * (grava, lê de volta e compara) antes de marcar o documento (texto_armazenado). As cópias no banco ficam até a limpeza, que é
      * um passo separado. Textos iguais do mesmo PDF (o edital repetido em cada prova) sobem uma vez só.
      * @return array{migrados:int, falhas:int, restam:bool}
      */
@@ -280,15 +350,16 @@ final class AcervoRepository
         $r = ['migrados' => 0, 'falhas' => 0, 'restam' => true];
         if ($this->depositos === null) return $r;
         $fim = time() + $segundos;
-        $editais = $this->editaisNoArmazenamento ? '' : " and categoria <> 'edital'";
+        $editais = $this->editaisNoArmazenamento ? '' : " and a.categoria <> 'edital'";
         $enviados = [];   // chave → sha256 do conteúdo já gravado nesta execução
         $ultimo = 0;
         while (time() < $fim) {
             $lote = $this->db->query(
-                "select id, banca, objeto, deposito, texto, encode(texto_gz, 'base64') as gz from diztudo.acervo_arquivos
-                  where not texto_armazenado and objeto is not null and (texto is not null or texto_gz is not null) and id > ?
-                    and (?::text is null or banca = any(string_to_array(?::text, ','))) $editais
-                  order by id limit 40", [$ultimo, $bancas, $bancas]);
+                "select a.id, d.id as documento, d.banca, d.objeto, d.deposito, a.texto, encode(a.texto_gz, 'base64') as gz
+                   from diztudo.acervo_arquivos a join diztudo.documentos d on d.id = a.documento_id
+                  where not d.texto_armazenado and (a.texto is not null or a.texto_gz is not null) and a.id > ?
+                    and (?::text is null or a.banca = any(string_to_array(?::text, ','))) $editais
+                  order by a.id limit 40", [$ultimo, $bancas, $bancas]);
             if (!$lote) { $r['restam'] = false; break; }
             // lote em paralelo: grava os textos de cada depósito de uma vez, lê de volta de uma vez, confere e marca numa consulta
             $porDeposito = [];
@@ -303,7 +374,7 @@ final class AcervoRepository
                 }
                 $chave = $l['objeto'] . self::SUFIXO_TEXTO;
                 $porDeposito[spl_object_id($s3)]['s3'] = $s3;
-                $porDeposito[spl_object_id($s3)]['itens'][$chave][] = ['id' => (int)$l['id'], 'hash' => hash('sha256', $texto), 'texto' => $texto];
+                $porDeposito[spl_object_id($s3)]['itens'][$chave][] = ['id' => (int)$l['documento'], 'hash' => hash('sha256', $texto), 'texto' => $texto];
             }
             $ok = [];
             foreach ($porDeposito as ['s3' => $s3, 'itens' => $itens]) {
@@ -332,7 +403,8 @@ final class AcervoRepository
                 }
             }
             if ($ok) {
-                $this->db->execute('update diztudo.acervo_arquivos set texto_armazenado = true where id = any(?::bigint[]) and not texto_armazenado', ['{' . implode(',', $ok) . '}']);
+                $ok = array_values(array_unique($ok));
+                $this->db->execute('update diztudo.documentos set texto_armazenado = true where id = any(?::bigint[]) and not texto_armazenado', ['{' . implode(',', $ok) . '}']);
                 $r['migrados'] += count($ok);
             }
         }
@@ -347,31 +419,19 @@ final class AcervoRepository
         return $r;
     }
 
-    /** Converte até $n textos antigos para o formato compactado. @return int quantos converteu */
-    public function compactarAntigos(int $n): int
-    {
-        $feitos = 0;
-        foreach ($this->db->query('select id, texto from diztudo.acervo_arquivos where texto is not null and texto_gz is null and not texto_armazenado limit ?', [$n]) as $l) {
-            $this->db->execute("update diztudo.acervo_arquivos set texto_gz = decode(?, 'base64'), texto = null where id = ? and texto_gz is null",
-                [self::compactar((string)$l['texto']), $l['id']]);
-            $feitos++;
-        }
-        return $feitos;
-    }
 
     public function falhaPdf(string $id, string $erro, bool $semEspaco = false): void
     {
         $this->db->execute(
-            "update diztudo.acervo_arquivos set pdf_tentativas = pdf_tentativas + 1, erro = ?,
-               pdf_status = case when ? then 'sem_espaco' when pdf_tentativas + 1 >= 3 then 'falhou' else 'pendente' end where id = ?",
-            [mb_substr($erro, 0, 500), $semEspaco, $id]);
+            "insert into diztudo.fila_pdf (arquivo_id, situacao, tentativas, erro) values (?, case when ? then 'sem_espaco' else 'pendente' end, 1, ?)
+             on conflict (arquivo_id) do update set tentativas = diztudo.fila_pdf.tentativas + 1, erro = excluded.erro, atualizado_em = now(),
+               situacao = case when ? then 'sem_espaco' when diztudo.fila_pdf.tentativas + 1 >= 3 then 'falhou' else 'pendente' end",
+            [$id, $semEspaco, mb_substr($erro, 0, 500), $semEspaco]);
     }
 
     public function bytesGuardados(string $banca, int $deposito = 1): int
     {
-        // cada objeto conta uma vez (o mesmo edital pode estar ligado a várias provas)
-        return (int)($this->db->one("select coalesce(sum(b), 0) as b from (select distinct on (objeto) bytes as b from diztudo.acervo_arquivos
-            where banca = ? and deposito = ? and pdf_status = 'guardado') x", [$banca, $deposito])['b'] ?? 0);
+        return (int)($this->db->one('select coalesce(sum(bytes), 0) as b from diztudo.documentos where banca = ? and deposito = ?', [$banca, $deposito])['b'] ?? 0);
     }
 
     /** Armazenamentos cadastrados no banco (bancas ligadas sem editar o config.php). @return list<array<string,mixed>> */
@@ -389,8 +449,11 @@ final class AcervoRepository
         return [
             'eventos' => (int)($this->db->one('select count(*) as n from diztudo.acervo_eventos')['n'] ?? 0),
             'arquivos' => $this->db->query(
-                'select banca, tipo, status, pdf_status, count(*) as n, coalesce(sum(coalesce(length(texto), octet_length(texto_gz) * 4)), 0) as caracteres, coalesce(sum(bytes), 0) as bytes
-                 from diztudo.acervo_arquivos group by banca, tipo, status, pdf_status order by banca, tipo, status, pdf_status'),
+                "select a.banca, a.tipo, coalesce(t.situacao, 'ignorado') as status, case when a.documento_id is not null then 'guardado' else coalesce(p.situacao, 'ignorado') end as pdf_status,
+                        count(*) as n, coalesce(sum(d.bytes), 0) as bytes
+                 from diztudo.acervo_arquivos a left join diztudo.fila_texto t on t.arquivo_id = a.id left join diztudo.fila_pdf p on p.arquivo_id = a.id
+                 left join diztudo.documentos d on d.id = a.documento_id
+                 group by 1, 2, 3, 4 order by 1, 2, 3, 4"),
         ];
     }
 }

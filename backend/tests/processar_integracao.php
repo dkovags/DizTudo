@@ -24,9 +24,15 @@ $adm->execute('create database processar_teste');
 $db = new PdoDatabase(rtrim($url, '/') . '/processar_teste?sslmode=disable');
 $db->execute('create schema diztudo');
 $db->execute("create table diztudo.acervo_arquivos (id bigserial primary key, banca text not null, evento text not null, nome_arquivo text not null,
-    url text, tipo text, data_arquivo timestamptz, status text not null default 'pendente', pdf_status text not null default 'pendente',
+    url text, tipo text, categoria text, descricao text, data_arquivo timestamptz, status text not null default 'pendente', pdf_status text not null default 'pendente',
     tentativas int not null default 0, pdf_tentativas int not null default 0, erro text, objeto text, deposito int, bytes bigint, sha256 text,
-    paginas int, texto text, texto_gz bytea, texto_armazenado boolean not null default false, extraido_em timestamptz)");
+    paginas int, texto text, texto_gz bytea, texto_armazenado boolean not null default false, extraido_em timestamptz,
+    questoes_status text, questoes smallint, questoes_tentativas smallint not null default 0, questoes_base text, gabarito_tentado_em timestamptz,
+    unique (banca, evento, nome_arquivo))");
+$db->execute("do \$\$ begin if not exists (select 1 from pg_roles where rolname = 'diztudo_api') then create role diztudo_api; end if; end \$\$");
+$db->execute('create table diztudo.acervo_eventos (banca text, codigo text, id_evento text, nome text, nome_abreviado text, ano int, fase text, cargos jsonb,
+    atualizado_em timestamptz default now(), primary key (banca, codigo))');
+foreach (\DizTudo\Infra\Db\Migracao::comandos(file_get_contents(__DIR__ . '/../migrations/020_documentos_e_filas.sql')) as $c) $db->execute($c);
 
 /** PDF mínimo com uma linha de texto. */
 function pdf(string $texto): string
@@ -52,7 +58,7 @@ final class SiteFalso implements ClienteOficial
     public function baixar(string $url): array
     {
         $this->baixados++;
-        $n = substr($url, strrpos($url, '=') + 1);
+        $n = (string)preg_replace('/\?.*$/', '', substr($url, strrpos($url, '=') + 1));
         if (str_starts_with($n, 'quebrado')) throw new \RuntimeException('download falhou (404)');
         if (str_starts_with($n, 'html')) return ['bytes' => '<html>erro</html>', 'tipo' => null];
         return ['bytes' => pdf("Prova $n - Questao 1 Julgue o item a seguir conforme a Constituicao Federal de 1988"), 'tipo' => null];
@@ -72,6 +78,8 @@ foreach (['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf', 'e.pdf', 'f.pdf', 'g.pdf', 'quebra
     $db->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, url, tipo, status) values ('fundatec', 'portal-1', ?, ?, ?, ?)",
         [$n, $base . $n, $i === 6 ? 'edital_outro' : 'prova_objetiva', $i === 6 ? 'ignorado' : 'pendente']);
 }
+// estado antigo copiado para as filas (o que a migração 020 faz com os dados que já existem)
+$db->one('select diztudo.sincronizar_filas() as r');
 $repo = new AcervoRepository($db);
 $s3 = new S3Falso();
 $repo->usarArmazenamento(['fundatec' => [1 => $s3]], true);
@@ -83,7 +91,9 @@ $r = $serv->processar(50, fn($m) => null, 120, 'fundatec', 3);
 
 confere([$r['pdfs'], $r['textos'], $r['falhas']] === [7, 6, 2], 'contagem: 7 PDFs, 6 textos, 2 falhas', json_encode($r));
 confere(isset($r['tempos']['baixar'], $r['tempos']['guardar'], $r['tempos']['extrair'], $r['tempos']['banco']), 'tempos por etapa no resultado');
-$l = []; foreach ($db->query('select nome_arquivo, status, pdf_status, texto_armazenado, objeto, paginas, erro from diztudo.acervo_arquivos') as $x) $l[$x['nome_arquivo']] = $x;
+$l = []; foreach ($db->query("select a.nome_arquivo, coalesce(t.situacao, 'ignorado') as status, case when d.id is not null then 'guardado' else p.situacao end as pdf_status,
+    d.texto_armazenado, d.objeto, d.paginas, coalesce(t.erro, p.erro) as erro from diztudo.acervo_arquivos a left join diztudo.fila_texto t on t.arquivo_id = a.id
+    left join diztudo.fila_pdf p on p.arquivo_id = a.id left join diztudo.documentos d on d.id = a.documento_id") as $x) $l[$x['nome_arquivo']] = $x;
 confere($l['a.pdf']['status'] === 'extraido' && $l['a.pdf']['pdf_status'] === 'guardado' && in_array($l['a.pdf']['texto_armazenado'], [true, 't', 1, '1'], true)
     && $l['a.pdf']['objeto'] === 'fundatec/portal-1/a.pdf' && (int)$l['a.pdf']['paginas'] === 1, 'arquivo bom: PDF e texto no armazenamento, marcado em lote', json_encode($l['a.pdf']));
 confere($l['g.pdf']['status'] === 'ignorado' && $l['g.pdf']['pdf_status'] === 'guardado', 'arquivo só de catálogo: guarda o PDF e não extrai');
@@ -96,8 +106,37 @@ $r2 = $serv->processar(50, fn($m) => null, 120, 'fundatec', 3);
 confere($r2['pdfs'] === 0 && $r2['textos'] === 0 && $r2['falhas'] === 2, 'segunda rodada: só os que falharam voltam', json_encode($r2));
 
 
+// mesmo conteúdo em outro concurso: um documento só, sem gravar o PDF de novo; o texto já extraído é aproveitado
+$antes = count($s3->objetos);
+foreach (['copia-de-a.pdf'] as $n) $db->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, url, tipo, status, pdf_status) values ('fundatec', 'portal-2', ?, ?, 'prova_objetiva', 'pendente', 'pendente')", [$n, $base . 'a.pdf?x']);
+$db->one('select diztudo.sincronizar_filas() as r');
+$r3 = $serv->processar(50, fn($m) => null, 120, 'fundatec', 3);
+$c = $db->one("select a.documento_id, (select documento_id from diztudo.acervo_arquivos where nome_arquivo = 'a.pdf') as doc_a, t.situacao from diztudo.acervo_arquivos a
+    join diztudo.fila_texto t on t.arquivo_id = a.id where a.nome_arquivo = 'copia-de-a.pdf'");
+confere($c['documento_id'] === $c['doc_a'] && $c['situacao'] === 'extraido' && count($s3->objetos) === $antes, 'mesmo sha256: liga ao documento existente, sem gravar de novo, texto aproveitado', json_encode([$c, $r3]));
+// arquivo novo do catálogo entra nas filas pelo gravarEvento; já extraído não volta para a fila
+$repo->gravarEvento(['codigo' => 'portal-3', 'id_evento' => '3', 'nome' => 'Concurso 3', 'nome_abreviado' => null, 'ano' => 2026, 'fase' => 'encerrado', 'cargos' => null],
+    [['nome_arquivo' => 'nova.pdf', 'descricao' => 'Prova', 'tipo' => 'prova_objetiva', 'data_arquivo' => null, 'url' => $base . 'nova.pdf', 'status' => 'pendente', 'pdf_status' => 'pendente'],
+     ['nome_arquivo' => 'resultado.pdf', 'descricao' => 'Resultado', 'tipo' => 'edital_outro', 'data_arquivo' => null, 'url' => $base . 'res.pdf', 'status' => 'ignorado', 'pdf_status' => 'ignorado']], 'fundatec');
+$f = $db->one("select (select situacao from diztudo.fila_pdf p join diztudo.acervo_arquivos a on a.id = p.arquivo_id where a.nome_arquivo = 'nova.pdf') as pdf,
+    (select situacao from diztudo.fila_texto p join diztudo.acervo_arquivos a on a.id = p.arquivo_id where a.nome_arquivo = 'nova.pdf') as txt,
+    (select count(*) from diztudo.fila_pdf p join diztudo.acervo_arquivos a on a.id = p.arquivo_id where a.nome_arquivo = 'resultado.pdf') as ign");
+confere([$f['pdf'], $f['txt'], (int)$f['ign']] === ['pendente', 'pendente', 0], 'catálogo: arquivo novo nas filas; o só de catálogo fica fora', json_encode($f));
+// sincronização das colunas antigas não anda para trás: um arquivo já extraído nas filas não volta a pendente
+$db->execute("update diztudo.acervo_arquivos set status = 'pendente', pdf_status = 'pendente' where nome_arquivo = 'a.pdf'");
+$db->one('select diztudo.sincronizar_filas() as r');
+$g = $db->one("select t.situacao from diztudo.fila_texto t join diztudo.acervo_arquivos a on a.id = t.arquivo_id where a.nome_arquivo = 'a.pdf'");
+confere($g['situacao'] === 'extraido', 'sincronização: nunca volta de extraído para pendente');
+// migração dos dados antigos: guardado e extraído com texto no armazenamento viram documento; o mesmo sha256 em dois arquivos é um documento
+$db->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, url, tipo, status, pdf_status, objeto, deposito, bytes, sha256, paginas, texto_armazenado, extraido_em)
+    values ('fgv', 'x', 'p1.pdf', 'u1', 'prova_objetiva', 'extraido', 'guardado', 'fgv/x/p1.pdf', 1, 100, 'shaX', 4, true, now()),
+           ('fgv', 'y', 'p1.pdf', 'u2', 'edital_abertura', 'extraido', 'guardado', 'fgv/y/p1.pdf', 1, 100, 'shaX', 4, false, now())");
+$db->one('select diztudo.sincronizar_filas() as r');
+$h = $db->query("select a.evento, a.documento_id, d.objeto, d.texto_armazenado from diztudo.acervo_arquivos a join diztudo.documentos d on d.id = a.documento_id where a.banca = 'fgv' order by a.evento");
+confere(count($h) === 2 && $h[0]['documento_id'] === $h[1]['documento_id'] && $h[0]['objeto'] === 'fgv/x/p1.pdf' && in_array($h[0]['texto_armazenado'], [true, 't', 1, '1'], true),
+    'migração: mesmo sha256 é um documento, com o objeto que já tem o texto no armazenamento', json_encode($h));
+
 // site oficial com a lista fora do ar: registra a falha e não derruba a tarefa (o agregador segue)
-$db->execute('create table diztudo.acervo_eventos (banca text, codigo text, atualizado_em timestamptz default now(), primary key (banca, codigo))');
 final class SiteForaDoAr implements ClienteOficial
 {
     public function listar(): array { throw new \RuntimeException('AOCP respondeu 403'); }

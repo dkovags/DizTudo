@@ -117,7 +117,7 @@ final class BasesService
         }
         // 3. o central passa a apontar para o destino; 4. só então apaga da origem; 5. representantes das famílias mudaram de base
         $arquivos = array_column($cadernos, 'arquivo_id');
-        if ($arquivos) $this->central->execute('update diztudo.acervo_arquivos set questoes_base = ? where id = any(?::bigint[])', [$destinoId, '{' . implode(',', $arquivos) . '}']);
+        if ($arquivos) $this->central->execute('update diztudo.fila_questoes set base = ? where arquivo_id = any(?::bigint[])', [$destinoId, '{' . implode(',', $arquivos) . '}']);
         $origem->transaction(function () use ($origem, $eventoId) {
             $origem->execute('delete from diztudo.cadernos where evento_id = ?', [$eventoId]);   // questões e textos saem em cascata
             $origem->execute('delete from diztudo.textos_base b where not exists (select 1 from diztudo.questoes_texto t where t.base_id = b.id)');

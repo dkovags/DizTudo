@@ -122,8 +122,9 @@ final class ItensRepository
     /** Arquivos de gabarito já com texto, do mesmo concurso (definitivos primeiro). */
     public function gabaritos(string $banca, string $evento): array
     {
-        return $this->db->query("select id, descricao, tipo from diztudo.acervo_arquivos where banca = ? and evento = ? and categoria = 'gabarito'
-            and tipo <> 'padrao_resposta' and status = 'extraido' order by (tipo = 'gabarito_definitivo') desc, id", [$banca, $evento]);
+        return $this->db->query("select a.id, a.descricao, a.tipo from diztudo.acervo_arquivos a join diztudo.fila_texto t on t.arquivo_id = a.id
+            where a.banca = ? and a.evento = ? and a.categoria = 'gabarito' and a.tipo <> 'padrao_resposta' and t.situacao = 'extraido'
+            order by (a.tipo = 'gabarito_definitivo') desc, a.id", [$banca, $evento]);
     }
 
     /** Cadernos com questões ainda sem gabarito, para tentar de novo (no máximo a cada dois dias). */
@@ -135,16 +136,17 @@ final class ItensRepository
                 where t.gabarito is null limit 500') as $l) $ids[] = (int)$l['arquivo_id'];
         }
         if (!$ids) return [];
-        return $this->db->query("select a.id, a.banca, a.evento, a.descricao, a.questoes_base from diztudo.acervo_arquivos a
-            where a.id = any(?::bigint[]) and a.questoes_base is not null
-              and (a.gabarito_tentado_em is null or a.gabarito_tentado_em < now() - interval '2 days')
+        return $this->db->query("select a.id, a.banca, a.evento, a.descricao, q.base as questoes_base from diztudo.acervo_arquivos a
+            join diztudo.fila_questoes q on q.arquivo_id = a.id
+            where a.id = any(?::bigint[]) and q.base is not null
+              and (q.gabarito_tentado_em is null or q.gabarito_tentado_em < now() - interval '2 days')
             order by a.id limit ?", ['{' . implode(',', array_unique($ids)) . '}', $n]);
     }
 
     /** @param array<int,string> $respostas número => resposta */
     public function definirGabarito(string $arquivoId, array $respostas, ?string $baseId): void
     {
-        $this->db->execute('update diztudo.acervo_arquivos set gabarito_tentado_em = now() where id = ?', [$arquivoId]);
+        $this->db->execute('update diztudo.fila_questoes set gabarito_tentado_em = now() where arquivo_id = ?', [$arquivoId]);
         $base = $baseId !== null ? $this->bases->db($baseId) : null;
         if (!$respostas || !$base) return;
         $valores = [];
