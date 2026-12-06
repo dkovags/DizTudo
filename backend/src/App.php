@@ -109,6 +109,7 @@ final class App
         $r->add('GET', '/backup/gdrive', [$gdriveC, 'situacao']);
         $r->add('GET', '/backup/gdrive/autorizar', [$gdriveC, 'autorizar']);
         $r->add('GET', '/backup/gdrive/retorno', [$gdriveC, 'retorno']);
+        $r->add('GET', '/backup/gdrive/chaves', [$gdriveC, 'chaves']);
     }
 
     /** Modelo de IA conforme ia.provedor ('gemini', padrão, ou 'anthropic'); sem chave, IA desligada. */

@@ -59,6 +59,39 @@ final class BackupGdriveController
         ]);
     }
 
+    /**
+     * GET /backup/gdrive/chaves – gera o par de chaves do backup cifrado do config.php: guarda a pública em
+     * config/backup_chave_publica.txt e mostra a privada uma única vez (não fica gravada em lugar nenhum).
+     * Com uma chave já existente, só gera outra com ?nova=1.
+     */
+    public function chaves(Request $r, Contexto $c): Response
+    {
+        $this->soDono($c);
+        $arq = self::arquivoChavePublica($this->pastaConfig);
+        $existe = (string)$this->config->get('backup_gdrive.chave_publica', '') !== '' || is_file($arq);
+        if ($existe && ($r->query['nova'] ?? '') !== '1') {
+            return $this->pagina('Já existe uma chave pública para o backup do config.php. Para trocar (as cópias antigas continuam abrindo só com a chave privada antiga), abra este endereço com ?nova=1 no fim.');
+        }
+        $k = \DizTudo\Application\BackupDadosService::gerarChaves();
+        if (@file_put_contents($arq, $k['publica']) === false) return $this->pagina('Não foi possível gravar a chave pública no servidor.', 500);
+        @chmod($arq, 0600);
+        $resp = new Response(200, '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            . '<title>DizTudo – chave do backup</title><div style="font:16px system-ui;margin:1.5rem;max-width:40rem">'
+            . '<p><b>Chave privada do backup do config.php.</b> Ela aparece só agora: copie, imprima ou passe para um pen drive. '
+            . 'Sem ela as cópias cifradas não abrem. Não guarde no Drive nem no e-mail.</p>'
+            . '<p style="word-break:break-all;font:15px ui-monospace,monospace;background:#f3f3f3;padding:1rem;border-radius:8px;user-select:all">'
+            . htmlspecialchars($k['privada']) . '</p>'
+            . '<p>A chave pública já foi guardada no servidor; não precisa mexer no config.php.</p></div>');
+        $resp->cabecalhos['Content-Type'] = 'text/html; charset=utf-8';
+        $resp->cabecalhos['Cache-Control'] = 'no-store';
+        return $resp;
+    }
+
+    public static function arquivoChavePublica(string $pastaConfig): string
+    {
+        return rtrim($pastaConfig, '/') . '/backup_chave_publica.txt';
+    }
+
     private function soDono(Contexto $c): void
     {
         if (!$c->admin) throw HttpException::proibido('Só o dono do DizTudo configura o backup.');

@@ -146,7 +146,8 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
                 if ($repo === '') { $r = ['erro' => 'repositório do cPanel não encontrado (backup_gdrive.repositorio)']; }
                 else { $r = $svc->bundle($repo, (string)($marca['codigo_refs'] ?? ''), $hoje); $marca['codigo_refs'] = $r['refs']; if ($r['enviado']) $svc->reter('Backups/Codigo', 30); }
             } else {   // config
-                $pub = (string)$config->get('backup_gdrive.chave_publica', '');
+                $pub = (string)$config->get('backup_gdrive.chave_publica', '')
+                    ?: trim((string)@file_get_contents(\DizTudo\Controller\BackupGdriveController::arquivoChavePublica(__DIR__ . '/../config')));
                 $r = $pub === '' ? ['enviado' => false, 'motivo' => 'sem chave pública'] : $svc->config(__DIR__ . '/../config/config.php', $pub,
                     (string)($marca['config_hash'] ?? ''), $hoje, $agora->format('j') === '1');
                 if (isset($r['hash'])) $marca['config_hash'] = $r['hash'];
