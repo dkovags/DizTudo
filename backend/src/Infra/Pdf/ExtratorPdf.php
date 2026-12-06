@@ -4,8 +4,8 @@ declare(strict_types=1);
 namespace DizTudo\Infra\Pdf;
 
 /**
- * Extrai o texto de um PDF com o pdftotext (poppler) do servidor ou, na falta dele, com o pdf.js empacotado em
- * bin/pdftexto.mjs, rodando no Node da hospedagem.
+ * Extrai o texto de um PDF com o pdftotext (o do Xpdf, que a tarefa de manutenção instala em ~/bin, ou o do sistema) ou,
+ * na falta dele, com o pdf.js empacotado em bin/pdftexto.mjs, rodando no Node da hospedagem.
  */
 final class ExtratorPdf
 {
@@ -58,7 +58,8 @@ final class ExtratorPdf
         try {
             // Node com o mínimo de threads: na hospedagem, threads contam no limite de processos da conta, e com várias bancas
             // extraindo ao mesmo tempo o Node chegava a falhar ao criar as suas ("WorkerThreadsTaskRunner ... Assertion failed")
-            $cmd = $this->binario ? [$this->binario, '-layout', '-enc', 'UTF-8', $arq, '-'] : [$this->node, '--v8-pool-size=1', self::script(), $arq];
+            // -raw: ordem do conteúdo do PDF, como o pdf.js (o -layout põe as duas colunas do caderno lado a lado na mesma linha)
+            $cmd = $this->binario ? [$this->binario, '-q', '-raw', '-enc', 'UTF-8', $arq, '-'] : [$this->node, '--v8-pool-size=1', self::script(), $arq];
             $env = $this->binario ? null : array_merge(getenv(), ['UV_THREADPOOL_SIZE' => '1']);
             $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos, null, $env);
             if (!is_resource($p)) throw new \RuntimeException('não foi possível rodar o pdftotext');
@@ -77,7 +78,15 @@ final class ExtratorPdf
             return ['texto' => self::limpar((string)$j['texto']), 'paginas' => (int)($j['paginas'] ?? 1)];
         }
         $texto = preg_replace('/[ \t]+\n/', "\n", (string)$texto);
-        return ['texto' => self::limpar($texto), 'paginas' => max(1, substr_count($texto, "\f"))];
+        return ['texto' => self::limpar($texto), 'paginas' => self::paginas($texto)];
+    }
+
+    /** Páginas pela quebra \f: o poppler põe uma depois de cada página; o Xpdf não põe depois da última. */
+    public static function paginas(string $texto): int
+    {
+        $partes = explode("\f", $texto);
+        if (count($partes) > 1 && trim((string)end($partes)) === '') array_pop($partes);
+        return max(1, count($partes));
     }
 
     /** Tira caracteres que o Postgres não aceita em texto (NUL) e controles soltos; mantém \t, \n e \f (quebra de página). */

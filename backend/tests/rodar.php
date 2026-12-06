@@ -582,5 +582,17 @@ igual(ROrg::cargoDoCaderno([1 => 'Analista', 2 => 'Pesquisador'], 'PROVA OBJETIV
 igual(ROrg::cargoDoCaderno([1 => 'Analista Judiciário', 2 => 'Técnico Judiciário'], 'PROVA OBJETIVA', '084_PC_CE_001_01.pdf'), null, 'cargo do caderno: sem certeza, null');
 igual(ROrg::cargoDoCaderno([7 => 'Arquivista'], 'Prova', 'x.pdf'), 7, 'cargo do caderno: concurso de um cargo só');
 
+// pdftotext: páginas pela quebra \f (poppler põe depois de cada página, Xpdf não põe depois da última) e instalador
+use DizTudo\Infra\Pdf\ExtratorPdf as EPdf;
+use DizTudo\Infra\Pdf\InstaladorPdftotext as IPdf;
+igual([EPdf::paginas("a\fb\fc\f"), EPdf::paginas("a\fb\fc"), EPdf::paginas(''), EPdf::paginas("a\f \n")], [3, 3, 1, 1], 'páginas do pdftotext (poppler e Xpdf)');
+$dirX = sys_get_temp_dir() . '/dz_xpdf_' . getmypid();
+$instX = new IPdf("$dirX/bin/pdftotext", fn(string $u) => 'pacote adulterado');
+$r1 = $instX->garantir();
+$r2 = $instX->garantir();
+igual([$r1['situacao'], str_contains($r1['detalhe'] ?? '', 'SHA-256'), $r2['situacao'], is_file("$dirX/bin/pdftotext")], ['falhou', true, 'aguardando', false],
+    'instalador: pacote com soma diferente não instala e espera um dia');
+@unlink("$dirX/bin/pdftotext.falhou"); @rmdir("$dirX/bin"); @rmdir($dirX);
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

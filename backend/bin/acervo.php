@@ -16,7 +16,9 @@ declare(strict_types=1);
 //                                          'trabalhar' dispara esta tarefa em segundo plano (trava própria), ao lado da coleta
 //   php bin/acervo.php textos [bancas] [segundos] – leva para o armazenamento os textos ainda guardados no banco (o
 //                                          'trabalhar' de cada banca também leva um pouco a cada execução)
-//   php bin/acervo.php manutencao – textos antigos para o armazenamento e órgãos dos eventos novos (o despachante dispara)
+//   php bin/acervo.php manutencao – textos antigos para o armazenamento e órgãos dos eventos novos (o despachante dispara);
+//                                          instala o pdftotext do Xpdf em ~/bin se faltar
+//   php bin/acervo.php pdftotext – instala o pdftotext (se faltar) e mostra o extrator em uso
 //   php bin/acervo.php bases | rotacionar – tamanho das bases de questões | passa para a base auxiliar os concursos que
 //                                          saíram da janela da principal (Cebraspe: 10 anos); mensal com questoes.rotacao_mensal
 //   php bin/acervo.php resumo
@@ -49,6 +51,11 @@ use DizTudo\Repository\ItensRepository;
 
 $cmd = $argv[1] ?? 'resumo';
 $log = fn(string $m) => print(date('Y-m-d H:i:s') . " $m\n");
+if ($cmd === 'pdftotext') {   // sem trava nem banco: instala o pdftotext do Xpdf (se faltar) e mostra o extrator em uso
+    $log('pdftotext: ' . json_encode(\DizTudo\Infra\Pdf\InstaladorPdftotext::padrao()->garantir(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $log('extrator: ' . ExtratorPdf::doServidor()->descricao());
+    exit(0);
+}
 $soBanca = ($cmd === 'trabalhar' && isset($argv[2])) ? $argv[2] : null;
 $listaBancas = $soBanca !== null ? explode(',', $soBanca) : [];
 foreach ($listaBancas as $b) if (!in_array($b, RegrasAcervo::BANCAS, true)) { $log("banca desconhecida: $b"); exit(1); }
@@ -244,6 +251,8 @@ switch ($cmd) {
         $log('rotação: ' . json_encode((new BasesService($db, $basesQ))->rotacionar($log), JSON_UNESCAPED_UNICODE));
         break;
     case 'manutencao':   // disparado pelo despachante: textos antigos para o armazenamento e órgãos/concursos dos eventos novos
+        $px = \DizTudo\Infra\Pdf\InstaladorPdftotext::padrao()->garantir();   // pdftotext do Xpdf em ~/bin (só se faltar)
+        if ($px['situacao'] !== 'ja_instalado' && $px['situacao'] !== 'aguardando') $log('pdftotext: ' . json_encode($px, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         $mig = $repo->migrarTextos(null, (int)$config->get('acervo.manutencao_segundos', 480), $log);
         if ($mig['migrados'] || $mig['falhas']) $log('textos para o armazenamento: ' . json_encode($mig));
         try {

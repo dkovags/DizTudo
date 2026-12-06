@@ -47,7 +47,9 @@ o servidor guarda o documento e garante que ele tem a forma esperada.
 
 `bin/acervo.php` copia o catálogo oficial da Cebraspe (concursos, provas, gabaritos e editais, pela API pública do site) para
 `diztudo.acervo_eventos` e `diztudo.acervo_arquivos`, e extrai aos poucos o texto dos cadernos de prova objetiva, dos
-gabaritos e dos editais de abertura (com as retificações) (`pdftotext`). Todos os PDFs também são copiados para o armazenamento de objetos do Neon (projeto
+gabaritos e dos editais de abertura (com as retificações) (`pdftotext -raw` do Xpdf 4.06, que a tarefa `manutencao`
+instala em `~/bin/pdftotext` conferindo as somas SHA-256 do pacote oficial e do binário; sem ele, o pdf.js no Node;
+`php bin/acervo.php pdftotext` instala na hora e mostra o extrator em uso). Todos os PDFs também são copiados para o armazenamento de objetos do Neon (projeto
 `diztudo-arquivos`, região us-east-1, bucket `provas`, chave `cebraspe/<concurso>/<arquivo>`; até 4,7 GB, o limite
 gratuito é 5 GB). Só se baixa de `cdn.cebraspe.org.br`.
 Roda pelo cron do cPanel: `php bin/acervo.php trabalhar` (catálogo uma vez por dia; extração do que couber).
