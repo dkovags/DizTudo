@@ -318,5 +318,58 @@ $rb = (new \DizTudo\Application\BackupService(new \DizTudo\Repository\BackupRepo
     ->executar($dbxFalso, ['fcc' => [1 => $s3Falso]], '/DizTudo', 60, fn() => null);
 confere($rb['parou'] !== null && $rb['enviados'] === 0 && $bancoFalso->escritas === [], 'backup: sem espaço no Dropbox, para tudo sem marcar falha nos arquivos');
 
+// ------------------------------------------------------------------ texto extraído no armazenamento (S3), ao lado do PDF
+use DizTudo\Repository\AcervoRepository as AR;
+$s3Mem = new class { public array $obj = []; public bool $corromper = false; public int $gravacoes = 0;
+    public function guardar(string $k, string $c, string $t = ''): void { $this->gravacoes++; $this->obj[$k] = $this->corromper ? gzencode('outro') : $c; }
+    public function ler(string $k): string { if (!isset($this->obj[$k])) throw new \RuntimeException('não existe'); return $this->obj[$k]; } };
+$bancoT = new class implements \DizTudo\Infra\Db\Database {
+    public array $linhas = []; public array $escritas = []; public array $lotes = [];
+    public function query(string $sql, array $p = []): array { return array_shift($this->lotes) ?? []; }
+    public function one(string $sql, array $p = []): ?array { return $this->linhas[$p[0]] ?? null; }
+    public function execute(string $sql, array $p = []): void { $this->escritas[] = [$sql, $p]; }
+    public function transaction(callable $fn): mixed { return $fn(); } };
+$repoT = new AR($bancoT);
+$repoT->usarArmazenamento(['fgv' => [1 => $s3Mem]]);
+$bancoT->linhas['7'] = ['banca' => 'fgv', 'tipo' => 'prova_objetiva', 'objeto' => 'fgv/pmerj24/prova.pdf', 'deposito' => '1'];
+$repoT->gravarTexto('7', 'Questão 1 – texto da prova', 12, 1000, 'abc');
+confere(gzdecode($s3Mem->obj['fgv/pmerj24/prova.pdf.txt.gz'] ?? '') === 'Questão 1 – texto da prova'
+    && str_contains($bancoT->escritas[0][0], 'texto_armazenado = true') && str_contains($bancoT->escritas[0][0], 'texto_gz = null'),
+    'texto novo de prova vai para o armazenamento (gzip) e o banco fica sem a cópia');
+$bancoT->escritas = [];
+$bancoT->linhas['8'] = ['banca' => 'fgv', 'tipo' => 'edital_abertura', 'objeto' => 'fgv/pmerj24/edital.pdf', 'deposito' => '1'];
+$repoT->gravarTexto('8', 'Conteúdo programático', 40, 9000, 'def');
+confere(!isset($s3Mem->obj['fgv/pmerj24/edital.pdf.txt.gz']) && str_contains($bancoT->escritas[0][0], "texto_gz = decode("), 'texto de edital continua no banco (sem a opção dos editais)');
+$bancoT->escritas = [];
+$bancoT->linhas['9'] = ['banca' => 'fgv', 'tipo' => 'prova_objetiva', 'objeto' => null, 'deposito' => null];
+$repoT->gravarTexto('9', 'Prova sem PDF guardado', 3, 10, 'g');
+confere(str_contains($bancoT->escritas[0][0], "texto_gz = decode("), 'sem PDF guardado, o texto fica no banco');
+// leitura
+$bancoT->linhas['7'] = ['banca' => 'fgv', 'objeto' => 'fgv/pmerj24/prova.pdf', 'deposito' => '1', 'texto_armazenado' => 't', 'texto' => null, 'gz' => null];
+igual($repoT->texto('7'), 'Questão 1 – texto da prova', 'leitura do texto no armazenamento');
+$bancoT->linhas['10'] = ['banca' => 'fgv', 'objeto' => 'fgv/x/sumiu.pdf', 'deposito' => '1', 'texto_armazenado' => 't', 'texto' => null, 'gz' => AR::compactar('cópia antiga')];
+igual($repoT->texto('10'), 'cópia antiga', 'armazenamento falhou: usa a cópia que ainda está no banco');
+$bancoT->linhas['11'] = ['banca' => 'fgv', 'objeto' => 'fgv/x/a.pdf', 'deposito' => '1', 'texto_armazenado' => 'f', 'texto' => 'texto puro antigo', 'gz' => null];
+igual($repoT->texto('11'), 'texto puro antigo', 'texto ainda não migrado: lido do banco');
+// migração
+$bancoT->escritas = [];
+$bancoT->lotes = [[
+    ['id' => '20', 'banca' => 'fgv', 'objeto' => 'fgv/e/edital.pdf', 'deposito' => '1', 'texto' => null, 'gz' => AR::compactar('edital repetido')],
+    ['id' => '21', 'banca' => 'fgv', 'objeto' => 'fgv/e/edital.pdf', 'deposito' => '1', 'texto' => null, 'gz' => AR::compactar('edital repetido')],
+    ['id' => '22', 'banca' => 'fgv', 'objeto' => 'fgv/e/prova.pdf', 'deposito' => '1', 'texto' => 'prova antiga em texto puro', 'gz' => null],
+    ['id' => '23', 'banca' => 'fgv', 'objeto' => 'fgv/e/outra.pdf', 'deposito' => '2', 'texto' => 'depósito 2 sem cliente', 'gz' => null],
+]];
+$s3Mem->gravacoes = 0;
+$mig = $repoT->migrarTextos('fgv', 60);
+igual([$mig['migrados'], $mig['falhas'], $mig['restam'], $s3Mem->gravacoes], [3, 1, false, 2], 'migração: texto repetido do mesmo PDF sobe uma vez; depósito ausente é falha');
+igual(array_map(fn($e) => $e[1][0], $bancoT->escritas), ['20', '21', '22'], 'migração: só marca o que foi conferido');
+confere(!str_contains(implode(' ', array_column($bancoT->escritas, 0)), 'texto = null'), 'migração: não apaga a cópia do banco');
+$bancoT->escritas = [];
+$s3Mem->corromper = true;
+$bancoT->lotes = [[['id' => '30', 'banca' => 'fgv', 'objeto' => 'fgv/e/z.pdf', 'deposito' => '1', 'texto' => 'conteúdo', 'gz' => null]]];
+$mig = $repoT->migrarTextos('fgv', 60);
+confere($mig['migrados'] === 0 && $mig['falhas'] === 1 && $bancoT->escritas === [], 'migração: conferência diferente não marca o texto');
+$s3Mem->corromper = false;
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

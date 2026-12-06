@@ -8,8 +8,38 @@ use DizTudo\Infra\Db\Json;
 
 final class AcervoRepository
 {
+    /** Sufixo da chave do texto no armazenamento: mesma chave do PDF + ".txt.gz" (gzip), no mesmo depósito. */
+    public const SUFIXO_TEXTO = '.txt.gz';
+
+    /** @var array<string, array<int, object>>|\Closure|null banca → depósito → cliente S3 (ou função que os monta, sob demanda) */
+    private array|\Closure|null $depositos = null;
+    private bool $editaisNoArmazenamento = false;
+
     public function __construct(private readonly Database $db)
     {
+    }
+
+    /**
+     * Liga o texto no armazenamento: textos novos de provas, gabaritos e demais (editais só com $editais) vão para o S3 da
+     * banca, ao lado do PDF; a leitura vai ao S3 quando texto_armazenado = true. Sem isso, tudo segue no banco.
+     * @param array<string, array<int, object>>|\Closure $depositos objetos com guardar() e ler() (ClienteS3)
+     */
+    public function usarArmazenamento(array|\Closure $depositos, bool $editais = false): void
+    {
+        $this->depositos = $depositos;
+        $this->editaisNoArmazenamento = $editais;
+    }
+
+    /** Cliente S3 do depósito, ou null se o armazenamento não está ligado ou não tem esse depósito. */
+    private function deposito(string $banca, int $num): ?object
+    {
+        if ($this->depositos instanceof \Closure) $this->depositos = ($this->depositos)();
+        return $this->depositos[$banca][$num] ?? null;
+    }
+
+    private function vaiParaArmazenamento(?string $tipo): bool
+    {
+        return $this->depositos !== null && ($this->editaisNoArmazenamento || !str_starts_with((string)$tipo, 'edital'));
     }
 
     /** Grava o concurso e seus arquivos de uma vez (uma consulta por concurso). Arquivos já extraídos não mudam. */
@@ -77,6 +107,21 @@ final class AcervoRepository
 
     public function gravarTexto(string $id, string $texto, int $paginas, int $bytes, string $sha256): void
     {
+        // com o PDF já guardado, o texto vai para o mesmo depósito; se o armazenamento falhar, fica no banco
+        $l = $this->vaiParaArmazenamento(null) ? $this->db->one('select banca, tipo, objeto, deposito from diztudo.acervo_arquivos where id = ?', [$id]) : null;
+        $s3 = ($l && $l['objeto'] !== null && $this->vaiParaArmazenamento($l['tipo'])) ? $this->deposito((string)$l['banca'], (int)($l['deposito'] ?? 1)) : null;
+        if ($s3 !== null) {
+            try {
+                $s3->guardar($l['objeto'] . self::SUFIXO_TEXTO, (string)gzencode($texto, 9), 'application/gzip');
+                $this->db->execute(
+                    "update diztudo.acervo_arquivos set status = 'extraido', texto = null, texto_gz = null, texto_armazenado = true, paginas = ?,
+                       bytes = ?, sha256 = ?, erro = null, extraido_em = now(), tentativas = tentativas + 1 where id = ?",
+                    [$paginas, $bytes, $sha256, $id]);
+                return;
+            } catch (\RuntimeException) {
+                // segue para o banco
+            }
+        }
         $this->db->execute(
             "update diztudo.acervo_arquivos set status = 'extraido', texto = null, texto_gz = decode(?, 'base64'), paginas = ?, bytes = ?,
                sha256 = ?, erro = null, extraido_em = now(), tentativas = tentativas + 1 where id = ?",
@@ -102,6 +147,7 @@ final class AcervoRepository
                status = case when a.status = 'pendente' and o.status = 'extraido' then 'extraido' else a.status end,
                texto = case when a.status = 'pendente' and o.status = 'extraido' then o.texto else a.texto end,
                texto_gz = case when a.status = 'pendente' and o.status = 'extraido' then o.texto_gz else a.texto_gz end,
+               texto_armazenado = case when a.status = 'pendente' and o.status = 'extraido' then o.texto_armazenado else a.texto_armazenado end,
                deposito = o.deposito,
                paginas = coalesce(o.paginas, a.paginas), extraido_em = case when o.status = 'extraido' then now() else a.extraido_em end
              from (select * from diztudo.acervo_arquivos where url = ? and id <> ? and pdf_status = 'guardado' limit 1) o
@@ -131,16 +177,74 @@ final class AcervoRepository
     /** Texto extraído de um arquivo (compactado ou, nos registros antigos ainda não convertidos, em texto puro). */
     public function texto(string $id): ?string
     {
-        $l = $this->db->one("select texto, encode(texto_gz, 'base64') as gz from diztudo.acervo_arquivos where id = ?", [$id]);
+        $l = $this->db->one("select banca, objeto, deposito, texto_armazenado, texto, encode(texto_gz, 'base64') as gz
+            from diztudo.acervo_arquivos where id = ?", [$id]);
         if (!$l) return null;
+        if (in_array($l['texto_armazenado'], [true, 't', 'true', '1'], true) && $l['objeto'] !== null) {
+            $s3 = $this->deposito((string)$l['banca'], (int)($l['deposito'] ?? 1));
+            try {
+                $t = $s3 ? @gzdecode($s3->ler($l['objeto'] . self::SUFIXO_TEXTO)) : false;
+                if (is_string($t)) return $t;
+            } catch (\RuntimeException) {
+                // usa a cópia do banco, se ainda houver
+            }
+        }
         return $l['gz'] !== null ? self::descompactar((string)$l['gz']) : ($l['texto'] ?? null);
+    }
+
+    /**
+     * Leva para o armazenamento os textos que ainda estão no banco (só de arquivos com PDF guardado), conferindo cada um
+     * (grava, lê de volta e compara) antes de marcar texto_armazenado. As cópias no banco ficam até a limpeza, que é
+     * um passo separado. Textos iguais do mesmo PDF (o edital repetido em cada prova) sobem uma vez só.
+     * @return array{migrados:int, falhas:int, restam:bool}
+     */
+    public function migrarTextos(?string $bancas, int $segundos, ?callable $log = null): array
+    {
+        $r = ['migrados' => 0, 'falhas' => 0, 'restam' => true];
+        if ($this->depositos === null) return $r;
+        $fim = time() + $segundos;
+        $editais = $this->editaisNoArmazenamento ? '' : " and tipo not like 'edital%'";
+        $enviados = [];   // chave → sha256 do conteúdo já gravado nesta execução
+        $ultimo = 0;
+        while (time() < $fim) {
+            $lote = $this->db->query(
+                "select id, banca, objeto, deposito, texto, encode(texto_gz, 'base64') as gz from diztudo.acervo_arquivos
+                  where not texto_armazenado and objeto is not null and (texto is not null or texto_gz is not null) and id > ?
+                    and (?::text is null or banca = any(string_to_array(?::text, ','))) $editais
+                  order by id limit 40", [$ultimo, $bancas, $bancas]);
+            if (!$lote) { $r['restam'] = false; break; }
+            foreach ($lote as $l) {
+                if (time() >= $fim) break 2;
+                $ultimo = (int)$l['id'];
+                try {
+                    $s3 = $this->deposito((string)$l['banca'], (int)($l['deposito'] ?? 1));
+                    if ($s3 === null) throw new \RuntimeException('depósito ' . ($l['deposito'] ?? 1) . ' da banca não configurado');
+                    $texto = $l['gz'] !== null ? self::descompactar((string)$l['gz']) : $l['texto'];
+                    if ($texto === null || $texto === '') throw new \RuntimeException('texto ilegível no banco');
+                    $chave = $l['objeto'] . self::SUFIXO_TEXTO;
+                    $hash = hash('sha256', $texto);
+                    if (($enviados[$chave] ?? null) !== $hash) {
+                        $s3->guardar($chave, (string)gzencode($texto, 9), 'application/gzip');
+                        $volta = @gzdecode($s3->ler($chave));
+                        if (!is_string($volta) || hash('sha256', $volta) !== $hash) throw new \RuntimeException('conferência falhou: o texto lido de volta é diferente');
+                        $enviados[$chave] = $hash;
+                    }
+                    $this->db->execute('update diztudo.acervo_arquivos set texto_armazenado = true where id = ? and not texto_armazenado', [$l['id']]);
+                    $r['migrados']++;
+                } catch (\RuntimeException $e) {
+                    $r['falhas']++;
+                    if ($log) $log("texto {$l['id']} não foi para o armazenamento: " . $e->getMessage());
+                }
+            }
+        }
+        return $r;
     }
 
     /** Converte até $n textos antigos para o formato compactado. @return int quantos converteu */
     public function compactarAntigos(int $n): int
     {
         $feitos = 0;
-        foreach ($this->db->query('select id, texto from diztudo.acervo_arquivos where texto is not null and texto_gz is null limit ?', [$n]) as $l) {
+        foreach ($this->db->query('select id, texto from diztudo.acervo_arquivos where texto is not null and texto_gz is null and not texto_armazenado limit ?', [$n]) as $l) {
             $this->db->execute("update diztudo.acervo_arquivos set texto_gz = decode(?, 'base64'), texto = null where id = ? and texto_gz is null",
                 [self::compactar((string)$l['texto']), $l['id']]);
             $feitos++;

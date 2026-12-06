@@ -12,7 +12,7 @@ final class AcervoConsultaRepository
     /** Minúsculas e sem acentos, igual a RegrasConsultaAcervo::dobrar (o banco não tem a extensão unaccent). */
     private const DOBRA = "translate(lower(%s), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')";
 
-    public function __construct(private readonly Database $db)
+    public function __construct(private readonly Database $db, private readonly ?AcervoRepository $acervo = null)
     {
     }
 
@@ -75,7 +75,7 @@ final class AcervoConsultaRepository
         $l = $this->db->one('select a.id, a.tipo, a.descricao, a.url, e.nome from diztudo.acervo_arquivos a
             join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento where a.id = ?', [$id]);
         if (!$l || !in_array($l['tipo'], RegrasConsultaAcervo::TIPOS_TEXTO, true)) return null;
-        $texto = (new AcervoRepository($this->db))->texto($id);
+        $texto = ($this->acervo ?? new AcervoRepository($this->db))->texto($id);
         if ($texto === null) return null;
         return ['id' => (string)$l['id'], 'concurso' => (string)$l['nome'], 'url' => (string)$l['url'],
             'texto' => mb_substr($texto, 0, RegrasConsultaAcervo::MAX_TEXTO), 'cortado' => mb_strlen($texto) > RegrasConsultaAcervo::MAX_TEXTO];

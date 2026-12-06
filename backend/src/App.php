@@ -29,6 +29,8 @@ use DizTudo\Repository\SessaoRepository;
 use DizTudo\Repository\UsoIaRepository;
 use DizTudo\Repository\UsuarioRepository;
 use DizTudo\Repository\AcervoConsultaRepository;
+use DizTudo\Repository\AcervoRepository;
+use DizTudo\Infra\Armazenamento\Depositos;
 use DizTudo\Repository\QuestoesRepository;
 use DizTudo\Controller\AcervoController;
 use DizTudo\Controller\BackupController;
@@ -63,7 +65,11 @@ final class App
         $authC = new AuthController($this->auth, $this->cookies, $iaServ->disponivel());
         $estadoC = new EstadoController(new EstadoService(new EstadoRepository($db), (bool)$config->get('migracao.legado', true)));
         $iaC = new IaController($iaServ);
-        $acervoC = new AcervoController(new AcervoConsultaRepository($db), new QuestoesRepository($db),
+        // texto no armazenamento: os clientes S3 só são montados se uma leitura precisar deles
+        $acervoRepo = new AcervoRepository($db);
+        $acervoRepo->usarArmazenamento(fn() => Depositos::montar($config, $acervoRepo)['armazenamentos'],
+            (bool)$config->get('acervo.editais_no_armazenamento', false));
+        $acervoC = new AcervoController(new AcervoConsultaRepository($db, $acervoRepo), new QuestoesRepository($db),
             new \DizTudo\Application\CadernoService(new \DizTudo\Repository\ItensRepository($db)));
 
         $backupC = new BackupController($config, dirname(__DIR__) . '/config', new BackupRepository($db));

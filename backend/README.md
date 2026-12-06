@@ -59,6 +59,19 @@ Cada prova do agregador é um "evento"; editais repetidos entre provas são guar
 `diztudo-arquivos-fcc` (`armazenamento_fcc`). Resultados, convocações e demais editais ficam só no catálogo (com o endereço oficial): trazem dados pessoais de
 candidatos e não servem ao estudo. Outros comandos: `sondar`, `catalogo`, `extrair N`, `resumo`.
 
+## Texto extraído no armazenamento
+
+O texto extraído de provas, gabaritos e demais documentos fica no armazenamento da banca, compactado (gzip), ao lado do
+PDF: chave do PDF + `.txt.gz`, no mesmo depósito (`texto_armazenado = true`; migração 012). O banco central guarda só o
+registro. Os editais continuam com o texto no banco, a não ser com `acervo.editais_no_armazenamento = true`. Sem PDF
+guardado, ou se o armazenamento falhar, o texto fica no banco.
+
+Os textos antigos vão para o armazenamento aos poucos: cada `trabalhar` de banca usa até `acervo.migracao_segundos`, e
+`php bin/acervo.php textos [bancas] [segundos]` faz o mesmo na hora. Cada texto é gravado, lido de volta e comparado antes
+de ser marcado. As cópias antigas (`texto`, `texto_gz`) continuam no banco como reserva, até a limpeza:
+`update diztudo.acervo_arquivos set texto = null, texto_gz = null where texto_armazenado` seguido de
+`vacuum full diztudo.acervo_arquivos` (devolve o espaço ao Neon).
+
 ## Backup dos PDFs (Dropbox; depois Google Drive)
 
 Os PDFs guardados no armazenamento de cada banca são copiados, aos poucos, para

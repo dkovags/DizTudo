@@ -12,6 +12,8 @@ declare(strict_types=1);
 //   cesgranrio e ibfc pelos portais oficiais (concursos de 2023 em diante) e pelo Estude Grátis (os anteriores).
 //   php bin/acervo.php backup [segundos] – copia para o Dropbox os PDFs ainda sem cópia (o 'trabalhar' também copia um
 //                                          pouco a cada execução, com trava própria, quando o backup está autorizado)
+//   php bin/acervo.php textos [bancas] [segundos] – leva para o armazenamento os textos ainda guardados no banco (o
+//                                          'trabalhar' de cada banca também leva um pouco a cada execução)
 //   php bin/acervo.php resumo
 require __DIR__ . '/../src/bootstrap.php';
 
@@ -21,7 +23,7 @@ use DizTudo\Application\BackupService;
 use DizTudo\Application\ClassificacaoService;
 use DizTudo\Application\Config;
 use DizTudo\Domain\RegrasAcervo;
-use DizTudo\Infra\Armazenamento\ClienteS3;
+use DizTudo\Infra\Armazenamento\Depositos;
 use DizTudo\Infra\Cebraspe\ClienteCebraspe;
 use DizTudo\Infra\Cesgranrio\ClienteCesgranrio;
 use DizTudo\Infra\Fgv\ClienteFgv;
@@ -57,31 +59,12 @@ if (!flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); 
 
 $config = Config::carregar(__DIR__ . '/../config/config.php');
 $db = App::conectar($config);
-// Armazenamento por banca, cada um num projeto do Neon: 'armazenamento' (Cebraspe) e 'armazenamento_<banca>' (as demais).
-// Opcional: bancas pequenas podem dividir um só, 'armazenamento_compartilhado' com a lista 'bancas'.
-$armazenamentos = [];
-$s3De = fn(string $chave) => new ClienteS3((string)$config->get("$chave.endpoint"), (string)$config->get("$chave.regiao"),
-    (string)$config->exigir("$chave.chave"), (string)$config->exigir("$chave.segredo"), (string)$config->get("$chave.bucket", 'provas'));
-$compartilhado = $config->get('armazenamento_compartilhado.endpoint') ? $s3De('armazenamento_compartilhado') : null;
-foreach (RegrasAcervo::BANCAS as $banca) {
-    $chave = $banca === 'cebraspe' ? 'armazenamento' : "armazenamento_$banca";
-    if ($config->get("$chave.endpoint")) $armazenamentos[$banca] = $s3De($chave);
-    elseif ($compartilhado && in_array($banca, (array)$config->get('armazenamento_compartilhado.bancas', []), true)) $armazenamentos[$banca] = $compartilhado;
-}
 $repo = new AcervoRepository($db);
-// Bancas ligadas pelo banco (sem editar o config.php): o config.php tem precedência.
-// Cada linha é um depósito (ordem 1, 2, ...): o depósito 1 do config.php prevalece; os seguintes são usados quando o anterior enche.
-$disparar = [];
-foreach ($armazenamentos as $b => $s) $armazenamentos[$b] = [1 => $s];
-foreach ($repo->armazenamentosDoBanco() as $a) {
-    $b = (string)$a['banca'];
-    $ordem = (int)($a['ordem'] ?? 1);
-    if (!in_array($b, RegrasAcervo::BANCAS, true)) continue;
-    $armazenamentos[$b][$ordem] ??= new ClienteS3((string)$a['endpoint'], (string)$a['regiao'], (string)$a['chave'], (string)$a['segredo'], (string)$a['bucket']);
-    if (in_array($a['disparar'], [true, 't', 'true', 1, '1'], true)) $disparar[$b] = $b;
-}
-foreach ($armazenamentos as $b => $lista) ksort($armazenamentos[$b]);
+// Armazenamento por banca (config.php e diztudo.acervo_armazenamentos): ver Depositos.
+['armazenamentos' => $armazenamentos, 'disparar' => $disparar] = Depositos::montar($config, $repo);
 @file_put_contents(__DIR__ . '/../acervo_disparar.txt', implode("\n", array_values($disparar)));
+// Texto extraído no armazenamento, ao lado do PDF (editais também, se acervo.editais_no_armazenamento = true).
+$repo->usarArmazenamento($armazenamentos, (bool)$config->get('acervo.editais_no_armazenamento', false));
 $pdf = ExtratorPdf::doServidor();
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
     cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc());
@@ -165,6 +148,9 @@ switch ($cmd) {
                 $c = $repo->compactarAntigos(400);
                 if ($c) $log("textos compactados: $c");
             }
+            // textos antigos da banca para o armazenamento, aos poucos (cada um conferido antes de marcar)
+            $mig = $repo->migrarTextos($soBanca, (int)$config->get('acervo.migracao_segundos', 120), $log);
+            if ($mig['migrados'] || $mig['falhas']) $log("textos para o armazenamento ($soBanca): " . json_encode($mig));
             $backup((int)$config->get('backup_dropbox.segundos', 150));
             break;
         }
@@ -182,6 +168,9 @@ switch ($cmd) {
         }
         $log('processamento: ' . json_encode($servico->processar(300, $log, 520)));
         $backup((int)$config->get('backup_dropbox.segundos', 150));
+        break;
+    case 'textos':   // php bin/acervo.php textos [bancas] [segundos] – leva os textos antigos para o armazenamento na hora
+        $log('textos para o armazenamento: ' . json_encode($repo->migrarTextos(($argv[2] ?? '') ?: null, (int)($argv[3] ?? 600), $log)));
         break;
     case 'backup':
         if (BackupService::dropbox($config, __DIR__ . '/../config') === null) { $log('backup: Dropbox não configurado ou não autorizado'); break; }

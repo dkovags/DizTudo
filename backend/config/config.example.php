@@ -89,6 +89,10 @@ return [
         'chave'    => 'nak_live_...',
         'segredo'  => 'nsk_live_...',
     ],
+    'acervo' => [                                // opcional
+        'editais_no_armazenamento' => false,         // true: texto dos editais também no armazenamento (senão, fica no banco)
+        'migracao_segundos'        => 120,           // tempo, a cada 'trabalhar' de banca, para levar textos antigos ao armazenamento
+    ],
     'backup_dropbox' => [                        // cópia dos PDFs no Dropbox (sem chave_app, desligado); app em dropbox.com/developers
         'chave_app'   => '',                         // App key (acesso "Full Dropbox", permissão files.content.write)
         'segredo_app' => '',                         // App secret
