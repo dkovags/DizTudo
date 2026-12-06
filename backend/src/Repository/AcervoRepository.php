@@ -290,30 +290,60 @@ final class AcervoRepository
                     and (?::text is null or banca = any(string_to_array(?::text, ','))) $editais
                   order by id limit 40", [$ultimo, $bancas, $bancas]);
             if (!$lote) { $r['restam'] = false; break; }
+            // lote em paralelo: grava os textos de cada depósito de uma vez, lê de volta de uma vez, confere e marca numa consulta
+            $porDeposito = [];
             foreach ($lote as $l) {
-                if (time() >= $fim) break 2;
-                $ultimo = (int)$l['id'];
-                try {
-                    $s3 = $this->deposito((string)$l['banca'], (int)($l['deposito'] ?? 1));
-                    if ($s3 === null) throw new \RuntimeException('depósito ' . ($l['deposito'] ?? 1) . ' da banca não configurado');
-                    $texto = $l['gz'] !== null ? self::descompactar((string)$l['gz']) : $l['texto'];
-                    if ($texto === null || $texto === '') throw new \RuntimeException('texto ilegível no banco');
-                    $chave = $l['objeto'] . self::SUFIXO_TEXTO;
-                    $hash = hash('sha256', $texto);
-                    if (($enviados[$chave] ?? null) !== $hash) {
-                        $s3->guardar($chave, (string)gzencode($texto, 9), 'application/gzip');
-                        $volta = @gzdecode($s3->ler($chave));
-                        if (!is_string($volta) || hash('sha256', $volta) !== $hash) throw new \RuntimeException('conferência falhou: o texto lido de volta é diferente');
-                        $enviados[$chave] = $hash;
-                    }
-                    $this->db->execute('update diztudo.acervo_arquivos set texto_armazenado = true where id = ? and not texto_armazenado', [$l['id']]);
-                    $r['migrados']++;
-                } catch (\RuntimeException $e) {
+                $ultimo = max($ultimo, (int)$l['id']);
+                $s3 = $this->deposito((string)$l['banca'], (int)($l['deposito'] ?? 1));
+                $texto = $l['gz'] !== null ? self::descompactar((string)$l['gz']) : $l['texto'];
+                if ($s3 === null || $texto === null || $texto === '') {
                     $r['falhas']++;
-                    if ($log) $log("texto {$l['id']} não foi para o armazenamento: " . $e->getMessage());
+                    if ($log) $log("texto {$l['id']} não foi para o armazenamento: " . ($s3 === null ? 'depósito ' . ($l['deposito'] ?? 1) . ' da banca não configurado' : 'texto ilegível no banco'));
+                    continue;
+                }
+                $chave = $l['objeto'] . self::SUFIXO_TEXTO;
+                $porDeposito[spl_object_id($s3)]['s3'] = $s3;
+                $porDeposito[spl_object_id($s3)]['itens'][$chave][] = ['id' => (int)$l['id'], 'hash' => hash('sha256', $texto), 'texto' => $texto];
+            }
+            $ok = [];
+            foreach ($porDeposito as ['s3' => $s3, 'itens' => $itens]) {
+                $novos = [];
+                foreach ($itens as $chave => $ls) {
+                    if (($enviados[$chave] ?? null) !== $ls[0]['hash']) $novos[$chave] = [(string)gzencode($ls[0]['texto'], 9), 'application/gzip'];
+                }
+                $gravados = $novos ? (method_exists($s3, 'guardarVarios') ? $s3->guardarVarios($novos) : self::umAUm($s3, $novos)) : [];
+                $paraLer = array_keys(array_filter($gravados, fn($g) => $g === true));
+                $lidos = [];
+                if ($paraLer && method_exists($s3, 'lerVarios')) $lidos = $s3->lerVarios($paraLer);
+                elseif ($paraLer) foreach ($paraLer as $o) { try { $lidos[$o] = $s3->ler($o); } catch (\Throwable $e) { $lidos[$o] = $e; } }
+                foreach ($itens as $chave => $ls) {
+                    $erro = null;
+                    if (isset($novos[$chave])) {
+                        $volta = is_string($lidos[$chave] ?? null) ? @gzdecode($lidos[$chave]) : null;
+                        if (($gravados[$chave] ?? null) !== true) $erro = $gravados[$chave] instanceof \Throwable ? $gravados[$chave]->getMessage() : 'gravação falhou';
+                        elseif (!is_string($volta) || hash('sha256', $volta) !== $ls[0]['hash']) $erro = 'conferência falhou: o texto lido de volta é diferente';
+                        else $enviados[$chave] = $ls[0]['hash'];
+                    }
+                    foreach ($ls as $x) {
+                        if ($erro === null && ($enviados[$chave] ?? null) === $x['hash']) { $ok[] = $x['id']; continue; }
+                        $r['falhas']++;
+                        if ($log) $log("texto {$x['id']} não foi para o armazenamento: " . ($erro ?? 'conteúdo diferente do já gravado'));
+                    }
                 }
             }
+            if ($ok) {
+                $this->db->execute('update diztudo.acervo_arquivos set texto_armazenado = true where id = any(?::bigint[]) and not texto_armazenado', ['{' . implode(',', $ok) . '}']);
+                $r['migrados'] += count($ok);
+            }
         }
+        return $r;
+    }
+
+    /** @param array<string, array{0:string,1:string}> $objetos @return array<string, true|\Throwable> */
+    private static function umAUm(object $s3, array $objetos): array
+    {
+        $r = [];
+        foreach ($objetos as $o => [$c, $t]) { try { $s3->guardar($o, $c, $t); $r[$o] = true; } catch (\Throwable $e) { $r[$o] = $e; } }
         return $r;
     }
 

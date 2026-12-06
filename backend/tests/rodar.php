@@ -504,7 +504,7 @@ $bancoT->lotes = [[
 $s3Mem->gravacoes = 0;
 $mig = $repoT->migrarTextos('fgv', 60);
 igual([$mig['migrados'], $mig['falhas'], $mig['restam'], $s3Mem->gravacoes], [3, 1, false, 2], 'migração: texto repetido do mesmo PDF sobe uma vez; depósito ausente é falha');
-igual(array_map(fn($e) => $e[1][0], $bancoT->escritas), ['20', '21', '22'], 'migração: só marca o que foi conferido');
+igual(array_map(fn($e) => $e[1][0], $bancoT->escritas), ['{20,21,22}'], 'migração: só marca o que foi conferido (numa consulta)');
 confere(!str_contains(implode(' ', array_column($bancoT->escritas, 0)), 'texto = null'), 'migração: não apaga a cópia do banco');
 $bancoT->escritas = [];
 $s3Mem->corromper = true;
