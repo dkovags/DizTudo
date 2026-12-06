@@ -20,7 +20,7 @@ use DizTudo\Infra\Db\Database;
  */
 final class BackupDadosService
 {
-    private const LOTE = 5000;
+    private const LOTE = 1000;   // o neon_http limita o tamanho da resposta; 1000 linhas de acervo_arquivos ficam bem abaixo
     private const SEM_COLUNAS = ['acervo_arquivos' => ['texto', 'texto_gz']];
     public const SLOTS = [0 => '00h', 6 => '06h', 12 => '12h', 18 => '18h'];
 
@@ -50,10 +50,16 @@ final class BackupDadosService
         return $r;
     }
 
-    /** Exporta todas as bases para a pasta (substituindo o que houver nela). @return array{tabelas:int, linhas:int, bytes:int} */
-    public function exportarBanco(string $pasta): array
+    /** Tabelas com credenciais: vão cifradas com a chave pública do backup (sem a chave, ficam de fora). */
+    private const CIFRADAS = ['acervo_armazenamentos'];
+
+    /**
+     * Exporta todas as bases para a pasta (substituindo o que houver nela). Um erro numa tabela não para as outras.
+     * @return array{tabelas:int, linhas:int, bytes:int, erros:array<string,string>}
+     */
+    public function exportarBanco(string $pasta, string $chavePublicaB64 = ''): array
     {
-        $r = ['tabelas' => 0, 'linhas' => 0, 'bytes' => 0];
+        $r = ['tabelas' => 0, 'linhas' => 0, 'bytes' => 0, 'erros' => []];
         foreach ($this->bases as $id => $db) {
             $colunas = [];
             foreach ($db->query("select c.relname as tabela from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -63,12 +69,20 @@ final class BackupDadosService
                     where table_schema = 'diztudo' and table_name = ? order by ordinal_position", [$tabela]);
                 $colunas[$tabela] = $cols;
                 $usar = array_values(array_filter(array_column($cols, 'column_name'), fn($c) => !in_array($c, self::SEM_COLUNAS[$tabela] ?? [], true)));
-                [$csv, $linhas] = $this->csv($db, $tabela, $usar);
-                $gz = (string)gzencode($csv, 6);
-                $this->drive->enviar("{$this->raiz}/$pasta/$id/$tabela.csv.gz", $gz);
-                $r['tabelas']++;
-                $r['linhas'] += $linhas;
-                $r['bytes'] += strlen($gz);
+                try {
+                    $cifrar = in_array($tabela, self::CIFRADAS, true);
+                    if ($cifrar && $chavePublicaB64 === '') { $r['erros']["$id.$tabela"] = 'sem chave pública: tabela com credenciais fica de fora'; continue; }
+                    [$csv, $linhas] = $this->csv($db, $tabela, $usar);
+                    $gz = (string)gzencode($csv, 6);
+                    unset($csv);
+                    if ($cifrar) $gz = sodium_crypto_box_seal($gz, (string)base64_decode($chavePublicaB64, true));
+                    $this->drive->enviar("{$this->raiz}/$pasta/$id/$tabela.csv.gz" . ($cifrar ? '.cifrado' : ''), $gz);
+                    $r['tabelas']++;
+                    $r['linhas'] += $linhas;
+                    $r['bytes'] += strlen($gz);
+                } catch (\Throwable $e) {
+                    $r['erros']["$id.$tabela"] = mb_substr($e->getMessage(), 0, 300);
+                }
             }
             $this->drive->enviar("{$this->raiz}/$pasta/$id/_colunas.json", (string)json_encode($colunas, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
         }

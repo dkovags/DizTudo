@@ -151,6 +151,8 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
     if ($chaveNeon !== '' && \DizTudo\Infra\Backup\SnapshotNeon::devido($marcaSnap, $agora)) {
         $sn = (new \DizTudo\Infra\Backup\SnapshotNeon($chaveNeon))->tirar($agora);
         $log('snapshot do Neon: ' . json_encode($sn));
+        try { $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values ('snapshot', ?, ?::jsonb)",
+            [array_filter($sn, fn($v) => $v !== 'ok') ? 'falhou' : 'ok', json_encode($sn)]); } catch (\Throwable) {}
         if (!array_filter($sn, fn($v) => $v !== 'ok')) @file_put_contents($marcaSnap, $hoje);
     }
     $drive = BackupService::gdrive($config, __DIR__ . '/../config');
@@ -158,20 +160,25 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
     $arqMarca = __DIR__ . '/../backup_dados.json';
     $marca = json_decode((string)@file_get_contents($arqMarca), true) ?: [];
     $svc = new \DizTudo\Application\BackupDadosService($drive, ['central' => $db] + $basesQ->todas(), (string)$config->get('backup_gdrive.pasta', 'DizTudo'));
+    $pub = (string)$config->get('backup_gdrive.chave_publica', '')
+        ?: trim((string)@file_get_contents(\DizTudo\Controller\BackupGdriveController::arquivoChavePublica(__DIR__ . '/../config')));
+    $registrar = function (string $tarefa, array $r) use ($db): void {
+        $sit = !empty($r['erro']) || !empty($r['falha']) ? 'falhou' : (!empty($r['erros']) ? 'parcial' : 'ok');
+        try { $db->execute('insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values (?, ?, ?::jsonb)', [$tarefa, $sit, json_encode($r, JSON_UNESCAPED_UNICODE)]); }
+        catch (\Throwable) {}
+    };
     foreach (\DizTudo\Application\BackupDadosService::devidas($marca, $agora) as $t) {
         try {
-            if (str_starts_with($t, '6h:')) $r = $svc->exportarBanco('Backups/Banco/6h/' . substr($t, 3));
-            elseif ($t === 'diaria') { $r = $svc->exportarBanco("Backups/Banco/Diarias/$hoje"); $r['apagadas'] = $svc->reter('Backups/Banco/Diarias', 7); }
-            elseif ($t === 'semanal') { $r = $svc->exportarBanco("Backups/Banco/Semanais/$hoje"); $r['apagadas'] = $svc->reter('Backups/Banco/Semanais', 8); }
-            elseif ($t === 'mensal') { $r = $svc->exportarBanco('Backups/Banco/Mensais/' . $agora->format('Y-m')); $r['apagadas'] = $svc->reter('Backups/Banco/Mensais', 12); }
+            if (str_starts_with($t, '6h:')) $r = $svc->exportarBanco('Backups/Banco/6h/' . substr($t, 3), $pub);
+            elseif ($t === 'diaria') { $r = $svc->exportarBanco("Backups/Banco/Diarias/$hoje", $pub); $r['apagadas'] = $svc->reter('Backups/Banco/Diarias', 7); }
+            elseif ($t === 'semanal') { $r = $svc->exportarBanco("Backups/Banco/Semanais/$hoje", $pub); $r['apagadas'] = $svc->reter('Backups/Banco/Semanais', 8); }
+            elseif ($t === 'mensal') { $r = $svc->exportarBanco('Backups/Banco/Mensais/' . $agora->format('Y-m'), $pub); $r['apagadas'] = $svc->reter('Backups/Banco/Mensais', 12); }
             elseif ($t === 'codigo') {
                 $repo = (string)$config->get('backup_gdrive.repositorio', '');
                 if ($repo === '') { $casa = getenv('HOME') ?: dirname(__DIR__, 4); $achados = glob(rtrim($casa, '/') . '/repositories/*iz*udo*', GLOB_ONLYDIR) ?: []; $repo = $achados[0] ?? ''; }
                 if ($repo === '') { $r = ['erro' => 'repositório do cPanel não encontrado (backup_gdrive.repositorio)']; }
                 else { $r = $svc->bundle($repo, (string)($marca['codigo_refs'] ?? ''), $hoje); $marca['codigo_refs'] = $r['refs']; if ($r['enviado']) $svc->reter('Backups/Codigo', 30); }
             } else {   // config
-                $pub = (string)$config->get('backup_gdrive.chave_publica', '')
-                    ?: trim((string)@file_get_contents(\DizTudo\Controller\BackupGdriveController::arquivoChavePublica(__DIR__ . '/../config')));
                 $r = $pub === '' ? ['enviado' => false, 'motivo' => 'sem chave pública'] : $svc->config(__DIR__ . '/../config/config.php', $pub,
                     (string)($marca['config_hash'] ?? ''), $hoje, $agora->format('j') === '1');
                 if (isset($r['hash'])) $marca['config_hash'] = $r['hash'];
@@ -179,8 +186,10 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
             }
             $marca[$t] = $hoje;
             @file_put_contents($arqMarca, json_encode($marca));
-            if (!str_starts_with($t, '6h:') || !empty($r['erro'])) $log("backup $t: " . json_encode($r, JSON_UNESCAPED_UNICODE));
+            $registrar($t, $r);
+            if (!str_starts_with($t, '6h:') || !empty($r['erro']) || !empty($r['erros'])) $log("backup $t: " . json_encode($r, JSON_UNESCAPED_UNICODE));
         } catch (\Throwable $e) {
+            $registrar($t, ['erro' => mb_substr($e->getMessage(), 0, 500)]);
             $log("backup $t: " . $e->getMessage());
         }
     }
