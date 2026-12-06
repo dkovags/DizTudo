@@ -136,7 +136,7 @@ final class AcervoService
                         'data_arquivo' => $a['data'], 'url' => $a['url']] + RegrasAcervo::statusInicial($a['tipo'], $a['nome_arquivo']);
                 }
                 $this->acervo->gravarEvento(['codigo' => $c['codigo'], 'id_evento' => (string)$c['numero'], 'nome' => $d['nome'],
-                    'nome_abreviado' => null, 'ano' => $anos ? min($anos) : null, 'fase' => 'encerrado', 'cargos' => null], $lista, 'quadrix');
+                    'nome_abreviado' => null, 'ano' => $anos ? min($anos) : null, 'fase' => $c['fase'] ?? 'encerrado', 'cargos' => null], $lista, 'quadrix');
                 $r['eventos']++;
                 $r['arquivos'] += count($lista);
             } catch (\Throwable $e) {
@@ -170,7 +170,7 @@ final class AcervoService
                 }
                 $ano = $c['inicio'] ? (int)substr($c['inicio'], 0, 4) : null;
                 $this->acervo->gravarEvento(['codigo' => $codigo, 'id_evento' => (string)$c['id'], 'nome' => $c['nome'] ?: $codigo,
-                    'nome_abreviado' => null, 'ano' => $ano, 'fase' => 'encerrado', 'cargos' => null], $lista, 'cesgranrio');
+                    'nome_abreviado' => null, 'ano' => $ano, 'fase' => ($c['fim'] ?? '') > date('Y-m-d') ? 'em-andamento' : 'encerrado', 'cargos' => null], $lista, 'cesgranrio');
                 $r['eventos']++;
                 $r['arquivos'] += count($lista);
             } catch (\Throwable $e) {
@@ -182,7 +182,7 @@ final class AcervoService
     }
 
     /**
-     * Catálogo oficial do IBFC (concursos finalizados do portal selecao.net.br). Concursos sem anexos (os anteriores a 2023)
+     * Catálogo oficial do IBFC (concursos abertos, em andamento e finalizados do portal selecao.net.br). Concursos sem anexos (os anteriores a 2023)
      * entram vazios, só para não serem relidos a cada execução: as provas deles vêm do agregador. Código do evento: "portal-{id}".
      * @return array{eventos:int, arquivos:int, falhas:list<string>}
      */
@@ -192,7 +192,7 @@ final class AcervoService
         if (!$this->ibfc) return $r;
         $inicio = time();
         $recentes = $retomar ? $this->acervo->atualizadosDesde(20, 'ibfc') : [];
-        foreach ($this->ibfc->listar() as $id) {
+        foreach ($this->ibfc->listar() as $id => $fase) {
             if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
             $codigo = 'portal-' . $id;
             if (isset($recentes[$codigo])) continue;
@@ -206,7 +206,7 @@ final class AcervoService
                         'data_arquivo' => $a['data'], 'url' => $a['url']] + RegrasAcervo::statusInicial($a['tipo'], $a['nome_arquivo']);
                 }
                 $this->acervo->gravarEvento(['codigo' => $codigo, 'id_evento' => (string)$id, 'nome' => $d['nome'],
-                    'nome_abreviado' => null, 'ano' => $anos ? min($anos) : null, 'fase' => 'encerrado', 'cargos' => null], $lista, 'ibfc');
+                    'nome_abreviado' => null, 'ano' => $anos ? min($anos) : null, 'fase' => $fase, 'cargos' => null], $lista, 'ibfc');
                 $r['eventos']++;
                 $r['arquivos'] += count($lista);
             } catch (\Throwable $e) {

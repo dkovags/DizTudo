@@ -6,8 +6,8 @@ namespace DizTudo\Infra\Quadrix;
 use DizTudo\Domain\RegrasAcervo;
 
 /**
- * Leitura do site do Instituto Quadrix (quadrix.org.br). A lista de concursos encerrados é paginada
- * (/?situacao=3&pg=N, com 4 destaques repetidos em toda página) e cada concurso lista seus anexos
+ * Leitura do site do Instituto Quadrix (quadrix.org.br). As listas de concursos (inscrições abertas, em breve,
+ * em andamento e encerrados: /?situacao=abertas|6|1|3&pg=N) têm 4 destaques repetidos em toda página e cada concurso lista seus anexos
  * (editais, gabaritos e o ZIP "Provas aplicadas") em anexos-r2.selecao.net.br ou anexos.cdn.selecao.net.br. O robots.txt libera o site
  * para agentes em geral; o cliente se identifica e espera entre as requisições.
  */
@@ -16,17 +16,22 @@ final class ClienteQuadrix
     private const BASE = 'https://quadrix.org.br';
     private const AGENTE = 'DizTudo/1.0 (estudo pessoal; kovags.com)';
 
-    /** @return list<array{codigo:string, numero:int}> concursos encerrados (código = trecho final do endereço) */
+    /** Situações da lista do site e a fase correspondente no acervo (as abertas primeiro: os destaques repetidos ficam com elas). */
+    private const SITUACOES = ['abertas' => 'inscricoes-abertas', '6' => 'novos', '1' => 'em-andamento', '3' => 'encerrado'];
+
+    /** @return list<array{codigo:string, numero:int, fase:string}> concursos de todas as situações (código = trecho final do endereço) */
     public function listar(int $maxPaginas = 300): array
     {
         $todos = [];
-        for ($p = 1; $p <= $maxPaginas; $p++) {
-            $antes = count($todos);
-            foreach ($this->dom($this->get("/?situacao=3&pg=$p"))->getElementsByTagName('a') as $a) {
-                $caminho = (string)parse_url((string)$a->getAttribute('href'), PHP_URL_PATH);
-                if (preg_match('#^/concurso/((\d+)-[a-z0-9-]+)$#', $caminho, $m)) $todos[$m[1]] ??= ['codigo' => $m[1], 'numero' => (int)$m[2]];
+        foreach (self::SITUACOES as $situacao => $fase) {
+            for ($p = 1; $p <= $maxPaginas; $p++) {
+                $antes = count($todos);
+                foreach ($this->dom($this->get("/?situacao=$situacao&pg=$p"))->getElementsByTagName('a') as $a) {
+                    $caminho = (string)parse_url((string)$a->getAttribute('href'), PHP_URL_PATH);
+                    if (preg_match('#^/concurso/((\d+)-[a-z0-9-]+)$#', $caminho, $m)) $todos[$m[1]] ??= ['codigo' => $m[1], 'numero' => (int)$m[2], 'fase' => $fase];
+                }
+                if (count($todos) === $antes) break;   // página sem concursos novos (só os destaques): fim da lista
             }
-            if (count($todos) === $antes) break;   // página sem concursos novos (só os destaques): fim da lista
         }
         return array_values($todos);
     }

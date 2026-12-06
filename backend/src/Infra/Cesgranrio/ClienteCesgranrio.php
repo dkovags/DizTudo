@@ -16,7 +16,7 @@ final class ClienteCesgranrio
     private const BASE = 'https://concursos.cesgranrio.org.br';
     private const AGENTE = 'DizTudo/1.0 (estudo pessoal; kovags.com)';
 
-    /** @return list<array{id:int, nome:string, inicio:?string}> */
+    /** @return list<array{id:int, nome:string, inicio:?string, fim:?string}> */
     public function listar(): array
     {
         $r = [];
@@ -24,7 +24,8 @@ final class ClienteCesgranrio
             $d = $this->json("/api/PortalEventos?pageSize=100&page=$p")['data'] ?? [];
             foreach ($d['items'] ?? [] as $e) {
                 $r[(int)$e['id']] ??= ['id' => (int)$e['id'], 'nome' => trim((string)($e['nomeFantasia'] ?? $e['nome'] ?? '')),
-                    'inicio' => isset($e['dataInicio']) ? substr((string)$e['dataInicio'], 0, 10) : null];
+                    'inicio' => isset($e['dataInicio']) ? substr((string)$e['dataInicio'], 0, 10) : null,
+                    'fim' => isset($e['dataFim']) ? substr((string)$e['dataFim'], 0, 10) : null];
             }
             if (empty($d['hasNextPage'])) break;
         }

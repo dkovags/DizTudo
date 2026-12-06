@@ -6,8 +6,8 @@ namespace DizTudo\Infra\Ibfc;
 use DizTudo\Domain\RegrasAcervo;
 
 /**
- * Leitura do portal de concursos do IBFC (ibfc.selecao.net.br, a mesma plataforma da Quadrix). Os concursos finalizados
- * ficam em /index/3/?pg=N&pp=20 e cada um em /informacoes/{id}/, com os anexos em anexos-r2.selecao.net.br ou
+ * Leitura do portal de concursos do IBFC (ibfc.selecao.net.br, a mesma plataforma da Quadrix). Os concursos ficam em
+ * /index/{1,2,3}/?pg=N&pp=20 (inscrições abertas, em andamento, finalizados) e cada um em /informacoes/{id}/, com os anexos em anexos-r2.selecao.net.br ou
  * anexos.cdn.selecao.net.br. Os concursos anteriores a 2023 aparecem sem anexos (vêm do agregador). O robots.txt do portal
  * só fecha /admin, /painel e /uploads do próprio portal; o cliente se identifica e espera entre as requisições.
  */
@@ -16,17 +16,22 @@ final class ClienteIbfc
     private const BASE = 'https://ibfc.selecao.net.br';
     private const AGENTE = 'DizTudo/1.0 (estudo pessoal; kovags.com)';
 
-    /** @return list<int> números dos concursos finalizados */
+    /** Listas do portal e a fase correspondente no acervo: 1 inscrições abertas, 2 em andamento, 3 finalizados. */
+    private const LISTAS = [1 => 'inscricoes-abertas', 2 => 'em-andamento', 3 => 'encerrado'];
+
+    /** @return array<int,string> número do concurso => fase */
     public function listar(int $maxPaginas = 100): array
     {
         $ids = [];
-        for ($p = 1; $p <= $maxPaginas; $p++) {
-            $antes = count($ids);
-            preg_match_all('#/informacoes/(\d+)/#', $this->get("/index/3/?&ord=&dir=&pg=$p&q=&pp=20"), $m);
-            foreach ($m[1] as $id) $ids[(int)$id] = (int)$id;
-            if (count($ids) === $antes) break;   // página sem concursos novos: fim da lista
+        foreach (self::LISTAS as $lista => $fase) {
+            for ($p = 1; $p <= $maxPaginas; $p++) {
+                $antes = count($ids);
+                preg_match_all('#/informacoes/(\d+)/#', $this->get("/index/$lista/?&ord=&dir=&pg=$p&q=&pp=20"), $m);
+                foreach ($m[1] as $id) $ids[(int)$id] ??= $fase;
+                if (count($ids) === $antes) break;   // página sem concursos novos: fim da lista
+            }
         }
-        return array_values($ids);
+        return $ids;
     }
 
     /** @return array{nome:string, arquivos:list<array{nome_arquivo:string, tipo:string, url:string, rotulo:string, data:?string}>} */
