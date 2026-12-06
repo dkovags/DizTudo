@@ -145,6 +145,31 @@ igual([RegrasAcervo::aceitaDoAgregador('cebraspe', 2014), RegrasAcervo::aceitaDo
 confere(count(array_diff(RegrasAcervo::AGREGADOR, RegrasAcervo::BANCAS)) === 0 && count(array_diff(array_keys(RegrasAcervo::TAGS_AGREGADOR), RegrasAcervo::BANCAS)) === 0,
     'bancas do agregador e tags fazem parte das bancas do acervo');
 confere(count(array_diff(RegrasAcervo::BANCAS, array_keys(\DizTudo\Domain\RegrasBackup::NOMES))) === 0, 'backup: nome de pasta para todas as bancas');
+// IADES: lista e página de concurso no formato do site (rótulos "dd/mm/aaaa - descrição", PDFs em /inscricao/upload/)
+igual(\DizTudo\Infra\Iades\ClienteIades::lerLista('<ul><li><a href="/inscricao/ProcessoSeletivo.aspx?id=ed5bc7ae9b">Concurso Público MTE</a></li>'
+    . '<li><a href="/inscricao/ProcessoSeletivo.aspx?id=12007fe7">PMDF 2013</a></li><li><a href="/inscricao/?v=novo">Novos</a></li></ul>'),
+    ['ed5bc7ae9b' => 'Concurso Público MTE', '12007fe7' => 'PMDF 2013'], 'IADES: lista de concursos');
+$cIades = \DizTudo\Infra\Iades\ClienteIades::lerConcurso('<div>'
+    . '<a href="https://www.iades.com.br/inscricao/upload/1370/20260702113212513.pdf">02/07/2026 - Publicação de homologação - Diário Oficial da União</a>'
+    . '<a href="https://www.iades.com.br/inscricao/upload/1370/20260526194114475.pdf">25/05/2026 - Gabarito definitivo da prova objetiva.</a>'
+    . '<a href="/inscricao/upload/1370/2026051894726545.pdf">18/05/2026 - Comunicado interposição de recurso contra o gabarito preliminar</a>'
+    . '<a href="https://www.iades.com.br/inscricao/upload/1370/20260517143858545.pdf">17/05/2026 - Gabarito preliminar da prova objetiva.</a>'
+    . '<a href="https://www.iades.com.br/inscricao/upload/1370/2026051714401460.pdf">17/05/2026 - Prova objetiva aplicada em 17/05.</a>'
+    . '<a href="https://www.iades.com.br/inscricao/upload/1370/202604149190567.pdf">14/04/2026 - Edital nº 1/2026 (DOU de 14/04/2026)</a>'
+    . '<a href="https://www.iades.com.br/inscricao/upload/1370/202605149190567.pdf">14/05/2026 - Edital nº 2/2026 - Retificação do Edital nº 1</a>'
+    . '<a href="https://www.iades.com.br/inscricao/upload/1370/202606189190567.pdf">18/06/2026 - Edital nº 5/2026 - Convocação para apresentação</a>'
+    . '<a href="https://outro.site/x.pdf">fora</a></div>');
+igual(array_column($cIades, 'tipo', 'rotulo'), [
+    'Publicação de homologação - Diário Oficial da União' => 'edital_outro', 'Gabarito definitivo da prova objetiva' => 'gabarito_definitivo',
+    'Comunicado interposição de recurso contra o gabarito preliminar' => 'edital_outro', 'Gabarito preliminar da prova objetiva' => 'gabarito_preliminar',
+    'Prova objetiva aplicada em 17/05' => 'prova_objetiva', 'Edital nº 1/2026 (DOU de 14/04/2026)' => 'edital_abertura',
+    'Edital nº 2/2026 - Retificação do Edital nº 1' => 'edital_retificacao', 'Edital nº 5/2026 - Convocação para apresentação' => 'edital_outro'],
+    'IADES: tipo de cada arquivo e edital de abertura (o normativo mais antigo)');
+igual([$cIades[2]['url'], $cIades[4]['data']], ['https://www.iades.com.br/inscricao/upload/1370/2026051894726545.pdf', '2026-05-17 00:00:00-03'], 'IADES: endereço completo e data');
+confere(RegrasAcervo::urlPermitida($cIades[4]['url']) && !RegrasAcervo::urlPermitida('https://www.iades.com.br/inscricao/Candidato.aspx'), 'IADES: só os arquivos publicados');
+igual([RegrasAcervo::aceitaDoOficial('iades', 2019), RegrasAcervo::aceitaDoOficial('iades', 2020), RegrasAcervo::aceitaDoOficial('iades', null),
+    RegrasAcervo::aceitaDoAgregador('iades', 2019), RegrasAcervo::aceitaDoAgregador('iades', 2020)], [false, true, true, true, false],
+    'IADES: site oficial de 2020 em diante e agregador até 2019, sem repetir concursos');
 confere(RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/images/provas/prova-x.pdf') && !RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/minha-conta/'), 'agregador: só os arquivos públicos de provas');
 foreach ([['Provas aplicadas', 'prova_objetiva'], ['Gabarito definitivo (prova objetiva)', 'gabarito_definitivo'],
     ['Gabarito preliminar (prova objetiva)', 'gabarito_preliminar'], ['Edital nº 1 (abertura)', 'edital_abertura'],

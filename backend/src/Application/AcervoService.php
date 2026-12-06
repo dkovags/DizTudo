@@ -10,6 +10,7 @@ use DizTudo\Infra\Cesgranrio\ClienteCesgranrio;
 use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
 use DizTudo\Infra\Fgv\ClienteFgv;
 use DizTudo\Infra\Ibfc\ClienteIbfc;
+use DizTudo\Infra\Oficial\ClienteOficial;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Infra\Quadrix\ClienteQuadrix;
 use DizTudo\Repository\AcervoRepository;
@@ -38,6 +39,8 @@ final class AcervoService
         private readonly int $limiteBytes = 4_700_000_000,
         private readonly ?ClienteCesgranrio $cesgranrio = null,
         private readonly ?ClienteIbfc $ibfc = null,
+        /** Sites oficiais lidos página a página, por banca (IADES...). @var array<string, ClienteOficial> */
+        private readonly array $oficiais = [],
     ) {
     }
 
@@ -217,6 +220,50 @@ final class AcervoService
         return $r;
     }
 
+    public function temOficial(string $banca): bool
+    {
+        return isset($this->oficiais[$banca]);
+    }
+
+    /**
+     * Catálogo de uma banca pelo site oficial (ClienteOficial). Código do evento: "portal-{id}", para não se confundir com os
+     * códigos do agregador. Ano: o da data mais antiga dos arquivos; concursos anteriores a OFICIAL_DESDE_ANO ficam de fora
+     * (vêm do agregador). @return array{eventos:int, arquivos:int, falhas:list<string>}
+     */
+    public function sincronizarOficial(string $banca, callable $log, int $limiteSegundos = 3000, bool $retomar = true): array
+    {
+        $r = ['eventos' => 0, 'arquivos' => 0, 'falhas' => []];
+        $cliente = $this->oficiais[$banca] ?? null;
+        if (!$cliente) return $r;
+        $inicio = time();
+        $recentes = $retomar ? $this->acervo->atualizadosDesde(48, $banca) : [];
+        foreach ($cliente->listar() as $id => ['nome' => $nome, 'fase' => $fase]) {
+            if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
+            $codigo = 'portal-' . $id;
+            if (isset($recentes[$codigo])) continue;
+            try {
+                $arquivos = $cliente->arquivos((string)$id);
+                $anos = array_map(fn($a) => (int)substr((string)$a['data'], 0, 4), array_filter($arquivos, fn($a) => !empty($a['data'])));
+                $anos = array_filter($anos, fn($a) => $a >= 1990 && $a <= (int)date('Y') + 1);
+                $ano = $anos ? min($anos) : null;
+                if (!RegrasAcervo::aceitaDoOficial($banca, $ano)) continue;
+                $lista = [];
+                foreach ($arquivos as $a) {
+                    $lista[] = ['nome_arquivo' => $a['nome_arquivo'], 'descricao' => $a['rotulo'], 'tipo' => $a['tipo'],
+                        'data_arquivo' => $a['data'], 'url' => $a['url']] + RegrasAcervo::statusInicial($a['tipo'], $a['nome_arquivo']);
+                }
+                $this->acervo->gravarEvento(['codigo' => $codigo, 'id_evento' => (string)$id, 'nome' => $nome ?: $codigo, 'nome_abreviado' => null,
+                    'ano' => $ano, 'fase' => $fase, 'cargos' => null], $lista, $banca);
+                $r['eventos']++;
+                $r['arquivos'] += count($lista);
+            } catch (\Throwable $e) {
+                $r['falhas'][] = "$codigo: " . $e->getMessage();
+                $log("falha em $banca/$codigo: " . $e->getMessage());
+            }
+        }
+        return $r;
+    }
+
     /**
      * Catálogo de uma banca pelo agregador Estude Grátis (para bancas que não publicam as provas, como a FCC).
      * Cada prova do agregador vira um "evento" (código = endereço da prova no agregador).
@@ -274,7 +321,9 @@ final class AcervoService
             if (!$querPdf && !$querTexto) continue;
             if ($querPdf && $this->acervo->reaproveitar($id, (string)$a['url'])) { $r['pdfs']++; continue; }
             try {
+                $oficial = $this->oficiais[$banca] ?? null;
                 $cliente = match (true) {
+                    $oficial !== null && $oficial->atende((string)$a['url']) => $oficial,
                     $banca === 'fgv' && $this->fgv !== null => $this->fgv,
                     $banca === 'quadrix' && $this->quadrix !== null => $this->quadrix,
                     (bool)preg_match('#^https://anexos(-r2|\.cdn)\.selecao\.net\.br/#', (string)$a['url']) && $this->quadrix !== null => $this->quadrix,   // IBFC: mesma plataforma
