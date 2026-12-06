@@ -19,7 +19,32 @@ final class RegrasOrgaos
 {
     private const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI',
         'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
-    private const BANCAS = ['FCC', 'CESGRANRIO', 'VUNESP', 'FUNRIO', 'IBFC', 'CEBRASPE', 'CESPE', 'FGV', 'QUADRIX', 'CONSULPLAN', 'IADES', 'AOCP'];
+    private const BANCAS = ['FCC', 'CESGRANRIO', 'VUNESP', 'FUNRIO', 'IBFC', 'CEBRASPE', 'CESPE', 'FGV', 'QUADRIX', 'CONSULPLAN', 'IADES', 'AOCP',
+        'IDECAN', 'IBGP', 'FUNDATEC', 'UFG', 'CS-UFG', 'CS UFG'];
+
+    /**
+     * O evento é um cargo de um concurso maior? É o caso do agregador (Estude Grátis), que publica uma prova por cargo:
+     * código em minúsculas com hífens, fora dos portais ("portal-...") e das fontes que já publicam um evento por concurso
+     * (sites da FGV e da Quadrix, catálogo oficial da Cebraspe, em maiúsculas).
+     */
+    public static function eventoPorCargo(string $banca, string $codigo): bool
+    {
+        if (str_starts_with($codigo, 'portal-') || in_array($banca, ['fgv', 'quadrix'], true)) return false;
+        return (bool)preg_match('/^[a-z0-9]+(-[a-z0-9]+)+$/', $codigo);
+    }
+
+    /**
+     * Chave do concurso a que o evento pertence: eventos por cargo do mesmo órgão e ano formam um concurso ("o:<órgão>:<ano>");
+     * os demais, e os sem órgão ou ano reconhecido, são o próprio concurso ("e:<id>").
+     */
+    public static function chaveConcurso(string $banca, string $codigo, int|string $eventoId, ?string $orgao, ?int $ano): string
+    {
+        if ($orgao !== null && $ano !== null && $ano > 0 && self::eventoPorCargo($banca, $codigo)) {
+            $o = self::chave($orgao);
+            if ($o !== '') return mb_substr("o:$o:$ano", 0, 240);
+        }
+        return 'e:' . $eventoId;
+    }
 
     /** Chave de comparação (minúsculas, sem acento nem pontuação). */
     public static function chave(string $nome): string

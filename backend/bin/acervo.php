@@ -209,6 +209,13 @@ switch ($cmd) {
             if ($mig['migrados'] || $mig['falhas']) $log("textos para o armazenamento ($soBanca): " . json_encode($mig));
             break;
         }
+        // órgão, concurso e cargos dos eventos ainda não lidos (migração 017): cargos do agregador do mesmo órgão e ano viram um concurso
+        try {
+            $org = (new \DizTudo\Repository\OrgaosRepository($db))->preencher(1000);
+            if ($org['lidos']) $log('órgãos e concursos: ' . json_encode($org));
+        } catch (\Throwable $e) {
+            $log('órgãos e concursos: ' . $e->getMessage());
+        }
         // Versões do catálogo: v2 trouxe os editais da Cebraspe; v3, a FGV; v4, a FCC pelo Estude Grátis.
         $versao = 'catalogo-v4';
         $atual = is_file($marca) ? (string)file_get_contents($marca) : '';

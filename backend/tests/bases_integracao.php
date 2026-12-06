@@ -31,13 +31,13 @@ $a = new PdoDatabase("$pg/base_a?sslmode=disable");
 $b = new PdoDatabase("$pg/base_b?sslmode=disable");
 $aplicar = fn($db, string $arq) => array_map(fn($c) => $db->execute($c), Migracao::comandos(file_get_contents(__DIR__ . "/../migrations/$arq")));
 
-// banco central mínimo (as tabelas que as questões usam) + migrações 014 a 016
+// banco central mínimo (as tabelas que as questões usam) + migrações 014 a 017
 foreach (["create schema diztudo",
-    "create table diztudo.acervo_eventos (banca text, codigo text, nome text, ano int, primary key (banca, codigo))",
+    "create table diztudo.acervo_eventos (banca text, codigo text, nome text, nome_abreviado text, cargos text, ano int, primary key (banca, codigo))",
     "create table diztudo.acervo_arquivos (id bigint primary key, banca text, evento text, tipo text, categoria text, descricao text, status text,
         questoes_status text, questoes smallint, questoes_tentativas smallint not null default 0, gabarito_tentado_em timestamptz)",
     "create table diztudo.acervo_uso_ia (dia date primary key, pedidos int not null default 0)"] as $sql) $central->execute($sql);
-foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql'] as $m) $aplicar($central, $m);
+foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql'] as $m) $aplicar($central, $m);
 $central->execute("update diztudo.questoes_bases set situacao = 'cheia' where id not in ('cebraspe', 'cebraspe_antigas')");
 foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql'] as $m) $aplicar($base, $m);
 
@@ -149,6 +149,35 @@ $b->execute('create trigger trava before insert or update on diztudo.questoes fo
 try { (new BasesService($central, $bases27, 2027))->moverConcurso('cebraspe', $ev['E24'], $a, 'cebraspe_antigas', $b); ok(false, 'conferência diferente deveria falhar'); }
 catch (\RuntimeException $e) { ok(str_contains($e->getMessage(), 'conferência'), 'rotação: conferência diferente lança erro', $e->getMessage()); }
 igual2((int)$a->one('select count(*) as n from diztudo.questoes where evento_id = ?', [$ev['E24']])['n'], 6, 'rotação: com conferência falha, nada sai da principal');
+
+
+// órgãos e concursos: cargos do agregador do mesmo órgão e ano viram um concurso só; a família conta concursos
+$orgRepo = new \DizTudo\Repository\OrgaosRepository($central);
+$evFcc = [];
+foreach ([['fcc-2012-tj-pe-analista-judiciario-area-judiciaria', 'FCC - 2012 - TJ-PE - Analista Judiciário - Área Judiciária'],
+    ['fcc-2012-tj-pe-tecnico-judiciario-area-administrativa', 'FCC - 2012 - TJ-PE - Técnico Judiciário - Área Administrativa'],
+    ['fcc-2013-tj-pe-oficial-de-justica', 'FCC - 2013 - TJ-PE - Oficial de Justiça'], ['portal-77', 'TJ-PE 2012 (portal)'], ['prova-sem-formato', 'qualquer coisa']] as [$cod, $nome]) {
+    $evFcc[$cod] = (int)$central->one("insert into diztudo.acervo_eventos (banca, codigo, nome, ano) values ('fcc', ?, ?, ?) returning id", [$cod, $nome, (int)substr(preg_replace('/\D/', '', $nome) ?: '2012', 0, 4)])['id'];
+}
+$pre = $orgRepo->preencher(1000);
+ok($pre['lidos'] >= 5, 'órgãos: eventos lidos', json_encode($pre));
+$cc = fn($cod) => $central->one("select concurso_id, orgao_id, orgao_lido_em from diztudo.acervo_eventos where banca = 'fcc' and codigo = ?", [$cod]);
+$c1 = $cc('fcc-2012-tj-pe-analista-judiciario-area-judiciaria'); $c2 = $cc('fcc-2012-tj-pe-tecnico-judiciario-area-administrativa'); $c3 = $cc('fcc-2013-tj-pe-oficial-de-justica');
+ok($c1['concurso_id'] !== null && $c1['concurso_id'] === $c2['concurso_id'], 'dois cargos do TJ-PE 2012 no mesmo concurso');
+ok($c3['concurso_id'] !== $c1['concurso_id'] && $c3['orgao_id'] === $c1['orgao_id'], 'TJ-PE 2013: outro concurso, mesmo órgão');
+ok($cc('portal-77')['concurso_id'] !== $c1['concurso_id'], 'evento do portal oficial é o próprio concurso');
+ok($cc('prova-sem-formato')['concurso_id'] !== null && $cc('prova-sem-formato')['orgao_id'] === null && $cc('prova-sem-formato')['orgao_lido_em'] !== null, 'sem órgão reconhecido: concurso próprio, marcado como lido');
+igual2((int)$central->one("select count(*) as n from diztudo.cargos where nome = 'Analista Judiciário - Área Judiciária'")['n'], 1, 'cargo do catálogo gravado');
+igual2($orgRepo->preencher(1000)['lidos'], 0, 'segunda rodada: nada a ler');
+$central->execute("insert into diztudo.familias (id, banca, disciplina, assunto, concursos, rep_base, rep_id, rep_ano) values (900001, 'fcc', 'por', null, 2, 'x', 1, 2012)");
+foreach (['fcc-2012-tj-pe-analista-judiciario-area-judiciaria', 'fcc-2012-tj-pe-tecnico-judiciario-area-administrativa'] as $cod) {
+    $l = $cc($cod);
+    $central->execute('insert into diztudo.familia_concursos (familia, evento_id, ano, concurso_id) values (900001, ?, 2012, ?)', [$evFcc[$cod], $l['concurso_id']]);
+}
+$candF = $ir->candidatas('fcc', 'por', null, null, 10);
+igual2($candF[0]['freq'] ?? null, 1, 'família: a mesma questão em dois cargos do mesmo concurso conta um concurso');
+$ondeF = $ir->familias()->concursos(['900001']);
+igual2(count($ondeF['900001'] ?? []), 1, 'onde mais caiu: um por concurso, com o nome do concurso');
 
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de integração passaram\n";
 exit($falhas ? 1 : 0);

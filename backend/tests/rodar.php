@@ -216,6 +216,12 @@ confere(RegrasAcervo::urlPermitida($provF[0]['url']) && RegrasAcervo::urlPermiti
 confere(\DizTudo\Infra\Download\Baixador::ehCdn('https://cdn.cebraspe.org.br/concursos/x/a.pdf') && \DizTudo\Infra\Download\Baixador::ehCdn('https://concursos-publicacoes.s3.amazonaws.com/1/publico/a.pdf')
     && !\DizTudo\Infra\Download\Baixador::ehCdn('https://www.estudegratis.com.br/images/provas/a.pdf') && !\DizTudo\Infra\Download\Baixador::ehCdn('https://evil-amazonaws.com/a.pdf'),
     'download: servidores de arquivos (sem pausa, várias conexões) e sites das bancas (duas por vez)');
+igual([\DizTudo\Domain\RegrasOrgaos::eventoPorCargo('fcc', 'fcc-2012-tj-pe-analista'), \DizTudo\Domain\RegrasOrgaos::eventoPorCargo('cebraspe', 'cespe-2010-stf-analista'),
+    \DizTudo\Domain\RegrasOrgaos::eventoPorCargo('cebraspe', 'STF_10_ANALISTA'), \DizTudo\Domain\RegrasOrgaos::eventoPorCargo('iades', 'portal-ed5bc7ae9b'),
+    \DizTudo\Domain\RegrasOrgaos::eventoPorCargo('fgv', 'tjrn-2023')], [true, true, false, false, false], 'evento por cargo: só os do agregador');
+igual([\DizTudo\Domain\RegrasOrgaos::chaveConcurso('fcc', 'fcc-2012-tj-pe-analista', 10, 'TJ-PE', 2012), \DizTudo\Domain\RegrasOrgaos::chaveConcurso('fcc', 'fcc-2012-tj-pe-tecnico', 11, 'tj pe', 2012),
+    \DizTudo\Domain\RegrasOrgaos::chaveConcurso('fcc', 'fcc-2012-x', 12, null, 2012), \DizTudo\Domain\RegrasOrgaos::chaveConcurso('cebraspe', 'STF_10', 13, 'STF', 2010)],
+    ['o:tj pe:2012', 'o:tj pe:2012', 'e:12', 'e:13'], 'chave do concurso: cargos do mesmo órgão e ano juntos; o resto, cada evento');
 confere(RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/images/provas/prova-x.pdf') && !RegrasAcervo::urlPermitida('https://www.estudegratis.com.br/minha-conta/'), 'agregador: só os arquivos públicos de provas');
 foreach ([['Provas aplicadas', 'prova_objetiva'], ['Gabarito definitivo (prova objetiva)', 'gabarito_definitivo'],
     ['Gabarito preliminar (prova objetiva)', 'gabarito_preliminar'], ['Edital nº 1 (abertura)', 'edital_abertura'],
