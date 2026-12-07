@@ -318,5 +318,20 @@ igual2($central->one("select count(*) n from diztudo.edital_topicos where assunt
 $er->gravar('90',$estr);
 igual2($central->one("select count(*) n from diztudo.edital_topicos where texto='Crase' and assunto='p09s1'")['n'],'1','edital reextraído reconhece primeiro o par publicado');
 
+// Um tópico conta em cada vínculo ativo, inclusive quando só indica a disciplina.
+$aplicar($central, '039_resumos_taxonomia.sql');
+$porFolha = $rs->editais('cebraspe', 'por');
+$porDisciplina = $rs->editais('cebraspe', 'lin');
+igual2(array_column($porFolha['linhas'], 'topicos', 'assunto'), ['p09s1'=>$sim['topicos']],
+    'resumo reconhece a folha canônica mesmo se o rótulo do edital indicar outra disciplina');
+igual2(array_column($porDisciplina['linhas'], 'topicos', 'assunto'), [''=>$sim['topicos']],
+    'resumo mantém os vínculos de disciplina sem assunto');
+$lin = array_values(array_filter($rs->editais('cebraspe', null)['linhas'], fn($l) => $l['disciplina'] === 'lin'));
+ok($lin && !array_filter($lin, fn($l) => $l['questoesMedia'] !== null),
+    'resumo não atribui a uma disciplina secundária a quantidade de questões declarada para outra');
+$central->execute("update diztudo.edital_topico_assuntos set ativo=false where disciplina='lin'");
+$qr->atualizarResumos();
+igual2($rs->editais('cebraspe', 'lin')['linhas'], [], 'atualização dos resumos exclui vínculos inativos');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de integração passaram\n";
 exit($falhas ? 1 : 0);
