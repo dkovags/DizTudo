@@ -1,6 +1,6 @@
 # Backlog do DizTudo
 
-Atualizado em 06/12/2026, 22h50 (Brasília). Versão editável: planilha "Backlog DizTudo" (https://claude.ai/artifact/QKbXfzcnWakcQmRF5V1mwM).
+Atualizado em 06/12/2026, 23h05 (Brasília). Versão editável: planilha "Backlog DizTudo" (https://claude.ai/artifact/QKbXfzcnWakcQmRF5V1mwM).
 
 Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em andamento, aguardando Diego ou feito · **Tipo** pendência, preocupação ou sugestão.
 
@@ -15,8 +15,8 @@ Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em anda
 | Tempo de espera maior na extração dos editais | A fazer | Claude | Editais | Preocupação | 3 de 11 editais falharam com "a IA não respondeu" (resposta longa). Ritmo atual: ~6 editais por hora. |
 | Classificação de questões com fatia de tempo própria | A fazer | Claude | Questões | Sugestão | Hoje só roda quando a fila de PDFs da banca esvazia; o piloto (FGV e Cebraspe) segue sem cadernos. |
 | Trocar as credenciais expostas no chat | Aguardando Diego | Diego | Segurança | Preocupação | Chave da API do Neon, banco central e bases, Gemini, chaves S3, Dropbox, login do Google e segredo do cliente do Drive. Fazer depois que tudo estiver estável. |
-| Incidência por concurso agrupado, não por evento | A fazer | Claude | Banco | Preocupação | `acervo_incidencia` e `mv_incidencia_ano` contam por `evento_id`; no agregador cada evento é um cargo, então um concurso com 10 cargos conta 10 vezes. Passar a contar por `concurso_id`, como as famílias. |
-| Preencher o cargo de cada caderno (`cadernos.cargo_id`) | A fazer | Claude | Questões | Pendência | A coluna existe nas bases e `RegrasOrgaos::cargoDoCaderno` está pronta, mas a classificação não chama. Sem isso não há incidência por cargo. |
+| Incidência por concurso agrupado, não por evento | Feito (06/12) | Claude | Banco | Preocupação | `acervo_incidencia` e `mv_incidencia_ano` contam por `evento_id`; no agregador cada evento é um cargo, então um concurso com 10 cargos conta 10 vezes. Passar a contar por `concurso_id`, como as famílias. |
+| Preencher o cargo de cada caderno (`cadernos.cargo_id`) | Feito (06/12) | Claude | Questões | Pendência | A coluna existe nas bases e `RegrasOrgaos::cargoDoCaderno` está pronta, mas a classificação não chama. Sem isso não há incidência por cargo. |
 
 ## Prioridade média
 
@@ -30,12 +30,12 @@ Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em anda
 | Incluir os textos extraídos (.txt.gz) no backup do Drive | Aguardando Diego | Diego | Backup | Sugestão | Hoje os textos só existem no armazenamento do Neon; dá para refazer a partir dos PDFs, mas leva dias. São ~20 mil arquivos pequenos. |
 | Encerrar o backup no Dropbox | Aguardando Diego | Diego | Backup | Sugestão | Quando o Drive estiver completo e conferido. Enquanto os dois rodam, cada um usa metade do tempo. |
 | Credenciais S3 fora da tabela `acervo_armazenamentos` | A fazer | Claude | Segurança | Preocupação | Levar para o config.php ou restringir a leitura da coluna. |
-| Incidência por órgão e por cargo na tela | A fazer | Claude | Interface | Sugestão | Views materializadas por órgão, cargo e conteúdo dos editais (disciplina e assunto). |
+| Incidência por órgão e por cargo na tela | Em andamento | Claude | Interface | Sugestão | Views criadas em 06/12 (migração 028): `mv_incidencia_orgao`, `mv_incidencia_cargo`, `mv_edital_disciplinas` e `mv_edital_assuntos`. Falta a tela e as rotas da API que as leem. |
 | Usar a incidência no plano de estudos | A fazer | Claude | Interface | Sugestão | |
 | Estender os assuntos a outras disciplinas e bancas | A fazer | Claude | Questões | Sugestão | Hoje só português, constitucional e administrativo têm assuntos; agora é por linhas na tabela `assuntos`. |
 | Testes automáticos no GitHub (CI) | A fazer | Claude | Qualidade | Sugestão | Rodar os testes de unidade e integração a cada commit. |
-| Ligar o edital ao concurso agrupado (`edital_cargos.concurso_id`) | A fazer | Claude | Banco | Sugestão | Hoje `edital_cargos` aponta só para `evento_id`; com `concurso_id`, edital, cargos e provas do mesmo concurso ficam juntos. |
-| Levar a data da prova para o concurso (`concursos.data_prova`) | A fazer | Claude | Banco | Sugestão | A extração dos editais já grava `data_prova` em `edital_extracoes`. Resolve também o item de data de aplicação. |
+| Ligar o edital ao concurso agrupado (`edital_cargos.concurso_id`) | Feito (06/12) | Claude | Banco | Sugestão | Hoje `edital_cargos` aponta só para `evento_id`; com `concurso_id`, edital, cargos e provas do mesmo concurso ficam juntos. |
+| Levar a data da prova para o concurso (`concursos.data_prova`) | Feito (06/12) | Claude | Banco | Sugestão | A extração dos editais já grava `data_prova` em `edital_extracoes`. Resolve também o item de data de aplicação. |
 | `acervo_arquivos` ligado a `acervo_eventos.id` com chave estrangeira | A fazer | Claude | Banco | Sugestão | Hoje a ligação é por banca + código (texto). Usar `evento_id` e o `id` como chave principal de `acervo_eventos`. Fazer junto com a virada de documentos e filas. |
 | Papel só de leitura para relatórios e consultas | A fazer | Claude | Segurança | Sugestão | Hoje tudo usa `diztudo_api`, que também grava. O relatório horário e as consultas de conferência usariam o papel de leitura. |
 | OCR dos PDFs digitalizados | A fazer | Claude | Coleta | Sugestão | ~650 PDFs sem texto (imagem), 529 deles provas antigas da FCC, 49 da Fundatec. A hospedagem não aguenta OCR em volume; rodar nos operários do GitHub Actions. |
@@ -48,7 +48,7 @@ Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em anda
 | Tirar o login do portal do projeto Voos no Google Cloud | Aguardando Diego | Diego | Segurança | Sugestão | O login usa um projeto de outra finalidade; mover para o projeto DizTudo junto com a troca de credenciais. |
 | Apagar a branch de ensaio `teste-migracao-020` | Aguardando Diego | Diego | Banco | Pendência | Projeto central no Neon; só com autorização. |
 | Filtro de bloco de conhecimento na tela de incidência | A fazer | Claude | Interface | Sugestão | A API já aceita `?bloco=`. |
-| Versão da taxonomia em cada classificação e data de aplicação da prova | A fazer | Claude | Questões | Sugestão | |
+| Versão da taxonomia em cada classificação e data de aplicação da prova | Feito (06/12) | Claude | Questões | Sugestão | |
 | Busca de questões parecidas em lote | A fazer | Claude | Questões | Sugestão | Se a classificação ficar lenta. |
 | UFG pelo site do Instituto Verbena | A fazer | Claude | Coleta | Pendência | Hoje a UFG vem só do agregador. |
 | Cofre de senhas (Bitwarden) | Aguardando Diego | Diego | Segurança | Sugestão | Para guardar a chave privada do config.php e as credenciais. |
