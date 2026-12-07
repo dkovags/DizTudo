@@ -1,4 +1,4 @@
-# Radar de Concursos — MVP experimental
+# Radar DizTudo — MVP experimental
 
 Branch separada; não publicar sem validação. Nenhuma IA é chamada.
 
@@ -77,3 +77,8 @@ Branch separada; não publicar sem validação. Nenhuma IA é chamada.
 - RFB: atos de levantamento de mercado, comissão, GT, autorização de contratação direta FGV e conteúdo provisório adicionados. Não confundir autorização da contratação com contrato assinado. CGU: edital publicado em 09/10/2026 conforme portal institucional.
 - Migração 002_situacao.sql aplicada apenas em radar-validacao: 4 editais publicados, 3 indícios pré-edital recentes, 51 situações a verificar. A janela de 180 dias é uma heurística e não confirma que não existe edital; atos terminais prevalecem conservadoramente até curadoria. API aceita filtro situacao e retorna última evidência; atualização visual ainda pendente.
 - Acumulado: 58 registros de certame, 69 atos, 173 cargos, 129 referências documentais e 7 originais íntegros (820128 bytes). Produção intacta; Object Storage ainda não recebeu arquivos. A API de staging passou a reconhecer PDF e XLSX, mas teste HTTP autenticado ainda pendente.
+
+## Identidade Radar DizTudo e interface — 07/12/2026
+- Nome público definido pelo proprietário: Radar DizTudo. Mantidos nomes técnicos, rotas e branch para compatibilidade. Interface com filtro padrão de indícios recentes pré-edital, opção todos os registros, status, última evidência, escolaridade/lotação/remuneração e download de versões documentais anteriores. Indícios não certificam ausência de edital.
+- ANPD: registrado ato de seleção Cebraspe (comunicado 16/11) e assinatura do contrato 00011/2026 em 01/12, publicado no PNCP em 02/12, identificador 44365866000171-2-000029/2026. Cargo, 50 vagas e 150 CR registrados com evidência por ato, sem duplicar a contagem de vagas como novos postos. PDF original ainda não confirmado; workflow radar-anpd-contrato.yml tenta download por identificador exato.
+- CI inclui verificação de sintaxe JS. Produção não alterada; armazenamento definitivo e teste HTTP integrado pendentes. Registros de cargos são evidências de atos, não necessariamente cargos únicos.
