@@ -38,11 +38,13 @@ final class RadarController
     public function documento(Request $r,Contexto $c): Response
     {
         $id=$r->rota['id']??'';
-        if(!ctype_digit($id)||!($d=$this->db->one("select objeto,sha256 from diztudo.radar_documentos where id=? and estado='armazenado'",[$id]))) throw HttpException::naoEncontrado('PDF ainda não armazenado');
+        if(!ctype_digit($id)||!($d=$this->db->one("select objeto,sha256 from diztudo.radar_documentos where id=? and estado='armazenado'",[$id]))) throw HttpException::naoEncontrado('Documento ainda não armazenado');
         $bytes=AcervoRadar::abrir($this->config)->ler($d['objeto']);
-        if(!hash_equals($d['sha256'],hash('sha256',$bytes))) throw new \RuntimeException('PDF não confere');
-        $resp=Response::binario($bytes,'application/pdf');
-        $resp->cabecalhos['Content-Disposition']='attachment; filename="radar-'.$id.'.pdf"';
+        if(!hash_equals($d['sha256'],hash('sha256',$bytes))) throw new \RuntimeException('Documento não confere');
+        $ext=str_ends_with($d['objeto'],'.xml')?'xml':'pdf';
+        $resp=Response::binario($bytes,$ext==='xml'?'application/xml':'application/pdf');
+        $resp->cabecalhos['X-Content-Type-Options']='nosniff';
+        $resp->cabecalhos['Content-Disposition']='attachment; filename="radar-'.$id.'.'.$ext.'"';
         return $resp;
     }
 }
