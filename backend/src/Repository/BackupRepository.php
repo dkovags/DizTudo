@@ -102,16 +102,57 @@ final class BackupRepository
         return $r;
     }
 
-    /** Registra vários envios de uma vez. @param list<array{0:string,1:string,2:int}> $envios [id, caminho, bytes] */
+    /** Registra vários envios de uma vez. @param list<array{0:string,1:string,2:int,3?:string,4?:bool}> $envios [id, caminho, bytes, md5, travado] */
     public function registrarEnvios(string $destino, array $envios): void
     {
         foreach (array_chunk($envios, 100) as $lote) {
             $valores = [];
             $params = [];
-            foreach ($lote as [$id, $caminho, $bytes]) { $valores[] = "(?, ?, ?, 'ok', ?)"; array_push($params, $id, $destino, $caminho, $bytes); }
-            $this->db->execute('insert into diztudo.acervo_backups (arquivo_id, destino, caminho, situacao, bytes) values ' . implode(', ', $valores) . "
+            foreach ($lote as $e) {
+                [$id, $caminho, $bytes] = $e;
+                $valores[] = "(?, ?, ?, 'ok', ?, ?, ?::boolean, now())";
+                array_push($params, $id, $destino, $caminho, $bytes, $e[3] ?? null, !empty($e[4]) ? 'true' : 'false');
+            }
+            $this->db->execute('insert into diztudo.acervo_backups (arquivo_id, destino, caminho, situacao, bytes, md5, bloqueado, conferido_em) values ' . implode(', ', $valores) . "
                 on conflict (arquivo_id, destino) do update
-                set caminho = excluded.caminho, situacao = 'ok', bytes = excluded.bytes, erro = null, enviado_em = now()", $params);
+                set caminho = excluded.caminho, situacao = 'ok', bytes = excluded.bytes, md5 = excluded.md5, bloqueado = excluded.bloqueado,
+                    conferido_em = excluded.conferido_em, erro = null, tentativas = 0, enviado_em = now()", $params);
+        }
+    }
+
+    /**
+     * Cópias registradas como feitas no destino, para a conferência.
+     * @return list<array{arquivo_id:string, caminho:string, bytes:?string, md5:?string, bloqueado:bool|string, objeto:?string, deposito:?string, banca:string, banca_deposito:?string}>
+     */
+    public function copiasFeitas(string $destino): array
+    {
+        return $this->db->query("select b.arquivo_id, b.caminho, b.bytes, b.md5, b.bloqueado, d.objeto, d.deposito, a.banca, d.banca as banca_deposito
+              from diztudo.acervo_backups b
+              join diztudo.acervo_arquivos a on a.id = b.arquivo_id
+              left join diztudo.documentos d on d.id = a.documento_id
+             where b.destino = ? and b.situacao = 'ok'", [$destino]);
+    }
+
+    /** Devolve à fila (recópia) as cópias que faltam ou mudaram no destino. @param array<string, string> $motivos arquivo_id => motivo */
+    public function recopiar(string $destino, array $motivos): void
+    {
+        foreach (array_chunk($motivos, 500, true) as $lote) {
+            $json = json_encode(array_map(fn($id, $m) => ['i' => (string)$id, 'm' => $m], array_keys($lote), $lote), JSON_UNESCAPED_UNICODE);
+            $this->db->execute("update diztudo.acervo_backups b set situacao = 'falha', tentativas = 0, erro = 'conferência: ' || x.m, bloqueado = false
+                  from jsonb_to_recordset(?::jsonb) as x(i bigint, m text) where b.destino = ? and b.arquivo_id = x.i", [$json, $destino]);
+        }
+    }
+
+    /**
+     * Grava o resultado da conferência das cópias íntegras: MD5 (quando veio do original), trava e data.
+     * @param array<string, array{md5?:?string, bloqueado?:bool}> $dados arquivo_id => campos
+     */
+    public function conferidas(string $destino, array $dados): void
+    {
+        foreach (array_chunk($dados, 500, true) as $lote) {
+            $json = json_encode(array_map(fn($id, $d) => ['i' => (string)$id, 'm' => $d['md5'] ?? null, 'b' => $d['bloqueado'] ?? null], array_keys($lote), $lote));
+            $this->db->execute("update diztudo.acervo_backups b set md5 = coalesce(x.m, b.md5), bloqueado = coalesce(x.b, b.bloqueado), conferido_em = now()
+                  from jsonb_to_recordset(?::jsonb) as x(i bigint, m text, b boolean) where b.destino = ? and b.arquivo_id = x.i", [$json, $destino]);
         }
     }
 

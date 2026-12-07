@@ -36,6 +36,31 @@ final class RegrasBackup
         return rtrim($raiz, '/') . "/$grupo/$banca/$pasta/" . ($sub ? "$sub/" : '') . self::nomeArquivo($arquivo);
     }
 
+    /**
+     * Compara as cópias registradas com o inventário do destino.
+     * @param list<array<string, mixed>> $copias linhas de acervo_backups (arquivo_id, caminho, bytes, md5, ...)
+     * @param array<string, array{id:string, tamanho:int, md5:?string, travado:bool}> $inventario caminho => arquivo no destino
+     * @return array{recopiar: array<string,string>, ok: array<string, array{bloqueado:bool}>, sem_md5: array<string, array{0:array, 1:?string}>, travar: array<string,string>}
+     *   recopiar: arquivo_id => motivo; ok: íntegras; sem_md5: cópias antigas a conferir pelo original (linha, MD5 do destino);
+     *   travar: id no destino => arquivo_id das íntegras ainda sem trava
+     */
+    public static function conferir(array $copias, array $inventario): array
+    {
+        $r = ['recopiar' => [], 'ok' => [], 'sem_md5' => [], 'travar' => []];
+        foreach ($copias as $c) {
+            $id = (string)$c['arquivo_id'];
+            $f = $inventario[(string)$c['caminho']] ?? null;
+            if ($f === null) { $r['recopiar'][$id] = 'ausente no Drive'; continue; }
+            if (($c['bytes'] ?? null) !== null && (int)$c['bytes'] !== (int)$f['tamanho']) { $r['recopiar'][$id] = 'tamanho diferente no Drive'; continue; }
+            $md5 = $c['md5'] ?? null;
+            if ($md5 !== null && $f['md5'] !== null && $md5 !== $f['md5']) { $r['recopiar'][$id] = 'conteúdo diferente no Drive'; continue; }
+            if ($md5 === null) { $r['sem_md5'][$id] = [$c, $f['md5']]; continue; }
+            $r['ok'][$id] = ['bloqueado' => (bool)$f['travado']];
+            if (!$f['travado']) $r['travar'][(string)$f['id']] = $id;
+        }
+        return $r;
+    }
+
     /** Acrescenta o id antes da extensão, para desfazer uma colisão de caminhos. */
     public static function comId(string $caminho, string $id): string
     {

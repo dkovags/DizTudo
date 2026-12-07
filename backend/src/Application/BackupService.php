@@ -108,7 +108,10 @@ final class BackupService
             $ok = [];
             foreach ($conteudo as $id => $c) {
                 $erro = array_key_exists($caminhos[$id], $res) ? $res[$caminhos[$id]] : 'sem resposta';   // null = enviado
-                if ($erro === null) { $ok[] = [(string)$id, $caminhos[$id], strlen($c)]; $bytes += strlen($c); }
+                if ($erro === null) {
+                    $ok[] = [(string)$id, $caminhos[$id], strlen($c), md5($c), method_exists($destino, 'travado') && $destino->travado($caminhos[$id])];
+                    $bytes += strlen($c);
+                }
                 else $this->falhou($destino, (string)$id, $caminhos[$id], $erro, $log, $r);
             }
             $this->repo->registrarEnvios($nome, $ok);
@@ -116,6 +119,66 @@ final class BackupService
             unset($conteudo, $porCaminho);
         }
         $r['gb'] = round($bytes / 1e9, 3);
+        return $r;
+    }
+
+    /**
+     * Confere as cópias no Google Drive contra o registro: a que falta, tem outro tamanho ou outro MD5 volta para a fila
+     * (é copiada de novo na mesma janela); a íntegra é travada contra edição se ainda não estiver. Nas cópias antigas,
+     * sem MD5 registrado, o MD5 vem do original no armazenamento, aos poucos (limite por rodada).
+     * @param array<string, array<int, ClienteS3>> $armazenamentos
+     * @return array{no_drive:int, registradas:int, integras:int, ausentes:int, alteradas:int, md5_conferidos:int, travadas:int, falhas_trava:int, restam:bool}
+     */
+    public function conferirDrive(\DizTudo\Infra\Backup\ClienteGoogleDrive $drive, array $armazenamentos, string $raiz, int $segundos, callable $log, int $simultaneos = 6, int $maxMd5 = 3000): array
+    {
+        $fim = time() + max(60, $segundos);
+        $inv = $drive->inventario($raiz);
+        $copias = $this->repo->copiasFeitas($drive->nome());
+        $r = ['no_drive' => count($inv), 'registradas' => count($copias), 'integras' => 0, 'ausentes' => 0, 'alteradas' => 0, 'md5_conferidos' => 0,
+            'travadas' => 0, 'falhas_trava' => 0, 'restam' => false];
+        ['recopiar' => $recopiar, 'ok' => $ok, 'sem_md5' => $semMd5, 'travar' => $travar] = RegrasBackup::conferir($copias, $inv);
+        $r['ausentes'] = count(array_filter($recopiar, fn($m) => $m === 'ausente no Drive'));
+        $r['alteradas'] = count($recopiar) - $r['ausentes'];
+        // cópias antigas: MD5 do original (no armazenamento) contra o do Drive
+        $fila = array_slice($semMd5, 0, $maxMd5, true);
+        $r['restam'] = count($semMd5) > count($fila);
+        foreach (array_chunk($fila, max(6, $simultaneos * 4), true) as $lote) {
+            if (time() >= $fim) { $r['restam'] = true; break; }
+            $porDeposito = [];
+            foreach ($lote as $id => [$c]) {
+                $dono = $c['banca_deposito'] ?? strstr((string)$c['objeto'], '/', true);
+                $s3 = $armazenamentos[is_string($dono) && isset($armazenamentos[$dono]) ? $dono : $c['banca']][(int)($c['deposito'] ?? 1)] ?? null;
+                if ($s3 === null || empty($c['objeto'])) continue;
+                $porDeposito[spl_object_id($s3)]['s3'] = $s3;
+                $porDeposito[spl_object_id($s3)]['itens'][$id] = (string)$c['objeto'];
+            }
+            foreach ($porDeposito as $d) {
+                $lidos = $d['s3']->lerVarios(array_values($d['itens']), $simultaneos);
+                foreach ($d['itens'] as $id => $objeto) {
+                    $x = $lidos[$objeto] ?? null;
+                    if (!is_string($x)) continue;   // original ilegível agora: fica para a próxima
+                    $m = md5($x);
+                    [$c, $md5Drive] = $lote[$id];
+                    if ($md5Drive !== null && $md5Drive !== $m) { $recopiar[(string)$id] = 'conteúdo diferente do original'; $r['alteradas']++; continue; }
+                    $r['md5_conferidos']++;
+                    $f = $inv[(string)$c['caminho']];
+                    $ok[(string)$id] = ['md5' => $m, 'bloqueado' => $f['travado']];
+                    if (!$f['travado']) $travar[$f['id']] = (string)$id;
+                }
+            }
+        }
+        if ($recopiar) { $this->repo->recopiar($drive->nome(), $recopiar); $log('conferência do Drive: ' . count($recopiar) . ' cópia(s) voltam para a fila'); }
+        // trava as íntegras que ainda não estão travadas (quanto der no tempo)
+        foreach (array_chunk($travar, 60, true) as $lote) {
+            if (time() >= $fim) { $r['restam'] = true; break; }
+            foreach ($drive->travarVarios(array_map('strval', array_keys($lote)), $simultaneos) as $idDrive => $erro) {
+                $aid = $lote[$idDrive] ?? null;
+                if ($aid === null) continue;
+                if ($erro === null) { $ok[$aid]['bloqueado'] = true; $r['travadas']++; } else $r['falhas_trava']++;
+            }
+        }
+        $this->repo->conferidas($drive->nome(), $ok);
+        $r['integras'] = count($ok);
         return $r;
     }
 

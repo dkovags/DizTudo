@@ -6,7 +6,7 @@ namespace DizTudo\Infra\Backup;
 /**
  * Google Drive como destino de backup (API v3, escopo drive.file: o app só enxerga os arquivos que ele mesmo criou).
  * Caminhos como "DizTudo/Editais/Cebraspe/2024 - STJ/edital.pdf": as pastas são criadas na hora e lembradas no processo.
- * Cada envio é conferido pelo MD5 que o Drive devolve. Arquivos de até 5 MB vão em paralelo (upload multipart); os
+ * Cada envio é conferido pelo MD5 que o Drive devolve; com a trava ligada, a cópia fica só leitura (só o dono destrava). Arquivos de até 5 MB vão em paralelo (upload multipart); os
  * maiores, um por vez (upload retomável).
  */
 final class ClienteGoogleDrive implements DestinoBackup
@@ -23,9 +23,20 @@ final class ClienteGoogleDrive implements DestinoBackup
     private array $pastas = [];
     /** @var array<string, array<string, string>> id da pasta => nome => id do arquivo */
     private array $conteudo = [];
+    /** @var array<string, true> caminhos travados no último enviarVarios */
+    private array $travados = [];
 
-    public function __construct(private readonly string $clienteId, private readonly string $segredo, private readonly string $refreshToken)
+    /** $travar: as cópias de PDF ficam só leitura no Drive (os backups dos dados, que a retenção apaga, não) */
+    public function __construct(private readonly string $clienteId, private readonly string $segredo, private readonly string $refreshToken,
+        private bool $travar = false)
     {
+    }
+
+    public function comTrava(bool $travar = true): self
+    {
+        $c = clone $this;
+        $c->travar = $travar;
+        return $c;
     }
 
     public function nome(): string
@@ -59,10 +70,13 @@ final class ClienteGoogleDrive implements DestinoBackup
     {
         $r = [];
         $pequenos = [];
+        $this->travados = [];
         foreach ($arquivos as $caminho => $corpo) {
             [$pasta, $nome] = self::separar((string)$caminho);
             $pid = $this->pasta($pasta);
             $existente = $this->listarId($pid)[$nome] ?? null;
+            // cópia travada não aceita conteúdo novo: destrava antes de substituir (a nova volta travada)
+            if ($existente !== null && $this->travar) { try { $this->restringir($existente, false); } catch (ErroBackup $e) { if ($e->parar) throw $e; } }
             if (strlen($corpo) > self::PEQUENO) {
                 $r[$caminho] = $this->grandeUm($pid, $nome, $existente, $corpo);
                 continue;
@@ -85,7 +99,107 @@ final class ClienteGoogleDrive implements DestinoBackup
             }
             curl_multi_close($mh);
         }
+        // trava contra edição o que foi enviado (falha na trava não desfaz o envio: a conferência tenta de novo)
+        if ($this->travar) {
+            $ids = [];
+            foreach ($r as $caminho => $erro) {
+                if ($erro !== null) continue;
+                [$pasta, $nome] = self::separar((string)$caminho);
+                $id = $this->conteudo[$this->pastas[trim($pasta, '/')] ?? ''][$nome] ?? null;
+                if ($id !== null) $ids[(string)$caminho] = $id;
+            }
+            foreach ($this->travarVarios(array_values($ids), $simultaneos) as $id => $erro) {
+                if ($erro === null) $this->travados[(string)array_search($id, $ids, true)] = true;
+            }
+        }
         return $r;
+    }
+
+    /** Se a cópia do caminho ficou travada no último enviarVarios. */
+    public function travado(string $caminho): bool
+    {
+        return isset($this->travados[$caminho]);
+    }
+
+    /**
+     * Todos os arquivos que o app criou no Drive (escopo drive.file), com o caminho a partir da pasta mais alta.
+     * @return array<string, array{id:string, tamanho:int, md5:?string, travado:bool}> caminho => dados
+     */
+    public function inventario(string $raiz = ''): array
+    {
+        $pastas = [];
+        $arquivos = [];
+        $pagina = null;
+        do {
+            $j = $this->json('GET', self::API . '/files?' . http_build_query(['q' => 'trashed = false', 'pageSize' => 1000, 'pageToken' => $pagina, 'spaces' => 'drive',
+                'fields' => 'nextPageToken,files(id,name,parents,mimeType,size,md5Checksum,contentRestrictions)']));
+            foreach ($j['files'] ?? [] as $f) {
+                $pai = (string)($f['parents'][0] ?? '');
+                if (($f['mimeType'] ?? '') === self::PASTA) $pastas[(string)$f['id']] = [(string)$f['name'], $pai];
+                else $arquivos[] = $f + ['pai' => $pai];
+            }
+            $pagina = $j['nextPageToken'] ?? null;
+        } while ($pagina);
+        $caminhoPasta = function (string $id) use (&$caminhoPasta, &$pastas, &$cache): string {
+            if (isset($cache[$id])) return $cache[$id];
+            if (!isset($pastas[$id])) return $cache[$id] = '';
+            [$nome, $pai] = $pastas[$id];
+            $acima = $pai !== $id ? $caminhoPasta($pai) : '';
+            return $cache[$id] = ($acima === '' ? $nome : "$acima/$nome");
+        };
+        $cache = [];
+        $raiz = trim($raiz, '/');
+        $r = [];
+        foreach ($arquivos as $f) {
+            $c = ltrim($caminhoPasta($f['pai']) . '/' . $f['name'], '/');
+            if ($raiz !== '' && !str_starts_with($c, "$raiz/")) continue;
+            $travado = false;
+            foreach ($f['contentRestrictions'] ?? [] as $cr) if (!empty($cr['readOnly'])) $travado = true;
+            $r[$c] ??= ['id' => (string)$f['id'], 'tamanho' => (int)($f['size'] ?? 0), 'md5' => $f['md5Checksum'] ?? null, 'travado' => $travado];
+        }
+        return $r;
+    }
+
+    /**
+     * Trava (ou destrava) vários arquivos contra edição, em paralelo.
+     * @param list<string> $ids
+     * @return array<string, ?string> id => null (feito) ou o erro
+     */
+    public function travarVarios(array $ids, int $simultaneos = 6, bool $travar = true): array
+    {
+        $r = [];
+        foreach (array_chunk(array_values(array_unique($ids)), max(1, $simultaneos)) as $grupo) {
+            $mh = curl_multi_init();
+            $hs = [];
+            foreach ($grupo as $id) {
+                $h = curl_init(self::API . '/files/' . rawurlencode($id) . '?fields=id');
+                curl_setopt_array($h, [CURLOPT_CUSTOMREQUEST => 'PATCH', CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60,
+                    CURLOPT_POSTFIELDS => json_encode(['contentRestrictions' => [self::restricao($travar)]], JSON_UNESCAPED_UNICODE),
+                    CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $this->token(), 'Content-Type: application/json']]);
+                curl_multi_add_handle($mh, $h);
+                $hs[$id] = $h;
+            }
+            do { $st = curl_multi_exec($mh, $ativos); if ($ativos) curl_multi_select($mh, 1.0); } while ($ativos && $st === CURLM_OK);
+            foreach ($hs as $id => $h) {
+                $codigo = (int)curl_getinfo($h, CURLINFO_RESPONSE_CODE);
+                $r[$id] = $codigo >= 200 && $codigo < 300 ? null : $this->erroHttp($codigo, (string)curl_multi_getcontent($h), curl_error($h));
+                curl_multi_remove_handle($mh, $h);
+            }
+            curl_multi_close($mh);
+        }
+        return $r;
+    }
+
+    private function restringir(string $id, bool $travar): void
+    {
+        $this->json('PATCH', self::API . '/files/' . rawurlencode($id) . '?fields=id', ['contentRestrictions' => [self::restricao($travar)]]);
+    }
+
+    /** Só leitura, e só o dono do arquivo destrava. */
+    private static function restricao(bool $travar): array
+    {
+        return $travar ? ['readOnly' => true, 'ownerRestricted' => true, 'reason' => 'Cópia de segurança do DizTudo: não editar']
+            : ['readOnly' => false];
     }
 
     public function mover(string $de, string $para): bool

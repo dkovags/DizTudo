@@ -270,8 +270,18 @@ $backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): ar
     // com os dois destinos, metade do tempo para cada um (o Drive é o backup oficial; o Dropbox, o provisório)
     $fatia = $dropbox !== null && $gdrive !== null ? intdiv($segundos, 2) : $segundos;
     if ($gdrive !== null) {
-        $rg = $servicoB->executar($gdrive, $armazenamentos, (string)$config->get('backup_gdrive.pasta', 'DizTudo'), $fatia, $log,
-            max(1, (int)$config->get('backup_gdrive.paralelo', 6)));
+        $gdrive = $gdrive->comTrava();   // as cópias dos PDFs ficam só leitura no Drive
+        $pastaG = (string)$config->get('backup_gdrive.pasta', 'DizTudo');
+        $paraleloG = max(1, (int)$config->get('backup_gdrive.paralelo', 6));
+        // primeiro a conferência (até um quarto da janela): o que faltar ou mudar no Drive volta para a fila e é copiado agora
+        try {
+            $res['conferencia'] = $servicoB->conferirDrive($gdrive, $armazenamentos, $pastaG, intdiv($fatia, 4), $log, $paraleloG);
+            $log('conferência do Drive: ' . json_encode($res['conferencia'], JSON_UNESCAPED_UNICODE));
+        } catch (\Throwable $e) {
+            $res['conferencia'] = ['erro' => $e->getMessage()];
+            $log('conferência do Drive falhou: ' . $e->getMessage());
+        }
+        $rg = $servicoB->executar($gdrive, $armazenamentos, $pastaG, max(60, $fatia - (time() - $inicio)), $log, $paraleloG);
         if ($rg['enviados'] || $rg['falhas'] || $rg['parou']) $log('backup gdrive: ' . json_encode($rg, JSON_UNESCAPED_UNICODE));
         $res['gdrive'] = $rg;
     }

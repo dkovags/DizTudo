@@ -359,6 +359,19 @@ igual(RQ::parearGabarito('CADERNO DE PROVAS – CONHECIMENTOS ESPECÍFICOS – C
 igual(RQ::parearGabarito('Caderno de provas - cargo 2: analista judiciário', range(1, 25), true, $secs), $gt[0]['respostas'], 'pareamento pelo rótulo: cargo 2');
 igual(RQ::parearGabarito('Tipo 1 – estagio-mp-ba-tipo-1', range(1, 40), false, $secs), $gf[0]['respostas'], 'pareamento por tipo de resposta (letras)');
 igual(RQ::parearGabarito('Caderno - cargo 9', range(1, 90), true, $secs), null, 'sem gabarito que cubra o caderno: nenhum');
+// conferência das cópias no Drive
+$inv = ['D/a.pdf' => ['id' => 'x1', 'tamanho' => 10, 'md5' => 'm1', 'travado' => true], 'D/b.pdf' => ['id' => 'x2', 'tamanho' => 10, 'md5' => 'm2', 'travado' => false],
+    'D/c.pdf' => ['id' => 'x3', 'tamanho' => 99, 'md5' => 'm3', 'travado' => false], 'D/d.pdf' => ['id' => 'x4', 'tamanho' => 10, 'md5' => 'outro', 'travado' => false],
+    'D/e.pdf' => ['id' => 'x5', 'tamanho' => 10, 'md5' => 'm5', 'travado' => false]];
+$cop = [['arquivo_id' => 1, 'caminho' => 'D/a.pdf', 'bytes' => 10, 'md5' => 'm1'], ['arquivo_id' => 2, 'caminho' => 'D/b.pdf', 'bytes' => 10, 'md5' => 'm2'],
+    ['arquivo_id' => 3, 'caminho' => 'D/c.pdf', 'bytes' => 10, 'md5' => 'm3'], ['arquivo_id' => 4, 'caminho' => 'D/d.pdf', 'bytes' => 10, 'md5' => 'm4'],
+    ['arquivo_id' => 5, 'caminho' => 'D/e.pdf', 'bytes' => 10, 'md5' => null], ['arquivo_id' => 6, 'caminho' => 'D/sumiu.pdf', 'bytes' => 10, 'md5' => 'm6']];
+$cf = \DizTudo\Domain\RegrasBackup::conferir($cop, $inv);
+igual($cf['recopiar'], ['3' => 'tamanho diferente no Drive', '4' => 'conteúdo diferente no Drive', '6' => 'ausente no Drive'], 'conferência: faltando, tamanho e MD5 diferentes voltam para a fila');
+igual(array_map('strval', array_keys($cf['ok'])), ['1', '2'], 'conferência: íntegras');
+igual($cf['travar'], ['x2' => '2'], 'conferência: só a íntegra sem trava é travada');
+igual(array_map('strval', array_keys($cf['sem_md5'])), ['5'], 'conferência: cópia antiga sem MD5 vai para a conferência pelo original');
+
 // Cesgranrio: pares "número - letra" na linha, básicos uma vez e específicos por prova, colunas lado a lado
 $gz = RQ::lerGabarito(file_get_contents(__DIR__ . '/amostras/gabarito_cesgranrio.txt'));
 $cobre = array_map(fn($s) => min(array_keys($s['respostas'])) . '-' . max(array_keys($s['respostas'])), $gz);
@@ -440,7 +453,7 @@ confere(isset($dbxFalso->enviados['/DizTudo/Provas e Gabaritos/FCC/2018 - Advoga
 $regs = [];
 foreach ($bancoFalso->escritas as [$tipoE, $pE]) {
     if ($tipoE === 'falha') { $regs[] = 'falha:' . $pE[0]; continue; }
-    for ($k = 0; $k < count($pE); $k += 4) $regs[] = 'ok:' . $pE[$k];
+    for ($k = 0; $k < count($pE); $k += 6) $regs[] = 'ok:' . $pE[$k];   // id, destino, caminho, bytes, md5, travado
 }
 sort($regs);
 igual($regs, ['falha:2', 'falha:4', 'ok:1', 'ok:3'], 'backup: registro de cada arquivo (depósito ausente vira falha)');
