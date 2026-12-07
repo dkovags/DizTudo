@@ -101,7 +101,22 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
             . ' >> ' . escapeshellarg($logB) . ' 2>&1 < /dev/null &');
     }
 }
-$trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'manutencao'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : '')) . '.lock', 'c');
+// backup: a trava tem "geração" (acervo_backup_geracao.txt). Se o dono da trava parou e não dá para encerrá-lo (sem ps
+// ou sem permissão, como no CageFS do cPanel), passados 30 minutos da hora gravada nela a geração avança e a rodada segue
+// numa trava nova; o processo parado fica sem efeito.
+$geracaoBackup = __DIR__ . '/../acervo_backup_geracao.txt';
+$nomeTrava = fn() => sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'manutencao'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : ''))
+    . ($cmd === 'backup' ? '_g' . (int)@file_get_contents($geracaoBackup) : '') . '.lock';
+$trava = fopen($nomeTrava(), 'c+');
+if (!flock($trava, LOCK_EX | LOCK_NB) && $cmd === 'backup') {
+    $desde = (int)stream_get_contents($trava, 20, 0);
+    if ($desde > 0 && time() - $desde > 1800) {
+        $g = (int)@file_get_contents($geracaoBackup) + 1;
+        @file_put_contents($geracaoBackup, (string)$g);
+        $log('trava do backup presa desde ' . date('d/m H:i', $desde) . "; segue na geração $g");
+        $trava = fopen($nomeTrava(), 'c+');
+    }
+}
 if (!flock($trava, LOCK_EX | LOCK_NB)) {
     // trava presa: um processo do mesmo comando (e da mesma banca) rodando há mais de 3 horas está parado (uma conexão que
     // nunca respondeu, por exemplo) e impede todos os seguintes. Ele é encerrado e a trava, retomada. Uma rodada normal
@@ -115,6 +130,7 @@ if (!flock($trava, LOCK_EX | LOCK_NB)) {
     if ($presos) sleep(2);
     if (!$presos || !flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); exit(0); }
 }
+ftruncate($trava, 0); fwrite($trava, (string)time()); fflush($trava);
 
 /**
  * Processos deste script com os argumentos dados (ex.: "trabalhar idecan") rodando há mais de $seg segundos, exceto este.
@@ -241,7 +257,7 @@ $backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): ar
     $gdrive = BackupService::gdrive($config, __DIR__ . '/../config');
     $res = ['gdrive' => $gdrive === null ? 'não configurado ou sem autorização' : null, 'dropbox' => $dropbox === null ? 'não configurado ou sem autorização' : null];
     if (($dropbox === null && $gdrive === null) || $segundos <= 0) return $res;
-    $travaB = fopen(sys_get_temp_dir() . '/diztudo_backup.lock', 'c');
+    $travaB = fopen(sys_get_temp_dir() . '/diztudo_backup_g' . (int)@file_get_contents(__DIR__ . '/../acervo_backup_geracao.txt') . '.lock', 'c');
     if (!$travaB || !flock($travaB, LOCK_EX | LOCK_NB)) return $res + ['trava' => 'ocupada'];
     $servicoB = new BackupService(new BackupRepository($db));
     $inicio = time();
