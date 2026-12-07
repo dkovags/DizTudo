@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chaveConceito, filtroConceito } from '../js/dominio/referencias.mjs';
+const prob = {disciplina_exibicao:'rlm',disciplina_canonica:'est',assunto_canonico:'est02s01'};
+const catalogo = {assuntos:[prob,{...prob,disciplina_exibicao:'est'}]};
+test('referência e disciplina nativa usam a mesma chave',()=>assert.equal(chaveConceito(prob),chaveConceito(catalogo.assuntos[1])));
+test('consulta por referência usa o conceito canônico',()=>assert.deepEqual(filtroConceito(catalogo,'rlm',chaveConceito(prob)),{disciplina:'est',assunto:'est02s01'}));
+test('consulta nativa mantém a mesma identidade',()=>assert.deepEqual(filtroConceito(catalogo,'est',chaveConceito(prob)),{disciplina:'est',assunto:'est02s01'}));
+test('não permite referência não cadastrada',()=>assert.throws(()=>filtroConceito(catalogo,'mat',chaveConceito(prob))));
+test('todos mantém o filtro original',()=>assert.deepEqual(filtroConceito(catalogo,'rlm',''),{disciplina:'rlm',assunto:''}));
+test('compatibilidade sem catálogo',()=>assert.deepEqual(filtroConceito(null,'por','p01'),{disciplina:'por',assunto:'p01'}));

@@ -92,6 +92,13 @@ final class AcervoController
         return Response::json($d + ['filtros' => $f]);
     }
 
+    /** GET /acervo/taxonomia – catálogo de navegação por conceitos canônicos. */
+    public function taxonomia(Request $r, Contexto $c): Response
+    {
+        if ($this->taxonomia === null) return Response::json(['erro' => 'taxonomia indisponível'], 503);
+        return Response::json($this->taxonomia->navegacao());
+    }
+
     /** GET /acervo/caderno?banca=&disciplina=&assunto=&anos=&n=&criterio=recorrentes|assuntos → questões reais com gabarito */
     public function caderno(Request $r, Contexto $c): Response
     {

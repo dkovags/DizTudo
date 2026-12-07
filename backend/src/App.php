@@ -101,6 +101,7 @@ final class App
         $r->add('GET', '/acervo/editais/{id}', [$acervoC, 'edital']);
         $r->add('POST', '/acervo/editais/{id}/estrutura', [$acervoC, 'gravarEstrutura']);
         $r->add('GET', '/acervo/incidencia', [$acervoC, 'incidencia']);
+        $r->add('GET', '/acervo/taxonomia', [$acervoC, 'taxonomia']);
         $r->add('GET', '/acervo/caderno', [$acervoC, 'caderno']);
         $r->add('GET', '/acervo/resumo/{tipo}', [$acervoC, 'resumo']);
         $r->add('GET', '/backup/dropbox', [$backupC, 'situacao']);

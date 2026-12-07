@@ -7,7 +7,42 @@ import { itensReais } from '../dominio/provas.js';
 import { BANCO } from '../dados/catalogo.js';
 import { questoesDoCaderno } from '../dominio/caderno.js';
 
+import { chaveConceito, filtroConceito } from '../dominio/referencias.mjs';
+
 let QS = [];
+let catalogoCaderno = null;
+
+// Referências são exibidas como caminhos de navegação, não novas classificações.
+function assuntosDoCatalogo() {
+  const disciplina = $('cadDisc').value;
+  const atual = $('cadAss').value;
+  const itens = catalogoCaderno.assuntos.filter(x => x.disciplina_exibicao === disciplina);
+  const nativos = itens.some(x => x.disciplina_canonica === disciplina);
+  $('cadAss').innerHTML = (nativos ? '<option value="">Todos da disciplina (sem referências)</option>' : '') +
+    itens.map(x => {
+      const origem = x.disciplina_canonica === disciplina ? '' :
+        ' · referência de ' + catalogoCaderno.disciplinas[x.disciplina_canonica] +
+        (x.contexto === 'edital_composto' ? ' (edital composto)' : '');
+      const nome = x.grupo === x.nome ? x.nome : x.grupo + ' / ' + x.nome;
+      return `<option value="${esc(chaveConceito(x))}">${esc(nome + origem)}</option>`;
+    }).join('');
+  if (Array.from($('cadAss').options).some(o => o.value === atual)) $('cadAss').value = atual;
+}
+
+async function carregarCatalogo(ctx) {
+  try {
+    const catalogo = await ctx.api.chamar('GET', '/acervo/taxonomia');
+    if (!catalogo || !catalogo.disciplinas || !Array.isArray(catalogo.assuntos) || !catalogo.assuntos.length) return;
+    const disponiveis = new Set(catalogo.assuntos.map(x => x.disciplina_exibicao));
+    const atual = $('cadDisc').value;
+    catalogoCaderno = catalogo;
+    $('cadDisc').innerHTML = Object.entries(catalogo.disciplinas).filter(([k]) => disponiveis.has(k))
+      .map(([k,v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+    if (disponiveis.has(atual)) $('cadDisc').value = atual;
+    assuntosDoCatalogo();
+  } catch (e) { /* Compatibilidade com API anterior à migração. */ }
+}
+
 
 function rTopicos(ctx, sel) {
   const S = ctx.S;
@@ -34,14 +69,19 @@ function usarBanco(ctx) {
 }
 
 async function montarCaderno(ctx) {
-  const q = new URLSearchParams({ banca: $('cadBanca').value, disciplina: $('cadDisc').value, assunto: $('cadAss').value,
+  let filtro;
+  try { filtro = filtroConceito(catalogoCaderno, $('cadDisc').value, $('cadAss').value); }
+  catch (e) { $('cadMsg').textContent = e.message; return; }
+  const q = new URLSearchParams({ banca: $('cadBanca').value, ...filtro,
     anos: $('cadAnos').value, n: $('cadN').value, criterio: $('cadCrit').value });
   $('cadMontar').disabled = true; $('cadMsg').textContent = 'Montando…';
   try {
     const r = await ctx.api.chamar('GET', '/acervo/caderno?' + q.toString());
-    const atual = $('cadAss').value;
-    $('cadAss').innerHTML = '<option value="">Todos</option>' + Object.entries(r.assuntos || {}).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
-    $('cadAss').value = atual;
+    if (!catalogoCaderno) {
+      const atual = $('cadAss').value;
+      $('cadAss').innerHTML = '<option value="">Todos</option>' + Object.entries(r.assuntos || {}).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+      $('cadAss').value = atual;
+    }
     QS = questoesDoCaderno(r.questoes, ctx.topicos(), $('qTop').value);
     $('cadMsg').textContent = QS.length ? `${QS.length} questões reais.` : 'Ainda não há questões classificadas com gabarito nesse recorte. A classificação roda aos poucos; tente um período maior ou volte mais tarde.';
     $('qMsg').textContent = '';
@@ -93,7 +133,11 @@ export function montar(ctx) {
   if (ctx.api) {
     $('cadBox').hidden = false;
     if (['cebraspe', 'fgv'].includes(ctx.S.banca)) $('cadBanca').value = ctx.S.banca;
-    $('cadDisc').addEventListener('change', () => { $('cadAss').innerHTML = '<option value="">Todos</option>'; });
+    $('cadDisc').addEventListener('change', () => {
+      if (catalogoCaderno) assuntosDoCatalogo();
+      else $('cadAss').innerHTML = '<option value="">Todos</option>';
+    });
+    carregarCatalogo(ctx);
     $('cadMontar').addEventListener('click', () => montarCaderno(ctx));
   }
   $('gerar').addEventListener('click', () => gerar(ctx));

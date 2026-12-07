@@ -24,6 +24,18 @@ final class TaxonomiaRepository
         return [$d, $a];
     }
 
+    /** Catálogo de navegação: folhas canônicas e referências, sem alterar a classificação. */
+    public function navegacao(): array
+    {
+        $disciplinas = [];
+        foreach ($this->db->query('select codigo, nome from diztudo.disciplinas where ativa order by ordem, codigo') as $l) {
+            $disciplinas[$l['codigo']] = $l['nome'];
+        }
+        $assuntos = $this->db->query('select disciplina_exibicao, disciplina_canonica, assunto_canonico, nome, grupo, referencia, contexto
+            from diztudo.catalogo_assuntos order by disciplina_exibicao, grupo, ordem, nome');
+        return ['disciplinas' => $disciplinas, 'assuntos' => $assuntos];
+    }
+
     /** Para reconhecer o nome que o edital dá à disciplina. @return array<string, array{nome:string, apelidos:list<string>}> */
     public function paraReconhecer(): array
     {
