@@ -519,6 +519,23 @@ $bancoT->lotes = [[['id' => '30', 'banca' => 'fgv', 'objeto' => 'fgv/e/z.pdf', '
 $mig = $repoT->migrarTextos('fgv', 60);
 confere($mig['migrados'] === 0 && $mig['falhas'] === 1 && $bancoT->escritas === [], 'migração: conferência diferente não marca o texto');
 $s3Mem->corromper = false;
+// limpeza das cópias no banco
+$loteLimpeza = [
+    ['id' => '40', 'banca' => 'fgv', 'objeto' => 'fgv/e/edital.pdf', 'deposito' => '1', 'texto' => null, 'gz' => AR::compactar('edital repetido')],
+    ['id' => '41', 'banca' => 'fgv', 'objeto' => 'fgv/e/prova.pdf', 'deposito' => '1', 'texto' => 'outro conteúdo', 'gz' => null],
+    ['id' => '42', 'banca' => 'fgv', 'objeto' => 'fgv/e/nada.pdf', 'deposito' => '1', 'texto' => 'sem objeto', 'gz' => null],
+    ['id' => '43', 'banca' => 'fgv', 'objeto' => 'fgv/e/outra.pdf', 'deposito' => '2', 'texto' => 'depósito 2', 'gz' => null],
+];
+$bancoT->escritas = [];
+$bancoT->lotes = [$loteLimpeza];
+$lt = $repoT->limparTextos(60, false);
+igual([$lt['conferidos'], $lt['limpos'], $lt['divergentes'], $lt['ausentes'], $lt['sem_deposito'], $lt['restam'], $bancoT->escritas],
+    [4, 1, 1, 1, 1, false, []], 'limpeza sem --aplicar: confere e conta, não grava nada');
+$bancoT->lotes = [$loteLimpeza];
+$lt = $repoT->limparTextos(60);
+igual(array_map(fn($e) => [str_contains($e[0], 'texto = null'), str_contains($e[0], 'texto_armazenado = false'), $e[1][0]], $bancoT->escritas),
+    [[true, false, '{40}'], [false, true, '{41,42}']],
+    'limpeza: zera só a cópia igual ao armazenamento; ausente ou diferente volta a ser lido do banco; depósito sem cliente fica como está');
 
 // ------------------------------------------------------------------ bases de questões por banca
 use DizTudo\Domain\RegrasBases as RBa;

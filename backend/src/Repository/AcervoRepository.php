@@ -353,6 +353,79 @@ final class AcervoRepository
         return $r;
     }
 
+    /**
+     * Limpeza das cópias no banco dos textos que já estão no armazenamento: lê cada texto no armazenamento (primeiro no
+     * dono do PDF, depois no da banca do registro), compara o sha256 com a cópia do banco e só então zera texto e
+     * texto_gz. Se o armazenamento não tiver o texto, ou tiver outro, desmarca texto_armazenado (a leitura volta a usar a
+     * cópia do banco e a migração grava de novo); nada é apagado nesse caso. Sem $aplicar, só conta.
+     * @return array{conferidos:int, limpos:int, ausentes:int, divergentes:int, sem_deposito:int, restam:bool}
+     */
+    public function limparTextos(int $segundos, bool $aplicar = true, ?callable $log = null): array
+    {
+        $r = ['conferidos' => 0, 'limpos' => 0, 'ausentes' => 0, 'divergentes' => 0, 'sem_deposito' => 0, 'restam' => true];
+        if ($this->depositos === null) return $r;
+        $fim = time() + $segundos;
+        $ultimo = 0;
+        while (time() < $fim) {
+            $lote = $this->db->query(
+                "select id, banca, objeto, deposito, texto, encode(texto_gz, 'base64') as gz from diztudo.acervo_arquivos
+                  where texto_armazenado and objeto is not null and (texto is not null or texto_gz is not null) and id > ?
+                  order by id limit 40", [$ultimo]);
+            if (!$lote) { $r['restam'] = false; break; }
+            // cada texto pode estar em até dois armazenamentos (o dono do PDF e o da banca do registro)
+            $candidatos = [];   // id → lista de [chave do depósito, objeto]
+            $pedidos = [];      // chave do depósito → ['s3' => cliente, 'objetos' => [...]]
+            $esperado = [];
+            foreach ($lote as $l) {
+                $ultimo = max($ultimo, (int)$l['id']);
+                $texto = $l['gz'] !== null ? self::descompactar((string)$l['gz']) : $l['texto'];
+                $esperado[$l['id']] = $texto === null ? null : hash('sha256', $texto);
+                $objeto = $l['objeto'] . self::SUFIXO_TEXTO;
+                foreach (array_unique([$this->dono((string)$l['banca'], $l['objeto']), (string)$l['banca']]) as $b) {
+                    $s3 = $this->deposito($b, (int)($l['deposito'] ?? 1));
+                    if ($s3 === null) continue;
+                    $k = (string)spl_object_id($s3);
+                    $pedidos[$k]['s3'] = $s3;
+                    $pedidos[$k]['objetos'][] = $objeto;
+                    $candidatos[$l['id']][] = [$k, $objeto];
+                }
+            }
+            $lidos = [];
+            foreach ($pedidos as $k => ['s3' => $s3, 'objetos' => $objs]) {
+                if (method_exists($s3, 'lerVarios')) $lidos[$k] = $s3->lerVarios($objs);
+                else foreach (array_unique($objs) as $o) { try { $lidos[$k][$o] = $s3->ler($o); } catch (\Throwable $e) { $lidos[$k][$o] = $e; } }
+            }
+            $limpar = $desmarcar = [];
+            foreach ($lote as $l) {
+                $r['conferidos']++;
+                if (empty($candidatos[$l['id']])) { $r['sem_deposito']++; continue; }   // depósito não configurado aqui: não mexe
+                $achou = false;
+                $igual = false;
+                foreach ($candidatos[$l['id']] ?? [] as [$k, $o]) {
+                    $c = $lidos[$k][$o] ?? null;
+                    $t = is_string($c) ? @gzdecode($c) : false;
+                    if (!is_string($t)) continue;
+                    $achou = true;
+                    if ($esperado[$l['id']] !== null && hash('sha256', $t) === $esperado[$l['id']]) { $igual = true; break; }
+                }
+                if ($igual) { $limpar[] = (int)$l['id']; continue; }
+                $r[$achou ? 'divergentes' : 'ausentes']++;
+                $desmarcar[] = (int)$l['id'];
+                if ($log) $log("texto {$l['id']}: " . ($achou ? 'o armazenamento tem outro conteúdo' : 'não está no armazenamento') . '; a cópia do banco fica');
+            }
+            if ($aplicar && $limpar) {
+                $this->db->execute('update diztudo.acervo_arquivos set texto = null, texto_gz = null where id = any(?::bigint[]) and texto_armazenado',
+                    ['{' . implode(',', $limpar) . '}']);
+            }
+            if ($aplicar && $desmarcar) {
+                $this->db->execute('update diztudo.acervo_arquivos set texto_armazenado = false where id = any(?::bigint[])',
+                    ['{' . implode(',', $desmarcar) . '}']);
+            }
+            $r['limpos'] += count($limpar);
+        }
+        return $r;
+    }
+
     /** @param array<string, array{0:string,1:string}> $objetos @return array<string, true|\Throwable> */
     private static function umAUm(object $s3, array $objetos): array
     {

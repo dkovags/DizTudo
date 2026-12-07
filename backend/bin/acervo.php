@@ -404,6 +404,11 @@ switch ($cmd) {
         }
         $mig = $repo->migrarTextos(null, (int)$config->get('acervo.manutencao_segundos', 480), $log);
         if ($mig['migrados'] || $mig['falhas']) $log('textos para o armazenamento: ' . json_encode($mig));
+        // cópias no banco dos textos já conferidos no armazenamento (autorizada pelo Diego em 06/12/2026)
+        if ((bool)$config->get('acervo.limpar_textos', true)) {
+            $lt = $repo->limparTextos((int)$config->get('acervo.limpeza_segundos', 180), true, $log);
+            if ($lt['conferidos']) $log('limpeza dos textos: ' . json_encode($lt));
+        }
         try {
             $org = (new \DizTudo\Repository\OrgaosRepository($db))->preencher(2000);
             if ($org['lidos']) $log('órgãos e concursos: ' . json_encode($org));
@@ -427,6 +432,9 @@ switch ($cmd) {
         break;
     case 'textos':   // php bin/acervo.php textos [bancas] [segundos] – leva os textos antigos para o armazenamento na hora
         $log('textos para o armazenamento: ' . json_encode($repo->migrarTextos(($argv[2] ?? '') ?: null, (int)($argv[3] ?? 600), $log)));
+        break;
+    case 'limpar-textos':   // php bin/acervo.php limpar-textos [segundos] [--aplicar] – sem --aplicar, só confere e conta
+        $log('limpeza dos textos: ' . json_encode($repo->limparTextos((int)($argv[2] ?? 600), in_array('--aplicar', $argv, true), $log)));
         break;
     case 'backup':
         if (BackupService::dropbox($config, __DIR__ . '/../config') === null && BackupService::gdrive($config, __DIR__ . '/../config') === null) { $log('backup: nem Dropbox nem Drive configurados e autorizados'); break; }
