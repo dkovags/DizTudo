@@ -1,0 +1,29 @@
+name: Radar carga oficial MGI
+on:
+  push:
+    branches: [feature/radar-concursos]
+    paths:
+      - '.github/workflows/radar-carga-mgi.yml'
+      - 'backend/bin/radar_mgi*.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coleta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'openpyxl==3.1.5'
+      - run: python backend/bin/radar_mgi_carga.py radar-carga
+      - name: Preservar originais e manifesto temporariamente
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radar-mgi-carga
+          path: radar-carga/
+          if-no-files-found: error
+          retention-days: 30
