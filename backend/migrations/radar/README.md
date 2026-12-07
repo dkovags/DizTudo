@@ -53,3 +53,13 @@ Branch separada; não publicar sem validação. Nenhuma IA é chamada.
 - API de detalhe inclui versões de documentos; GET /radar/documentos/{id}?sha256=HASH recupera versão específica. Aceita XML, PDF e XLSX com verificação de integridade. Interface de seleção de versões ainda pendente.
 - Testes sintéticos em backend/tests/test_radar_mgi.py e workflow radar-validation.yml, sem credenciais. Ainda não confirmados neste ambiente.
 - DNS externo indisponível no ambiente atual: não houve download real da planilha MGI nem teste de PUT/GET S3. A criação do bucket foi confirmada; a coleta real, conferência do layout efetivo, associação das portarias e integração ponta a ponta continuam pendentes.
+
+
+## Primeira carga real MGI — 07/12/2026
+- GitHub Actions run 47771424507 / artifact 16039110706: três XLSX originais (2024, 2025, 2026), manifesto e extração JSON. Total 107251 bytes originais, 182 registros brutos.
+- Layout efetivo A:I: G=links DOU, H=área governamental, I=tipo de autorização. Cargos separados por linhas; se vagas agregadas, cada cargo fica sem vagas individuais e o total consta da evidência. Não somar totais repetidos. Datas não explícitas ficam nulas.
+- Branch Neon radar-validacao: 56 registros de certame/ato MGI, 56 referências documentais, 168 registros de cargos distintos (14 duplicados exatos eliminados), três originais com SHA-256 conferido no banco. Registros ainda sujeitos à curadoria; não são 56 concursos necessariamente ativos/pré-edital.
+- Armazenamento transitório no PostgreSQL de testes: tabela diztudo.radar_staging_originais, com original bytea (limite 1 MiB), manifesto e linhas JSONB; CHECK de SHA-256. O endpoint de download reconhece db-stage/sha256/<sha>.xlsx apenas para os registros de staging. Bucket definitivo ainda vazio; DNS externo indisponível neste ambiente.
+- Transferência para o bucket e conferência do hash de retorno necessárias antes de publicar; trocar referências de armazenamento somente após validação. Não promover staging nem dados históricos sem curadoria.
+- A execução pontual de staging (47771706721) exportou exclusivamente arquivos públicos e registros MGI já baixados, sem credenciais. Não é fluxo regular de produção.
+- Pendentes: download das portarias DOU vinculadas, PNCP histórico, identificação de editais já publicados, teste ponta a ponta do endpoint autenticado e configuração S3.
