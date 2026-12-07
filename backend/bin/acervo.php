@@ -78,27 +78,26 @@ foreach ($listaBancas as $b) if (!in_array($b, RegrasAcervo::BANCAS, true)) { $l
 // abrir a trava e qualquer conexão, para o processo filho não herdar nada. Cada banca tem a própria trava: se ela já está
 // rodando, o filho sai na hora.
 if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !== '1') {   // um filho nunca dispara outros
+    // cada disparo que o servidor recusar (limite de processos da conta, por exemplo) fica em acervo_disparo.log
+    $disparar = function (string $args, string $arqLog): void {
+        if (is_file($arqLog) && filesize($arqLog) > 2_000_000) rename($arqLog, "$arqLog.1");
+        $saida = [];
+        $codigo = 0;
+        exec('DIZTUDO_FILHO=1 nohup ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . " $args"
+            . ' >> ' . escapeshellarg($arqLog) . ' 2>&1 < /dev/null &', $saida, $codigo);
+        if ($codigo !== 0) @file_put_contents(__DIR__ . '/../acervo_disparo.log', date('Y-m-d H:i:s') . " disparo recusado ($codigo): $args\n", FILE_APPEND);
+    };
+    // backup e manutenção primeiro: com processos parados ocupando a conta, os últimos disparos são os que o servidor
+    // recusa, e foi assim que o backup ficou sem rodar desde 11h05 de 07/12 enquanto as bancas seguiam
+    $marcaBackup = __DIR__ . '/../acervo_backup_ativo.txt';
+    if (is_file($marcaBackup) && trim((string)file_get_contents($marcaBackup)) === '1') $disparar('backup', __DIR__ . '/../acervo_backup.log');
+    // manutenção em processo próprio (trava própria): textos antigos para o armazenamento e órgãos/concursos do catálogo,
+    // sem disputar tempo com a coleta das bancas
+    $disparar('manutencao', __DIR__ . '/../acervo_manutencao.log');
     $listaDisparo = __DIR__ . '/../acervo_disparar.txt';
     foreach (is_file($listaDisparo) ? array_filter(array_map('trim', file($listaDisparo))) : [] as $b) {
         if (!in_array($b, RegrasAcervo::BANCAS, true) || in_array($b, $listaBancas, true)) continue;
-        $logB = __DIR__ . "/../acervo_$b.log";
-        if (is_file($logB) && filesize($logB) > 2_000_000) rename($logB, "$logB.1");
-        exec('DIZTUDO_FILHO=1 nohup ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' trabalhar ' . escapeshellarg($b)
-            . ' >> ' . escapeshellarg($logB) . ' 2>&1 < /dev/null &');
-    }
-    // manutenção em processo próprio (trava própria): textos antigos para o armazenamento e órgãos/concursos do catálogo,
-    // sem disputar tempo com a coleta das bancas
-    $logM = __DIR__ . '/../acervo_manutencao.log';
-    if (is_file($logM) && filesize($logM) > 2_000_000) rename($logM, "$logM.1");
-    exec('DIZTUDO_FILHO=1 nohup ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' manutencao'
-        . ' >> ' . escapeshellarg($logM) . ' 2>&1 < /dev/null &');
-    // backup no Dropbox em processo próprio, ao lado da coleta (a marca é gravada a cada execução, se o backup estiver autorizado)
-    $marcaBackup = __DIR__ . '/../acervo_backup_ativo.txt';
-    if (is_file($marcaBackup) && trim((string)file_get_contents($marcaBackup)) === '1') {
-        $logB = __DIR__ . '/../acervo_backup.log';
-        if (is_file($logB) && filesize($logB) > 2_000_000) rename($logB, "$logB.1");
-        exec('DIZTUDO_FILHO=1 nohup ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' backup'
-            . ' >> ' . escapeshellarg($logB) . ' 2>&1 < /dev/null &');
+        $disparar('trabalhar ' . escapeshellarg($b), __DIR__ . "/../acervo_$b.log");
     }
 }
 // backup: a trava tem "geração" (acervo_backup_geracao.txt). Se o dono da trava parou e não dá para encerrá-lo (sem ps
