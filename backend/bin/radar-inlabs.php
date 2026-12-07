@@ -33,8 +33,8 @@ try {
             $url='https://inlabs.in.gov.br/';
             $cert=$db->one('insert into diztudo.radar_certames(chave,orgao,titulo) values (?,?,?) on conflict(chave) do update set atualizado_em=now() returning id',[$chave,$a['orgao'],$a['titulo']])['id'];
             $ato=$db->one('insert into diztudo.radar_atos(certame_id,fonte,identificador,versao,tipo,titulo,publicado_em,url,conteudo) values (?,?,?,?,?,?,?,?,cast(? as jsonb)) on conflict(fonte,identificador,versao) do update set coletado_em=now() returning id',[$cert,'INLABS',$id,$sha,$a['tipo'],$a['titulo'],$a['data'],$url,json_encode($a+['arquivo'=>$nome],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)])['id'];
-            // URL identifica o portal e o artigo por fragmento local de referência, não um link direto de download.
-            $ref=$url.'#artigo-'.rawurlencode($id);
+            // URL do portal de origem; arquivo e ID exatos ficam nos metadados do ato.
+            $ref=$url;
             $did=$db->one('insert into diztudo.radar_documentos(ato_id,url,nome,tipo) values (?,?,?,?) on conflict(ato_id,url) do update set nome=excluded.nome returning id',[$ato,$ref,$nome,'XML INLabs'])['id'];
             try {
                 $obj="radar/sha256/$sha.xml";
