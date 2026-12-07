@@ -109,8 +109,8 @@ final class Depositos
                     $r['falhas'][] = "$banca:1: o bloco $bloco do config.php aponta para outro endereço que o registro (vale o do config.php)";
                 continue;
             }
-            $db->execute('insert into diztudo.acervo_armazenamentos (banca, ordem, endpoint, regiao, bucket, chave, segredo, credencial, disparar, prioridade)
-                values (?, 1, ?, ?, ?, null, null, ?, ?, ?) on conflict do nothing',
+            $db->execute('insert into diztudo.acervo_armazenamentos (banca, ordem, endpoint, regiao, bucket, credencial, disparar, prioridade)
+                values (?, 1, ?, ?, ?, ?, ?, ?) on conflict do nothing',
                 [$banca, (string)$config->get("$bloco.endpoint"), (string)$config->get("$bloco.regiao", 'us-east-1'), (string)$config->get("$bloco.bucket", 'provas'),
                  "config:$bloco", in_array($banca, $proprias, true) ? 'true' : 'false', max(1, min(3, (int)($prio[$banca] ?? 1)))]);
             $r['registrados'][] = $banca;
