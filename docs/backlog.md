@@ -9,6 +9,11 @@
 > prioridade Alta/Média/Baixa/Por último, situação A fazer/Em andamento/Aguardando Diego/Feito, quem Claude/Diego, tipo
 > Pendência/Preocupação/Sugestão/Erro). Na inclusão, não informe `codigo`: o banco dá o próximo da série do tipo. Ao
 > alterar, some 1 em `versao` e grave `atualizado_em = now()`. Cite os itens pelo código.
+>
+> **Contexto entre sessões:** antes de começar, leia `admin.backlog_contexto` (mesmo banco; `where vigente`): regras,
+> ambiente, procedimentos, decisões e estado de cada frente, com código CT, sessão, commit e situação da implantação.
+> Ao terminar cada mudança, registre ali um CT novo (implantacao = pendente) e, depois de conferir a implantação,
+> marque implantado/aplicado com `implantado_em` e `conferido_por`. Instrução superada: `vigente = false`.
 
 Atualizado em 06/12/2026, 23h05 (Brasília). Versão editável: planilha "Backlog DizTudo" (https://claude.ai/artifact/QKbXfzcnWakcQmRF5V1mwM).
 
