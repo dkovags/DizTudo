@@ -197,6 +197,7 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
 $estruturaEditais = fn() => new \DizTudo\Application\EstruturaEditaisService(new \DizTudo\Repository\EditaisRepository($db), $repo,
     App::modelo($config, (int)$config->get('ia.editais_max_tokens', 32000)), (new \DizTudo\Repository\TaxonomiaRepository($db))->paraReconhecer(),
     (int)$config->get('ia.editais_diaria', 60), fn() => (new QuestoesRepository($db, $basesQ))->contarPedido());
+$separacao = fn() => new \DizTudo\Application\SeparacaoService(new \DizTudo\Repository\SeparacaoRepository($db), $repo, new ItensRepository($db, $basesQ));
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
     cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc(), oficiais: ['iades' => new ClienteIades(), 'ibgp' => new ClienteIbgp(), 'aocp' => new ClienteAocp(), 'fundatec' => new ClienteFundatec()]);
 $marca = __DIR__ . '/../acervo_catalogo.txt';
@@ -332,8 +333,10 @@ switch ($cmd) {
             if ($filaVazia) {
                 $travaQ = fopen(sys_get_temp_dir() . '/diztudo_questoes.lock', 'c');
                 if ($travaQ && flock($travaQ, LOCK_EX | LOCK_NB)) {
+                    $modeloIa = (string)$config->get('ia.provedor', 'gemini') . ':' . (string)$config->get('ia.modelo',
+                        $config->get('ia.provedor', 'gemini') === 'anthropic' ? 'claude-sonnet-5-5' : 'gemini-3.5-flash');
                     $cls = new ClassificacaoService(new QuestoesRepository($db, $basesQ), $repo, App::modelo($config), (int)$config->get('ia.classificacao_diaria', 400),
-                        new ItensRepository($db, $basesQ), $basesQ);
+                        new ItensRepository($db, $basesQ), $basesQ, $modeloIa);
                     $log('questões: ' . json_encode($cls->processar($log, 420), JSON_UNESCAPED_UNICODE));
                     $g = $cls->completarGabaritos(20);
                     if ($g) $log("questões: gabarito encontrado para $g cadernos");
@@ -415,6 +418,15 @@ switch ($cmd) {
             $log('órgãos e concursos: ' . $e->getMessage());
         }
         $backupsDados($log);
+        // primeira etapa da carga das questões (sem IA): separar os cadernos, conferir e marcar separado/revisar
+        if ((bool)$config->get('acervo.separar', true)) {
+            try {
+                $sep = $separacao()->processar($log, (int)$config->get('acervo.separacao_segundos', 180));
+                if ($sep['cadernos'] || $sep['falhas']) $log('separação: ' . json_encode($sep, JSON_UNESCAPED_UNICODE));
+            } catch (\Throwable $e) {
+                $log('separação: ' . $e->getMessage());
+            }
+        }
         // estrutura dos editais de abertura com a IA (todos os cargos de uma vez), os concursos mais recentes primeiro
         if ((bool)$config->get('ia.editais_em_massa', true)) {
             try {
@@ -431,6 +443,11 @@ switch ($cmd) {
         break;
     case 'textos':   // php bin/acervo.php textos [bancas] [segundos] – leva os textos antigos para o armazenamento na hora
         $log('textos para o armazenamento: ' . json_encode($repo->migrarTextos(($argv[2] ?? '') ?: null, (int)($argv[3] ?? 600), $log)));
+        break;
+    case 'separar':   // php bin/acervo.php separar [max] [segundos] [bancas] – separa cadernos na hora (sem IA) e mostra o relatório
+        $log('separação: ' . json_encode($separacao()->processar($log, (int)($argv[3] ?? 600), max(1, (int)($argv[2] ?? 400)),
+            ($argv[4] ?? '') !== '' ? explode(',', (string)$argv[4]) : null), JSON_UNESCAPED_UNICODE));
+        foreach ((new \DizTudo\Repository\SeparacaoRepository($db))->relatorio() as $l) $log('  ' . json_encode($l, JSON_UNESCAPED_UNICODE));
         break;
     case 'limpar-textos':   // php bin/acervo.php limpar-textos [segundos] [--aplicar] – sem --aplicar, só confere e conta
         $log('limpeza dos textos: ' . json_encode($repo->limparTextos((int)($argv[2] ?? 600), in_array('--aplicar', $argv, true), $log)));

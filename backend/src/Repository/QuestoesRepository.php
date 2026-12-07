@@ -26,14 +26,14 @@ final class QuestoesRepository
         if (!$bancas) return [];
         $lista = implode(', ', array_map(fn($b) => "'$b'", $bancas));
         return $this->db->query(
-            "select a.id, a.banca, a.evento, e.id as evento_id, e.concurso_id, k.data_prova, a.descricao, a.nome_arquivo, e.ano
+            "select a.id, a.banca, a.evento, e.id as evento_id, e.concurso_id, k.data_prova, a.descricao, a.nome_arquivo, e.ano, q.formato, q.nivel
                from diztudo.acervo_arquivos a
                join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
                join diztudo.concursos k on k.id = e.concurso_id
                join diztudo.fila_texto t on t.arquivo_id = a.id and t.situacao = 'extraido'
-               left join diztudo.fila_questoes q on q.arquivo_id = a.id
+               join diztudo.fila_questoes q on q.arquivo_id = a.id
              where a.banca in ($lista) and a.tipo = 'prova_objetiva'
-               and (q.arquivo_id is null or (q.situacao = 'pendente' and q.tentativas < 3))
+               and q.situacao = 'separado' and q.tentativas < 3   -- só depois da etapa de separação (SeparacaoService)
              order by e.ano desc nulls last, a.id desc limit ?", [$n]);
     }
 
@@ -56,21 +56,23 @@ final class QuestoesRepository
     {
         $concursoId = (int)$caderno['concurso_id'];
         $base->transaction(function () use ($base, $caderno, $questoes, $concursoId) {
-            $base->execute('insert into diztudo.cadernos (arquivo_id, banca, evento_id, concurso_id, ano, cargo_id, data_prova, taxonomia_versao)
-                values (?, ?, ?, ?, ?, ?, ?::date, ?)
+            $base->execute('insert into diztudo.cadernos (arquivo_id, banca, evento_id, concurso_id, ano, cargo_id, data_prova, taxonomia_versao, formato, nivel, modelo_ia)
+                values (?, ?, ?, ?, ?, ?, ?::date, ?, ?, ?, ?)
                 on conflict (arquivo_id) do update set banca = excluded.banca, evento_id = excluded.evento_id, concurso_id = excluded.concurso_id,
-                  ano = excluded.ano, cargo_id = excluded.cargo_id, data_prova = excluded.data_prova, taxonomia_versao = excluded.taxonomia_versao, gravado_em = now()',
+                  ano = excluded.ano, cargo_id = excluded.cargo_id, data_prova = excluded.data_prova, taxonomia_versao = excluded.taxonomia_versao,
+                  formato = excluded.formato, nivel = excluded.nivel, modelo_ia = excluded.modelo_ia, gravado_em = now()',
                 [$caderno['id'], $caderno['banca'], (int)$caderno['evento_id'], $concursoId, $caderno['ano'], $caderno['cargo_id'] ?? null,
-                 $caderno['data_prova'] ?? null, RegrasQuestoes::versaoTaxonomia()]);
+                 $caderno['data_prova'] ?? null, RegrasQuestoes::versaoTaxonomia(), $caderno['formato'] ?? null, $caderno['nivel'] ?? null,
+                 $caderno['modelo_ia'] ?? null]);
             $base->execute('delete from diztudo.questoes where arquivo_id = ?', [$caderno['id']]);
             foreach (array_chunk($questoes, 50) as $lote) {
                 $valores = [];
                 $params = [];
                 foreach ($lote as $q) {
-                    $valores[] = '(?, ?, ?, ?, ?, ?, ?)';
-                    array_push($params, $caderno['id'], $concursoId, $q['n'], $q['hash'], $q['disciplina'], $q['assunto'], $q['bloco'] ?? null);
+                    $valores[] = '(?, ?, ?, ?, ?, ?, ?, ?)';
+                    array_push($params, $caderno['id'], $concursoId, $q['n'], $q['hash'], $q['disciplina'], $q['assunto'], $q['bloco'] ?? null, $q['tipo'] ?? null);
                 }
-                $base->execute('insert into diztudo.questoes (arquivo_id, concurso_id, numero, hash, disciplina, assunto, bloco) values ' . implode(', ', $valores), $params);
+                $base->execute('insert into diztudo.questoes (arquivo_id, concurso_id, numero, hash, disciplina, assunto, bloco, tipo) values ' . implode(', ', $valores), $params);
             }
         });
         $resumo = $this->resumoDoConcurso($base, $concursoId);
@@ -176,9 +178,10 @@ final class QuestoesRepository
 
     public function falhou(string $id): void
     {
-        $this->db->execute("insert into diztudo.fila_questoes (arquivo_id, situacao, tentativas) values (?, 'pendente', 1)
+        // a falha é da classificação: o caderno continua separado até a terceira tentativa
+        $this->db->execute("insert into diztudo.fila_questoes (arquivo_id, situacao, tentativas) values (?, 'separado', 1)
             on conflict (arquivo_id) do update set tentativas = diztudo.fila_questoes.tentativas + 1, atualizado_em = now(),
-              situacao = case when diztudo.fila_questoes.tentativas + 1 >= 3 then 'falhou' else 'pendente' end", [$id]);
+              situacao = case when diztudo.fila_questoes.tentativas + 1 >= 3 then 'falhou' else 'separado' end", [$id]);
     }
 
     public function pedidosHoje(): int

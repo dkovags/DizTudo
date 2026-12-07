@@ -26,6 +26,7 @@ final class ClassificacaoService
         private readonly int $limiteDiario = 400,
         private readonly ?ItensRepository $itens = null,
         private readonly ?BasesQuestoes $bases = null,
+        private readonly ?string $modeloIa = null,   // provedor:modelo, gravado em cadernos.modelo_ia
     ) {
     }
 
@@ -46,6 +47,7 @@ final class ClassificacaoService
             $formato = null;
             $lista = $texto === null ? [] : RegrasQuestoes::separar((string)$c['banca'], $texto, $formato);
             $c['formato'] = $formato;
+            $c['modelo_ia'] = $this->modeloIa;
             if (count($lista) < RegrasQuestoes::MIN_QUESTOES) {
                 $this->questoes->marcar($id, 'sem_questoes');
                 $log("questões: caderno $id sem questões reconhecíveis (" . count($lista) . ')');
@@ -92,7 +94,7 @@ final class ClassificacaoService
             }
             try {
                 $this->questoes->gravar($c, array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'], 'assunto' => $q['assunto'],
-                    'bloco' => $q['bloco'] ?? null], $lista), $baseId, $base);
+                    'bloco' => $q['bloco'] ?? null, 'tipo' => $q['tipo'] ?? null], $lista), $baseId, $base);
             } catch (ErroBanco $e) {
                 $r['motivo'] = 'banco indisponível';
                 $log("questões: caderno $id não gravado: " . $e->getMessage());

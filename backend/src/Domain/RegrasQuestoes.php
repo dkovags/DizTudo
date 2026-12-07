@@ -239,6 +239,62 @@ final class RegrasQuestoes
         return $melhor;
     }
 
+    public const NIVEIS = ['fundamental', 'medio', 'superior'];
+
+    /**
+     * Nível do cargo do caderno: primeiro o que estiver escrito ("nível superior", "ensino médio") na descrição, no nome
+     * do arquivo ou na capa; depois o nome do cargo (analista, auditor, procurador... = superior; técnico, assistente,
+     * escrevente... = médio; auxiliar de serviços gerais, motorista... = fundamental). Sem certeza, null.
+     */
+    public static function nivel(string $descricao, string $nomeArquivo = '', string $capa = ''): ?string
+    {
+        foreach ([$descricao, str_replace(['_', '-'], ' ', $nomeArquivo), mb_substr($capa, 0, 3000)] as $t) {
+            $d = self::dobrarTexto($t);
+            if (preg_match('/\b(nivel|ensino|escolaridade)\s+(fundamental|medio|intermediario|superior)\b/u', $d, $m)) {
+                return ['fundamental' => 'fundamental', 'medio' => 'medio', 'intermediario' => 'medio', 'superior' => 'superior'][$m[2]];
+            }
+        }
+        $d = self::dobrarTexto($descricao . ' ' . str_replace(['_', '-'], ' ', $nomeArquivo));
+        if (preg_match('/\b(tecnic[oa] (de |em )?enfermagem|tecnic[oa]|assistente administrativ|agente administrativ|escrevente|escriturari|auxiliar administrativ|assistente tecnic|oficial administrativ|agente de policia|soldado)/u', $d)) {
+            return 'medio';
+        }
+        if (preg_match('/\b(analista|auditor|procurador|delegad|juiz|promotor|defensor|medic[oa]\b|engenheir|advogad|professor|contador|economista|psicolog|enfermeir|farmaceutic|nutricionista|odontolog|dentista|administrador|assistente social|arquitet|perit[oa]|especialista|pesquisador|consultor legislativo|bibliotecari|arquivista|estatistic|fisioterapeut|veterinari|diplomata|oficial de chancelaria)/u', $d)) {
+            return 'superior';
+        }
+        if (preg_match('/\b(auxiliar de servicos gerais|servicos gerais|motorista|gari|vigia|merendeir|zelador|porteiro|operador de maquina)/u', $d)) {
+            return 'fundamental';
+        }
+        return null;
+    }
+
+    /**
+     * Conferência da separação de um caderno, sem IA. Devolve os problemas encontrados; os que bloqueiam (numeração com
+     * buracos, alternativas incompletas, tipos misturados) mandam o caderno para revisão; os demais (gabarito ausente ou
+     * incompleto) só ficam anotados, porque o gabarito costuma sair depois.
+     * @param list<array{n:int, tipo?:string, alternativas?:list<string>}> $questoes
+     * @return array{problemas:list<string>, bloqueia:bool}
+     */
+    public static function conferir(array $questoes, string $formato, ?int $comGabarito = null): array
+    {
+        $p = [];
+        $n = count($questoes);
+        $nums = array_column($questoes, 'n');
+        if ($nums) {
+            $buracos = (max($nums) - min($nums) + 1) - count(array_unique($nums));
+            if ($buracos > 0) $p[] = "numeracao_com_buracos:$buracos";
+        }
+        $tipos = array_count_values(array_map(fn($q) => (string)($q['tipo'] ?? ''), $questoes));
+        $incompletas = $tipos['multipla'] ?? 0;
+        if ($incompletas > 0) $p[] = "alternativas_incompletas:$incompletas";
+        $m4 = $tipos['multipla_4'] ?? 0;
+        $m5 = $tipos['multipla_5'] ?? 0;
+        if ($m4 > 0 && $m5 > 0) $p[] = 'tipos_misturados:' . min($m4, $m5);
+        if ($comGabarito === 0) $p[] = 'sem_gabarito';
+        elseif ($comGabarito !== null && $comGabarito < $n) $p[] = 'gabarito_incompleto:' . ($n - $comGabarito);
+        $bloqueia = ($buracos ?? 0) > 0 || $incompletas > max(1, intdiv($n, 20)) || min($m4, $m5) > max(1, intdiv($n, 10));
+        return ['problemas' => $p, 'bloqueia' => $bloqueia];
+    }
+
     /** Tipo de uma questão de múltipla escolha pelo número de alternativas. */
     public static function tipoMultipla(int $alternativas): string
     {
