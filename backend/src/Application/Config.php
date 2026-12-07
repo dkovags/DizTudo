@@ -13,6 +13,9 @@ final class Config
     public static function carregar(string $arquivo): self
     {
         $base = is_file($arquivo) ? require $arquivo : [];
+        // credenciais dos armazenamentos do acervo, num arquivo próprio ao lado (migração 023; ver Infra\Armazenamento\Depositos)
+        $creds = dirname($arquivo) . '/armazenamentos.php';
+        if (is_array($base) && is_file($creds)) { $c = require $creds; if (is_array($c)) $base['armazenamentos_arquivo'] = $c; }
         $env = fn(string $k) => ($v = getenv($k)) === false ? null : $v;
         $sobrepor = [
             'db.driver' => $env('DIZTUDO_DB_DRIVER'),

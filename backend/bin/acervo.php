@@ -105,25 +105,25 @@ $trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup
 if (!flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); exit(0); }
 
 $config = Config::carregar(__DIR__ . '/../config/config.php');
-// Prioridade de CPU entre as tarefas (de 1 a 3; 3 = maior). Todas dividem a mesma cota de CPU da hospedagem, e a extração
-// dos PDFs (pdftotext, filho deste processo) herda a prioridade. Padrão: Cebraspe 3, FCC 2, demais bancas, backup e
-// manutenção 1; o processo principal (que pega pendências de qualquer banca) fica com 2. Ajustável em acervo.prioridades.
-if ($cmd !== 'operario' && function_exists('proc_nice')) {
-    $cfgPrio = $config->get('acervo.prioridades', []);
-    $prioridades = (is_array($cfgPrio) ? $cfgPrio : []) + ['cebraspe' => 3, 'fcc' => 2];
-    $p = $cmd === 'trabalhar' && $soBanca === null ? 2 : (int)($soBanca !== null && count($listaBancas) === 1 ? ($prioridades[$listaBancas[0]] ?? 1) : 1);
-    $p = max(1, min(3, $p));
-    if ($p < 3) @proc_nice((3 - $p) * 5);   // 3 → nice 0; 2 → 5; 1 → 10
-}
 $db = App::conectar($config);
 $repo = new AcervoRepository($db);
 // Armazenamento por banca (config.php e diztudo.acervo_armazenamentos): ver Depositos.
-['armazenamentos' => $armazenamentos, 'disparar' => $disparar] = Depositos::montar($config, $repo);
+['armazenamentos' => $armazenamentos, 'disparar' => $disparar, 'prioridades' => $prioridadesRegistro] = Depositos::montar($config, $repo);
 // Cebraspe, FCC e FGV têm o primeiro depósito no config.php (não no banco) e rodavam todas no processo principal: assim não
 // tinham prioridade própria nem chegavam à classificação das questões (que só a tarefa de uma banca faz). Agora também têm
 // tarefa própria; acervo.tarefas_proprias ajusta a lista.
 foreach ((array)$config->get('acervo.tarefas_proprias', ['cebraspe', 'fcc', 'fgv']) as $b) {
     if (in_array($b, RegrasAcervo::BANCAS, true) && isset($armazenamentos[$b])) $disparar[$b] = $b;
+}
+// Prioridade de CPU entre as tarefas (de 1 a 3; 3 = maior). Todas dividem a mesma cota de CPU da hospedagem, e a extração
+// dos PDFs (pdftotext, filho deste processo) herda a prioridade. Padrão: Cebraspe 3, FCC 2, demais bancas, backup e
+// manutenção 1; o processo principal (que pega pendências de qualquer banca) fica com 2. Vem do registro dos armazenamentos (coluna prioridade); acervo.prioridades no config.php sobrepõe.
+if ($cmd !== 'operario' && function_exists('proc_nice')) {
+    $cfgPrio = $config->get('acervo.prioridades', []);   // config.php sobrepõe o registro (acervo_armazenamentos.prioridade)
+    $prioridades = (is_array($cfgPrio) ? $cfgPrio : []) + $prioridadesRegistro + ['cebraspe' => 3, 'fcc' => 2];
+    $p = $cmd === 'trabalhar' && $soBanca === null ? 2 : (int)($soBanca !== null && count($listaBancas) === 1 ? ($prioridades[$listaBancas[0]] ?? 1) : 1);
+    $p = max(1, min(3, $p));
+    if ($p < 3) @proc_nice((3 - $p) * 5);   // 3 → nice 0; 2 → 5; 1 → 10
 }
 @file_put_contents(__DIR__ . '/../acervo_disparar.txt', implode("\n", array_values($disparar)));
 // Texto extraído (editais, provas e gabaritos) no armazenamento, ao lado do PDF; acervo.editais_no_armazenamento = false mantém os editais no banco.
@@ -390,9 +390,18 @@ switch ($cmd) {
     case 'rotacionar':   // php bin/acervo.php rotacionar – concursos fora da janela da base principal vão para a auxiliar
         $log('rotação: ' . json_encode((new BasesService($db, $basesQ))->rotacionar($log), JSON_UNESCAPED_UNICODE));
         break;
+    case 'depositos':   // php bin/acervo.php depositos – registro único dos armazenamentos (migração 023); a manutenção também roda
+        $o = Depositos::organizar($config, $db, $repo, __DIR__ . '/../config/armazenamentos.php', $log);
+        if (!$o['registrados'] && !$o['exportados'] && !$o['falhas']) $log('depósitos: nada a fazer');
+        break;
     case 'manutencao':   // disparado pelo despachante: textos antigos para o armazenamento e órgãos/concursos dos eventos novos
         $px = \DizTudo\Infra\Pdf\InstaladorPdftotext::padrao()->garantir();   // pdftotext do Xpdf em ~/bin (só se faltar)
         if ($px['situacao'] !== 'ja_instalado' && $px['situacao'] !== 'aguardando') $log('pdftotext: ' . json_encode($px, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        try {   // registro único dos armazenamentos: idempotente, só age quando há algo a registrar ou exportar
+            Depositos::organizar($config, $db, $repo, __DIR__ . '/../config/armazenamentos.php', $log);
+        } catch (\Throwable $e) {
+            $log('depósitos: ' . $e->getMessage());
+        }
         $mig = $repo->migrarTextos(null, (int)$config->get('acervo.manutencao_segundos', 480), $log);
         if ($mig['migrados'] || $mig['falhas']) $log('textos para o armazenamento: ' . json_encode($mig));
         try {

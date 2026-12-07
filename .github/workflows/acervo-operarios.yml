@@ -3,7 +3,8 @@
 # backup e manutenção continuam no cPanel. Enquanto um operário avisa que está vivo (tabela diztudo.operarios), a tarefa
 # da banca no cPanel não mexe na fila dela; quando o operário para, o cPanel volta a processar sozinho em até 20 minutos.
 #
-# Precisa do segredo DIZTUDO_CONFIG (Settings → Secrets and variables → Actions) com o conteúdo do config.php do servidor.
+# Precisa do segredo DIZTUDO_CONFIG (Settings → Secrets and variables → Actions) com o conteúdo do config.php do servidor
+# e, depois do registro único dos armazenamentos, de DIZTUDO_ARMAZENAMENTOS com o de config/armazenamentos.php.
 # Os logs deste repositório são públicos: o comando não imprime configuração, só nomes de arquivos e contagens.
 name: Operários do acervo
 
@@ -48,11 +49,14 @@ jobs:
       - name: Configuração
         env:
           DIZTUDO_CONFIG: ${{ secrets.DIZTUDO_CONFIG }}
+          DIZTUDO_ARMAZENAMENTOS: ${{ secrets.DIZTUDO_ARMAZENAMENTOS }}
         run: |
           test -n "$DIZTUDO_CONFIG" || { echo "falta o segredo DIZTUDO_CONFIG"; exit 1; }
           umask 077
           printf '%s' "$DIZTUDO_CONFIG" > backend/config/config.php
           php -l backend/config/config.php > /dev/null
+          # credenciais dos armazenamentos (config/armazenamentos.php do servidor), depois do registro único (migração 023)
+          if [ -n "$DIZTUDO_ARMAZENAMENTOS" ]; then printf '%s' "$DIZTUDO_ARMAZENAMENTOS" > backend/config/armazenamentos.php; php -l backend/config/armazenamentos.php > /dev/null; fi
       - name: Processar a fila de ${{ matrix.banca }}
         env:
           DIZTUDO_OPERARIO: github
@@ -60,4 +64,4 @@ jobs:
         run: php backend/bin/acervo.php operario ${{ matrix.banca }} $(( ${{ github.event.inputs.minutos || '50' }} * 60 ))
       - name: Limpar a configuração
         if: always()
-        run: rm -f backend/config/config.php
+        run: rm -f backend/config/config.php backend/config/armazenamentos.php

@@ -392,7 +392,7 @@ final class AcervoRepository
     public function armazenamentosDoBanco(): array
     {
         try {
-            return $this->db->query('select banca, ordem, endpoint, regiao, bucket, chave, segredo, disparar from diztudo.acervo_armazenamentos order by banca, ordem');
+            return $this->db->query('select * from diztudo.acervo_armazenamentos order by banca, ordem');
         } catch (\Throwable) {
             return [];   // tabela ainda não criada
         }
