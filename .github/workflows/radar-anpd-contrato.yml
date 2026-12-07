@@ -1,0 +1,52 @@
+name: Radar DizTudo ANPD contrato
+on:
+  push:
+    branches: [feature/radar-concursos]
+    paths: ['.github/workflows/radar-anpd-contrato.yml']
+permissions:
+  contents: read
+jobs:
+  coleta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import urllib.request,json,hashlib
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          out=Path('radar-anpd');out.mkdir()
+          manifest=[]
+          base='https://pncp.gov.br/api/pncp/v1/orgaos/44365866000171/contratos/2026/29/arquivos'
+          def get(url,limit):
+              with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Radar DizTudo/0.6'}),timeout=25) as r:
+                  if urlsplit(r.geturl()).netloc not in ('pncp.gov.br','www.gov.br'):raise ValueError('Destino inesperado')
+                  raw=r.read(limit+1)
+              if len(raw)>limit:raise ValueError('Arquivo excede limite')
+              return raw
+          try:
+              docs=json.loads(get(base,2*1024*1024))
+              if isinstance(docs,dict):docs=docs.get('data',[])
+              for d in docs[:30]:
+                  seq=d.get('sequencialDocumento')
+                  if not isinstance(seq,int) or seq<1:continue
+                  m={'url':base+'/'+str(seq),'nome':d.get('titulo','')}
+                  try:
+                      raw=get(m['url'],30*1024*1024)
+                      if not raw.startswith(b'%PDF-') or b'%%EOF' not in raw[-4096:]:raise ValueError('Anexo não PDF')
+                      sha=hashlib.sha256(raw).hexdigest()
+                      (out/(sha+'.pdf')).write_bytes(raw)
+                      m.update(estado='baixado',sha256=sha,bytes=len(raw))
+                  except Exception as e:m.update(estado='falha',erro=str(e))
+                  manifest.append(m)
+          except Exception as e:manifest.append({'url':base,'estado':'falha','erro':str(e)})
+          for m in manifest:print('RADAR_META:'+json.dumps(m,ensure_ascii=False))
+          (out/'manifesto.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
+          if not any(m.get('estado')=='baixado' for m in manifest):raise SystemExit(2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radar-anpd-contrato
+          path: radar-anpd/
+          retention-days: 30
