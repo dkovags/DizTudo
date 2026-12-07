@@ -209,6 +209,36 @@ final class RegrasQuestoes
         return $melhor;
     }
 
+    /**
+     * Sequência de questões de múltipla escolha: entre as sequências de números consecutivos, a que tem mais blocos com
+     * alternativas. Assim as instruções numeradas da capa ("01. Você recebeu...") e as linhas numeradas do texto
+     * (01, 02... na margem) não ganham das questões.
+     * @param list<array{0:int,1:int,2:int}> $cand [número, início, início do corpo] na ordem do texto
+     * @return list<int> índices de $cand
+     */
+    private static function sequenciaComAlternativas(string $t, array $cand): array
+    {
+        $temAlt = function (int $i, ?int $prox) use ($t, $cand): bool {
+            $bloco = substr($t, $cand[$i][2], ($prox === null ? strlen($t) : $cand[$prox][1]) - $cand[$i][2]);
+            return (bool)preg_match('/(^|\s)\(?[A-Ea-e]\)\s|\n[ \t]*\(?[A-E]\)\S/u', $bloco) || self::alternativasNaLinha($bloco) !== null;
+        };
+        $melhor = [];
+        $melhorNota = [-1, -1];
+        foreach ($cand as $i => [$inicio]) {
+            if ($inicio < 1 || $inicio > 200) continue;   // o mesmo número pode abrir sequências diferentes (linha do texto e questão)
+            $seq = [$i];
+            $esperado = $inicio + 1;
+            for ($j = $i + 1, $n = count($cand); $j < $n; $j++) {
+                if ($cand[$j][0] === $esperado) { $seq[] = $j; $esperado++; }
+            }
+            $comAlt = 0;
+            foreach ($seq as $k => $idx) if ($temAlt($idx, $seq[$k + 1] ?? null)) $comAlt++;
+            $nota = [$comAlt, count($seq)];
+            if ($nota > $melhorNota) { $melhor = $seq; $melhorNota = $nota; }
+        }
+        return $melhor;
+    }
+
     /** Tipo de uma questão de múltipla escolha pelo número de alternativas. */
     public static function tipoMultipla(int $alternativas): string
     {
@@ -274,7 +304,7 @@ final class RegrasQuestoes
         $linhas = explode("\n", $t);
         $conta = array_count_values(array_filter(array_map('trim', $linhas), fn($l) => $l !== '' && mb_strlen($l) < 120));
         // array_count_values transforma "4" em chave inteira: (string) antes do preg_match (strict_types)
-        $repetidas = array_filter($conta, fn($n, $l) => $n >= 3 && !preg_match('/^\d{1,3}$|^\(?[A-E]\)/u', (string)$l), ARRAY_FILTER_USE_BOTH);
+        $repetidas = array_filter($conta, fn($n, $l) => $n >= 3 && !preg_match('/^\d{1,3}$|^\(?[A-Ea-e]\)|^[A-E] \S/u', (string)$l), ARRAY_FILTER_USE_BOTH);
         $linhas = array_filter($linhas, fn($l) => !isset($repetidas[trim($l)]) && !preg_match('/^\s*(espa[çc]o livre|rascunho)\s*$/iu', $l));
         return trim((string)preg_replace("/\n{3,}/", "\n\n", implode("\n", $linhas)));
     }
@@ -318,9 +348,9 @@ final class RegrasQuestoes
      */
     public static function separarMultipla(string $t): array
     {
-        preg_match_all('/(?:^|\n)[ \t]*(?:Quest[ãa]o[ \t]*)?(\d{1,3})[ \t]*(?:[\.\)–-][ \t]+|\n)/u', $t, $m, PREG_OFFSET_CAPTURE);
-        $inicios = array_map(fn($k) => [(int)$m[1][$k][0], $m[0][$k][1], $m[0][$k][1] + strlen($m[0][$k][0])],
-            self::sequencia(array_map(fn($x) => (int)$x[0], $m[1])));
+        preg_match_all('/(?:^|\n)[ \t]*(?:(?i:quest[ãa]o)[ \t]*)?(\d{1,3})(?:[ \t]*(?:[\.\)–-][ \t]+|(?=\n))|[ \t]+(?=[\p{Lu}“"‘\'(\[]))/u', $t, $m, PREG_OFFSET_CAPTURE);
+        $cand = array_map(fn($k) => [(int)$m[1][$k][0], $m[0][$k][1], $m[0][$k][1] + strlen($m[0][$k][0])], array_keys($m[1]));
+        $inicios = array_map(fn($k) => $cand[$k], self::sequenciaComAlternativas($t, $cand));
         $itens = [];
         $antes = substr($t, 0, $inicios[0][1] ?? 0);
         $secao = self::secao($antes);
@@ -328,7 +358,7 @@ final class RegrasQuestoes
         foreach ($inicios as $i => [$n, $ini, $corpo]) {
             $fim = $inicios[$i + 1][1] ?? strlen($t);
             $bloco = substr($t, $corpo, $fim - $corpo);
-            if (!preg_match('/(^|\s)\(?[AaBb]\)\s/u', $bloco) && !self::alternativasNaLinha($bloco)) continue;   // sem alternativas: não é questão
+            if (!preg_match('/(^|\s)\(?[AaBb]\)\s|\n[ \t]*\(?[AB]\)\S/u', $bloco) && !self::alternativasNaLinha($bloco)) continue;   // sem alternativas: não é questão
             // o título de seção da próxima questão costuma vir no fim deste bloco
             $proxSecao = self::secao($bloco, true);
             $corpoQ = $proxSecao !== '' ? mb_substr($bloco, 0, max(0, mb_strrpos($bloco, $proxSecao) ?: mb_strlen($bloco))) : $bloco;
@@ -345,9 +375,45 @@ final class RegrasQuestoes
     private static function alternativas(string $q): array
     {
         $partes = preg_split('/(?:^|\n|\s)\(?([A-E])\)\s+/u', $q, -1, PREG_SPLIT_DELIM_CAPTURE);
+        // "a)" em minúsculas (IBFC), só no começo da linha, para não pegar "alínea a)" no meio do enunciado
+        if (count($partes) < 5) {
+            $min = preg_split('/(?:^|\n)[ \t]*\(?([a-e])\)\s+/u', $q, -1, PREG_SPLIT_DELIM_CAPTURE);
+            if (count($min) >= 5) {
+                // duas colunas na mesma linha ("a) ... c) ..."): depois da primeira "a)" no começo da linha, também no meio
+                $ini = strlen($min[0]);
+                $resto = preg_split('/(?:^|\s)\(?([a-e])\)\s+/u', substr($q, $ini), -1, PREG_SPLIT_DELIM_CAPTURE);
+                $letras = [];
+                for ($i = 1; $i < count($resto); $i += 2) $letras[] = $resto[$i];
+                $partes = count($letras) === count(array_unique($letras)) && count($letras) > (count($min) - 1) / 2 ? array_merge([$min[0]], array_slice($resto, 1)) : $min;
+                for ($i = 1; $i < count($partes); $i += 2) $partes[$i] = strtoupper($partes[$i]);
+            }
+        }
+        // "A)texto" sem espaço depois do parêntese (fórmulas, símbolos), só no começo da linha
+        if (count($partes) < 5) {
+            $junto = preg_split('/(?:^|\n)[ \t]*\(?([A-E])\)[ \t]*/u', $q, -1, PREG_SPLIT_DELIM_CAPTURE);
+            if (count($junto) >= 7) $partes = $junto;
+        }
         // sem "(A)" nem "A)": a Cebraspe de múltipla escolha escreve "A texto" no começo da linha
         if (count($partes) < 5 && ($naLinha = self::alternativasNaLinha($q)) !== null) $partes = $naLinha;
         $enunciado = self::uma_linha(array_shift($partes));
+        // alternativas em duas colunas chegam fora de ordem (A, C, B, D): ordena pela letra quando não se repetem
+        $pares = [];
+        for ($i = 0; $i + 1 < count($partes); $i += 2) $pares[] = [$partes[$i], $partes[$i + 1]];
+        $letras = array_column($pares, 0);
+        $ordenadas = $letras;
+        sort($ordenadas);
+        $semRepetir = count($letras) === count(array_unique($letras));
+        if ($semRepetir && $ordenadas !== $letras) {
+            // a última alternativa da ordem do texto é a que leva o resto (texto-base da próxima)
+            $ultimo = array_pop($pares);
+            $sp = preg_split("/\n\s*\n/", $ultimo[1], 2);
+            $sobra = $sp[1] ?? '';
+            $pares[] = [$ultimo[0], $sp[0]];
+            usort($pares, fn($a, $b) => strcmp($a[0], $b[0]));
+            $partes = [];
+            foreach ($pares as [$l, $txt]) array_push($partes, $l, $txt);
+            if ($sobra !== '') $partes[count($partes) - 1] .= "\n\n" . $sobra;
+        }
         $alts = [];
         $resto = '';
         for ($i = 0; $i + 1 < count($partes); $i += 2) {

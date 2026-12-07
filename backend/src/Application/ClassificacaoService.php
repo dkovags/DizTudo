@@ -43,7 +43,9 @@ final class ClassificacaoService
             if ($destino === null) { $log("questões: caderno $id sem base configurada ({$c['banca']}, {$c['ano']})"); continue; }
             [$baseId, $base] = $destino;
             $texto = $this->acervo->texto($id);
-            $lista = $texto === null ? [] : RegrasQuestoes::separar((string)$c['banca'], $texto);
+            $formato = null;
+            $lista = $texto === null ? [] : RegrasQuestoes::separar((string)$c['banca'], $texto, $formato);
+            $c['formato'] = $formato;
             if (count($lista) < RegrasQuestoes::MIN_QUESTOES) {
                 $this->questoes->marcar($id, 'sem_questoes');
                 $log("questões: caderno $id sem questões reconhecíveis (" . count($lista) . ')');
@@ -139,7 +141,9 @@ final class ClassificacaoService
         }
         $pares = [];
         foreach ($secoes as $fonte => $lista) {
-            $pares[$fonte] = $lista ? (RegrasQuestoes::parearGabarito((string)($caderno['descricao'] ?? ''), $numeros, $caderno['banca'] === 'cebraspe', $lista) ?? []) : [];
+            // certo/errado pelo formato detectado no caderno (antes, pela banca: errava a Cebraspe de múltipla escolha e a Quadrix de certo/errado)
+            $ce = ($caderno['formato'] ?? null) !== null ? $caderno['formato'] === 'certo_errado' : $caderno['banca'] === 'cebraspe';
+            $pares[$fonte] = $lista ? (RegrasQuestoes::parearGabarito((string)($caderno['descricao'] ?? ''), $numeros, $ce, $lista) ?? []) : [];
         }
         return RegrasQuestoes::combinarGabaritos($numeros, $pares);
     }
@@ -151,7 +155,9 @@ final class ClassificacaoService
         $feitos = 0;
         foreach ($this->itens->semGabarito($n) as $c) {
             $texto = $this->acervo->texto((string)$c['id']);
-            $numeros = $texto === null ? [] : array_column(RegrasQuestoes::separar((string)$c['banca'], $texto), 'n');
+            $formato = null;
+            $numeros = $texto === null ? [] : array_column(RegrasQuestoes::separar((string)$c['banca'], $texto, $formato), 'n');
+            $c['formato'] = $formato;
             $resp = $numeros ? $this->gabarito($c, $numeros) : [];
             $this->itens->definirGabarito((string)$c['id'], $resp, $c['questoes_base'] ?? null);
             if ($resp) $feitos++;

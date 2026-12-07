@@ -37,7 +37,7 @@ final class CadernoService
         }
         $nomes = RegrasQuestoes::assuntos()[$f['disciplina']] ?? [];
         $questoes = array_map(fn($q) => [
-            'id' => (string)$q['id'], 'tipo' => $q['banca'] === 'cebraspe' ? 'CE' : 'ME',
+            'id' => (string)$q['id'], 'tipo' => (json_decode((string)$q['alternativas'], true) ?: []) === [] ? 'CE' : 'ME',   // sem alternativas: certo ou errado
             'enunciado' => $q['enunciado'], 'alternativas' => json_decode((string)$q['alternativas'], true) ?: [],
             'contexto' => $q['contexto'], 'base' => $q['base'], 'gabarito' => $q['gabarito'],
             'concurso' => $q['concurso'], 'ano' => $q['ano'] !== null ? (int)$q['ano'] : null,

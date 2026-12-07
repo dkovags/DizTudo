@@ -569,6 +569,43 @@ $qsF = RQb::separar('fgv', $cadFgv);
 igual(RQb::blocos($cadFgv, $qsF), [1 => 'basicos', 2 => 'basicos', 3 => 'especificos', 4 => 'especificos'], 'bloco pelos títulos dentro do caderno (a frase das instruções não conta)');
 igual(RQb::blocos("1 Item sem título.\n\n2 Outro item.", RQb::separar('cebraspe', "1 Item sem título.\n\n2 Outro item."), '051_AEB_24_CB2_01.pdf'), [1 => 'basicos', 2 => 'basicos'],
     'sem título no caderno, vale o bloco do arquivo');
+// formato e separadores das demais bancas (amostras reais de 07/12/2026, resumidas)
+$alt4 = "\n(A) um\n(B) dois\n(C) três\n(D) quatro\n";
+$capaNum = "01. Você recebeu do fiscal o material.\n02. Verifique se o material está em ordem.\n03. Marque com caneta azul.\n\n";
+$cad = $capaNum;
+for ($i = 1; $i <= 12; $i++) $cad .= "QUESTÃO " . sprintf('%02d', $i) . " – Enunciado da questão $i?" . $alt4 . "\n";
+$fmt = null;
+$qs = RQb::separar('consulplan', $cad, $fmt);
+igual([$fmt, count($qs), $qs[0]['n'], $qs[0]['tipo'], $qs[11]['enunciado']], ['multipla', 12, 1, 'multipla_4', 'Enunciado da questão 12?'],
+    'múltipla: "QUESTÃO 01 –" em maiúsculas, e as instruções numeradas da capa não ganham das questões');
+$ce = "-- CONHECIMENTOS ESPECÍFICOS --\n\nJulgue os itens a seguir.\n\n";
+for ($i = 51; $i <= 62; $i++) $ce .= "$i O item número $i afirma algo sobre o tema.\n\n";
+$qs = RQb::separar('cebraspe', $ce, $fmt);
+igual([$fmt, count($qs), $qs[0]['n'], end($qs)['n'], $qs[0]['tipo']], ['certo_errado', 12, 51, 62, 'certo_errado'], 'certo/errado: numeração que começa em 51 (conhecimentos específicos)');
+$ceb = '';
+for ($i = 1; $i <= 4; $i++) $ceb .= "Questão $i\n<COD>\n\nAssinale a opção correta sobre o tema $i.\n\nA primeira opção.\n\nB segunda opção.\n\nC terceira opção.\n\nD quarta opção.\n\n";
+$qs = RQb::separar('cebraspe', $ceb, $fmt);
+igual([$fmt, count($qs), $qs[2]['alternativas'][1] ?? null, $qs[2]['tipo']], ['multipla', 4, 'segunda opção.', 'multipla_4'], 'Cebraspe de múltipla escolha: alternativas "A texto" sem parênteses');
+$ibfc = '';
+for ($i = 1; $i <= 4; $i++) $ibfc .= "$i) Enunciado $i da prova:\n\na) Estrelas c) Sol\n\nb) Lua d) Terra\n\n";
+$qs = RQb::separar('ibfc', $ibfc);
+igual([count($qs), $qs[0]['alternativas']], [4, ['Estrelas', 'Lua', 'Sol', 'Terra']], 'alternativas minúsculas em duas colunas voltam à ordem das letras');
+$aocp = "Texto 1\n";
+for ($i = 1; $i <= 5; $i++) $aocp .= ($i === 3 ? "7\n" : '') . sprintf('%02d', $i) . " " . ($i === 4 ? '“Citação” no enunciado' : "Enunciado $i") . "\n(A) a\n(B) b\n(C) c\n(D) d\n(E) e\n";
+$qs = RQb::separar('aocp', $aocp);
+igual([count($qs), array_column($qs, 'n'), $qs[0]['tipo']], [5, [1, 2, 3, 4, 5], 'multipla_5'], 'número seguido de espaço ("01 Enunciado"), número de página na linha de cima e enunciado com aspas');
+$colado = '';
+for ($i = 1; $i <= 3; $i++) $colado .= "QUESTÃO $i – Qual fórmula?\n\nA)P Q\n\nB)Q P\n\nC)P P\n\nD)Q Q\n\nE)P\n\n";
+$qs = RQb::separar('fundatec', $colado);
+igual([count($qs), count($qs[0]['alternativas'])], [3, 5], 'alternativas coladas no parêntese ("A)P Q")');
+$capaCE = "Marque o campo designado com o código C, caso julgue o item CERTO; ou o campo designado com o código E, caso julgue o item ERRADO.\n\n";
+$qs = RQb::separar('quadrix', $capaCE . "1 Primeiro item a julgar.\n\n2 Segundo item.\n\n3 Terceiro item.\n", $fmt);
+igual([$fmt, count($qs)], ['certo_errado', 3], 'certo/errado pela instrução da capa, em qualquer banca');
+$jul = "Julgue os itens abaixo:\nI. um\nII. dois\nEstá correto o que se afirma em:\n";
+$cadJ = '';
+for ($i = 1; $i <= 4; $i++) $cadJ .= "QUESTÃO $i\n$jul(A) I\n(B) II\n(C) I e II\n(D) nenhum\n(E) todos\n\n";
+RQb::separar('ibgp', $cadJ, $fmt);
+igual($fmt, 'multipla', '"julgue os itens" em questão de múltipla escolha não vira certo/errado');
 $tax = ['por' => ['nome' => 'Língua Portuguesa', 'apelidos' => ['portugues']], 'civ' => ['nome' => 'Direito Civil', 'apelidos' => []],
     'pcv' => ['nome' => 'Direito Processual Civil', 'apelidos' => ['processo civil']], 'inf' => ['nome' => 'Informática', 'apelidos' => ['nocoes de informatica']],
     'leg' => ['nome' => 'Legislação específica do órgão', 'apelidos' => ['legislacao', 'regimento interno']]];
