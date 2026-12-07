@@ -1,0 +1,23 @@
+name: Radar validation
+on:
+  push:
+    branches: [feature/radar-concursos]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'openpyxl==3.1.5'
+      - run: python -m unittest discover -s backend/tests -p test_radar_mgi.py
+      - run: |
+          php -l backend/bin/radar-mgi.php
+          php -l backend/bin/radar-inlabs.php
+          php -l backend/src/Controller/RadarController.php
+          php -l backend/src/Infra/Radar/Inlabs.php
