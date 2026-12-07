@@ -138,7 +138,7 @@ Três etapas, cada uma com sua fila:
    O relatório por banca vem de `SeparacaoRepository::relatorio()`. Investigar as bancas com muitos `revisar` ou `sem_questoes` olhando a coluna `problemas`.
 2. **Ajustar os separadores (SG0032)** com amostras reais. Para pegar um texto, use o caminho `<objeto do documento>.txt.gz` no armazenamento da banca do documento. Código em `backend/src/Domain/RegrasQuestoes.php`: `separar`, `formato`, `separarMultipla`, `separarCertoErrado`, `alternativas`, `alternativasNaLinha`, `sequencia`, `sequenciaComAlternativas` e `conferir`. Cada caso novo ganha um teste em `backend/tests/rodar.php`.
    - Limitações conhecidas: colunas fora de ordem na extração (Quadrix) e PDF digitalizado (IADES, que depende de OCR, SG0014).
-3. **Taxonomia (PD0022, aguardando o Diego).** Está na planilha https://claude.ai/artifact/QkihijDFFEBpaLTdaAwy9q:
+3. **Taxonomia (PD0022).** Atualização de 07/12/2026, 20h30: homologada no banco de preparação; o estado atual e o plano da carga estão em `docs/taxonomia-passagem.md`, que substitui este item. Histórico: estava na planilha https://claude.ai/artifact/QkihijDFFEBpaLTdaAwy9q:
    - aba Disciplinas: 93 propostas, com colunas de Decisão e Observação;
    - aba Assuntos: primeira versão rasa, de 256 linhas.
 
