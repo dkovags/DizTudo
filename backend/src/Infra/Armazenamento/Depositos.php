@@ -138,7 +138,7 @@ final class Depositos
             $c = $novo[(string)$a['banca']][(int)$a['ordem']];
             try {
                 $s3 = new ClienteS3((string)$a['endpoint'], (string)$a['regiao'], $c['chave'], $c['segredo'], (string)$a['bucket']);
-                $obj = $db->one('select objeto from diztudo.acervo_arquivos where banca = ? and deposito = ? and objeto is not null and pdf_status = \'guardado\' limit 1',
+                $obj = $db->one('select objeto from diztudo.documentos where banca = ? and deposito = ? limit 1',
                     [(string)$a['banca'], (int)$a['ordem']])['objeto'] ?? null;
                 if ($obj === null) { $obj = '_conferencia/' . (string)$a['banca'] . '.txt'; $s3->guardar($obj, 'ok ' . date('c'), 'text/plain'); }
                 if (!$s3->existe((string)$obj)) throw new \RuntimeException('objeto de conferência não encontrado');

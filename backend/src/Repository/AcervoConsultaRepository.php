@@ -47,11 +47,12 @@ final class AcervoConsultaRepository
                  count(a.id) filter (where a.tipo like 'gabarito%') as gabaritos,
                  count(a.id) filter (where a.tipo = 'edital_abertura') as editais,
                  max(a.data_arquivo) as ultima,
-                 (array_agg(a.id order by a.data_arquivo desc nulls last) filter (where a.tipo = 'edital_abertura' and a.status = 'extraido'))[1] as edital_id,
+                 (array_agg(a.id order by a.data_arquivo desc nulls last) filter (where a.tipo = 'edital_abertura' and t.situacao = 'extraido'))[1] as edital_id,
                  (array_agg(a.url order by a.data_arquivo desc nulls last) filter (where a.tipo = 'edital_abertura'))[1] as edital_url,
                  string_agg(distinct a.descricao, ' || ') filter (where a.tipo = 'prova_objetiva') as cargos
                from diztudo.acervo_eventos e
                left join diztudo.acervo_arquivos a on a.banca = e.banca and a.evento = e.codigo
+               left join diztudo.fila_texto t on t.arquivo_id = a.id
                where true $filtroEv
                group by e.banca, e.codigo, e.nome, e.ano, e.fase, e.organizadora)
              select * from ev where $situacao $filtroCargo

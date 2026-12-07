@@ -36,9 +36,11 @@ foreach (["create schema diztudo",
     "create table diztudo.acervo_eventos (banca text, codigo text, nome text, nome_abreviado text, cargos text, ano int, primary key (banca, codigo))",
     "create table diztudo.acervo_arquivos (id bigint primary key, banca text, evento text, tipo text, categoria text, descricao text, status text,
         questoes_status text, questoes smallint, questoes_tentativas smallint not null default 0, gabarito_tentado_em timestamptz,
-        texto text, texto_gz bytea, texto_armazenado boolean not null default false, objeto text, deposito smallint, data_arquivo timestamptz)",
+        nome_arquivo text, url text, pdf_status text, pdf_tentativas int default 0, tentativas int default 0, erro text, objeto text, deposito smallint,
+        bytes bigint, sha256 text, paginas int, texto text, texto_gz bytea, texto_armazenado boolean not null default false, extraido_em timestamptz,
+        data_arquivo timestamptz)",
     "create table diztudo.acervo_uso_ia (dia date primary key, pedidos int not null default 0)"] as $sql) $central->execute($sql);
-foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '021_estrutura_editais.sql', '025_incidencia_por_concurso.sql', '028_views_resumo.sql'] as $m) $aplicar($central, $m);
+foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '021_estrutura_editais.sql', '025_incidencia_por_concurso.sql', '028_views_resumo.sql', '030_documentos_e_filas.sql'] as $m) $aplicar($central, $m);
 $central->execute("update diztudo.questoes_bases set situacao = 'cheia' where id not in ('cebraspe', 'cebraspe_antigas')");
 foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql', 'bancas/005_concurso_e_busca.sql', 'bancas/006_gabarito_preliminar_e_discursivas.sql'] as $m) $aplicar($base, $m);
 
@@ -100,7 +102,7 @@ $a->execute("update diztudo.questoes_texto t set gabarito = 'B', gabarito_fonte 
 $ir->definirGabarito('3', [2 => ['gabarito' => 'X', 'gabarito_fonte' => 'definitivo', 'gabarito_preliminar' => 'B']], 'cebraspe');
 igual2($a->one("select t.gabarito, t.gabarito_fonte, t.gabarito_preliminar from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id
     where q.arquivo_id = 3 and q.numero = 2"), ['gabarito' => 'X', 'gabarito_fonte' => 'definitivo', 'gabarito_preliminar' => 'B'], 'gabarito: preliminar B, anulada no definitivo (X)');
-$central->execute("update diztudo.acervo_arquivos set gabarito_tentado_em = null where id = 3");
+$central->execute("update diztudo.fila_questoes set gabarito_tentado_em = null where arquivo_id = 3");
 $a->execute("update diztudo.questoes_texto t set gabarito = 'C', gabarito_fonte = 'definitivo' from diztudo.questoes q where q.id = t.questao_id and q.arquivo_id = 3 and q.numero = 2");
 
 // discursivas: gravação, uma vez por concurso, padrão de resposta ligado pelo número
@@ -143,7 +145,7 @@ igual2((int)$central->one("select sum(concursos) as n from diztudo.mv_incidencia
 igual2($inc['blocos'], [['bloco' => 'basicos', 'n' => 6], ['bloco' => 'especificos', 'n' => 3]], 'incidência por bloco (view materializada)');
 igual2($qr->incidencia('cebraspe', null, null, 'especificos')['linhas'][0]['disciplina'] ?? null, 'adm', 'incidência filtrada por bloco');
 igual2(array_map(fn($x) => round($x, 2), $qr->pesosAssuntos('cebraspe', 'por', null)), ['p01' => 1.0], 'pesos dos assuntos pela view materializada');
-igual2($central->one("select questoes_base from diztudo.acervo_arquivos where id = 1")['questoes_base'], 'cebraspe_antigas', 'central sabe a base de cada caderno');
+igual2($central->one("select base as questoes_base from diztudo.fila_questoes where arquivo_id = 1")["questoes_base"], 'cebraspe_antigas', 'central sabe a base de cada caderno');
 
 $cand = $ir->candidatas('cebraspe', 'con', null, null, 10);
 igual2([count($cand), $cand[0]['freq'] ?? null, $cand[0]['ano'] ?? null, str_starts_with($cand[0]['id'] ?? '', 'cebraspe:')], [1, 3, 2024, true], 'candidatas pelo central: uma por família, 3 concursos, a mais recente');
@@ -196,6 +198,7 @@ $ia = new class($respostaIa) implements \DizTudo\Infra\Ia\Modelo {
 };
 $central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status, texto) values
     (91, 'cebraspe', 'E24', 'edital_abertura', 'edital', 'extraido', ?), (92, 'cebraspe', 'E17', 'edital_abertura', 'edital', 'extraido', 'curto')", [str_repeat('Conteúdo programático. ', 300)]);
+$central->execute("select diztudo.sincronizar_filas()");   // as filas leem o estado das colunas antigas, como na implantação
 $svc = new \DizTudo\Application\EstruturaEditaisService($er, new \DizTudo\Repository\AcervoRepository($central), $ia, $tx->paraReconhecer(), 60);
 $rEd = $svc->processar(fn() => null);
 igual2([$rEd['editais'], $rEd['cargos'], $rEd['sem_estrutura'], $rEd['falhas'], $ia->pedidos], [1, 2, 1, 0, 1], 'extração em massa: 2 cargos de um edital, edital curto sem pedido');
@@ -233,7 +236,7 @@ igual2((int)$a->one('select count(*) as n from diztudo.questoes where concurso_i
 igual2((int)$b->one('select count(*) as n from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id where q.concurso_id = ?', [$ev['E17']])['n'], 3, 'rotação: textos na auxiliar');
 igual2($fam($b, 'E17', 'con'), $famAntes, 'rotação: família preservada');
 igual2($b->one("select bloco from diztudo.questoes where concurso_id = ? and disciplina = 'adm'", [$ev['E17']])['bloco'], 'especificos', 'rotação: bloco preservado');
-igual2($central->one("select questoes_base from diztudo.acervo_arquivos where id = 2")['questoes_base'], 'cebraspe_antigas', 'rotação: central aponta para a auxiliar');
+igual2($central->one("select base as questoes_base from diztudo.fila_questoes where arquivo_id = 2")['questoes_base'], 'cebraspe_antigas', 'rotação: central aponta para a auxiliar');
 $cand2 = $ir->candidatas('cebraspe', 'con', null, null, 10);
 igual2([count($cand2), $cand2[0]['freq'] ?? null], [1, 3], 'depois da rotação, a família continua com 3 concursos');
 igual2((int)$a->one('select count(*) as n from diztudo.textos_base')['n'], 1, 'rotação: texto-base usado por 2024 ficou na principal');

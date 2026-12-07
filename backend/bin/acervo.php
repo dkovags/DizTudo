@@ -351,10 +351,6 @@ switch ($cmd) {
                     file_put_contents($marcaBases, date('Y-m-d') . ' ' . trim(preg_replace('/^\S+/', '', $feito)));
                 }
             }
-            if ($soBanca === 'cebraspe') {   // uma tarefa só converte os textos antigos para o formato compactado, aos poucos
-                $c = $repo->compactarAntigos(400);
-                if ($c) $log("textos compactados: $c");
-            }
             // textos antigos da banca para o armazenamento, aos poucos (cada um conferido antes de marcar)
             $mig = $repo->migrarTextos($soBanca, (int)$config->get('acervo.migracao_segundos', 120), $log);
             if ($mig['migrados'] || $mig['falhas']) $log("textos para o armazenamento ($soBanca): " . json_encode($mig));

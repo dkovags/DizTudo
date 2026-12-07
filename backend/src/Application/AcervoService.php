@@ -394,7 +394,26 @@ final class AcervoService
                 $itens[$id]['sha'] = hash('sha256', $b);
             }
             $passo('banco');
-            // 4. PDFs no armazenamento, em paralelo por depósito
+            // 4. o mesmo conteúdo já guardado (mesmo sha256 em outro concurso ou banca): liga ao documento, sem gravar de novo
+            $existentes = $this->acervo->documentosPorSha(array_values(array_map(fn($it) => $it['sha'], array_filter($itens, fn($it) => $it['querPdf']))));
+            $ligar = [];
+            $textoPronto = [];
+            foreach ($itens as $id => $it) {
+                $id = (string)$id;
+                $doc = $it['querPdf'] ? ($existentes[$it['sha']] ?? null) : null;
+                if ($doc === null) continue;
+                $ligar[$id] = (string)$doc['id'];
+                $itens[$id]['querPdf'] = false;
+                $itens[$id]['objeto'] = (string)$doc['objeto'];
+                $itens[$id]['deposito'] = (int)$doc['deposito'];
+                $itens[$id]['documento_banca'] = (string)$doc['banca'];
+                if ($it['querTexto'] && in_array($doc['texto_armazenado'], [true, 't', 'true', '1'], true)) { $itens[$id]['querTexto'] = false; $textoPronto[] = $id; }
+            }
+            $this->acervo->ligarDocumentos($ligar);
+            $this->acervo->textosJaExtraidos($textoPronto);
+            $r['pdfs'] += count($ligar);
+            $r['textos'] += count($textoPronto);
+            // 5. PDFs no armazenamento, em paralelo por depósito
             $porDeposito = [];
             foreach ($itens as $id => $it) {
                 $id = (string)$id;
@@ -421,7 +440,8 @@ final class AcervoService
                 foreach ($objs as $id => $o) {
                     $id = (string)$id;
                     if (($res[$o] ?? null) === true) {
-                        $guardados[] = ['id' => (string)$id, 'objeto' => $o, 'bytes' => strlen($itens[$id]['bytes']), 'sha256' => $itens[$id]['sha'], 'deposito' => $itens[$id]['deposito']];
+                        $guardados[] = ['id' => (string)$id, 'objeto' => $o, 'bytes' => strlen($itens[$id]['bytes']), 'sha256' => $itens[$id]['sha'],
+                            'deposito' => $itens[$id]['deposito'], 'banca' => (string)$itens[$id]['a']['banca']];
                         continue;
                     }
                     $erro = $res[$o] instanceof \Throwable ? $res[$o]->getMessage() : 'falha ao guardar';
@@ -436,7 +456,7 @@ final class AcervoService
             $this->acervo->gravarPdfs($guardados);
             $r['pdfs'] += count($guardados);
             $passo('banco');
-            // 5. extração (em sequência: usa o processador) e textos em lote
+            // 6. extração (em sequência: usa o processador) e textos em lote
             $textos = [];
             foreach ($itens as $id => $it) {
                 $id = (string)$id;
@@ -446,7 +466,8 @@ final class AcervoService
                     if (mb_strlen($t['texto']) < 50) throw new \RuntimeException('PDF sem texto (provavelmente digitalizado)');
                     $textos[] = ['id' => (string)$id, 'texto' => $t['texto'], 'paginas' => $t['paginas'], 'bytes' => strlen($it['bytes']), 'sha256' => $it['sha'],
                         'banca' => (string)$it['a']['banca'], 'tipo' => $it['a']['tipo'] ?? null,
-                        'objeto' => $it['objeto'] ?? ($it['a']['objeto'] ?? null), 'deposito' => (int)($it['deposito'] ?? ($it['a']['deposito'] ?? 1))];
+                        'objeto' => $it['objeto'] ?? ($it['a']['objeto'] ?? null), 'deposito' => (int)($it['deposito'] ?? ($it['a']['deposito'] ?? 1)),
+                        'documento_banca' => $it['documento_banca'] ?? ($it['a']['documento_banca'] ?? (string)$it['a']['banca'])];
                 } catch (\Throwable $e) {
                     $this->acervo->registrarFalha((string)$id, $e->getMessage());
                     $log("falha ao extrair {$it['a']['evento']}/{$it['a']['nome_arquivo']}: " . $e->getMessage());
