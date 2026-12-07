@@ -1,6 +1,6 @@
 # Backlog do DizTudo
 
-Atualizado em 06/12/2026, 21h45 (Brasília). Versão editável: planilha "Backlog DizTudo" (https://claude.ai/artifact/QKbXfzcnWakcQmRF5V1mwM).
+Atualizado em 06/12/2026, 22h15 (Brasília). Versão editável: planilha "Backlog DizTudo" (https://claude.ai/artifact/QKbXfzcnWakcQmRF5V1mwM).
 
 Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em andamento, aguardando Diego ou feito · **Tipo** pendência, preocupação ou sugestão.
 
@@ -15,6 +15,8 @@ Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em anda
 | Tempo de espera maior na extração dos editais | A fazer | Claude | Editais | Preocupação | 3 de 11 editais falharam com "a IA não respondeu" (resposta longa). Ritmo atual: ~6 editais por hora. |
 | Classificação de questões com fatia de tempo própria | A fazer | Claude | Questões | Sugestão | Hoje só roda quando a fila de PDFs da banca esvazia; o piloto (FGV e Cebraspe) segue sem cadernos. |
 | Trocar as credenciais expostas no chat | Aguardando Diego | Diego | Segurança | Preocupação | Chave da API do Neon, banco central e bases, Gemini, chaves S3, Dropbox, login do Google e segredo do cliente do Drive. Fazer depois que tudo estiver estável. |
+| Incidência por concurso agrupado, não por evento | A fazer | Claude | Banco | Preocupação | `acervo_incidencia` e `mv_incidencia_ano` contam por `evento_id`; no agregador cada evento é um cargo, então um concurso com 10 cargos conta 10 vezes. Passar a contar por `concurso_id`, como as famílias. |
+| Preencher o cargo de cada caderno (`cadernos.cargo_id`) | A fazer | Claude | Questões | Pendência | A coluna existe nas bases e `RegrasOrgaos::cargoDoCaderno` está pronta, mas a classificação não chama. Sem isso não há incidência por cargo. |
 
 ## Prioridade média
 
@@ -32,6 +34,10 @@ Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em anda
 | Usar a incidência no plano de estudos | A fazer | Claude | Interface | Sugestão | |
 | Estender os assuntos a outras disciplinas e bancas | A fazer | Claude | Questões | Sugestão | Hoje só português, constitucional e administrativo têm assuntos; agora é por linhas na tabela `assuntos`. |
 | Testes automáticos no GitHub (CI) | A fazer | Claude | Qualidade | Sugestão | Rodar os testes de unidade e integração a cada commit. |
+| Ligar o edital ao concurso agrupado (`edital_cargos.concurso_id`) | A fazer | Claude | Banco | Sugestão | Hoje `edital_cargos` aponta só para `evento_id`; com `concurso_id`, edital, cargos e provas do mesmo concurso ficam juntos. |
+| Levar a data da prova para o concurso (`concursos.data_prova`) | A fazer | Claude | Banco | Sugestão | A extração dos editais já grava `data_prova` em `edital_extracoes`. Resolve também o item de data de aplicação. |
+| `acervo_arquivos` ligado a `acervo_eventos.id` com chave estrangeira | A fazer | Claude | Banco | Sugestão | Hoje a ligação é por banca + código (texto). Usar `evento_id` e o `id` como chave principal de `acervo_eventos`. Fazer junto com a virada de documentos e filas. |
+| Papel só de leitura para relatórios e consultas | A fazer | Claude | Segurança | Sugestão | Hoje tudo usa `diztudo_api`, que também grava. O relatório horário e as consultas de conferência usariam o papel de leitura. |
 
 ## Prioridade baixa
 
@@ -45,6 +51,12 @@ Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em anda
 | UFG pelo site do Instituto Verbena | A fazer | Claude | Coleta | Pendência | Hoje a UFG vem só do agregador. |
 | Cofre de senhas (Bitwarden) | Aguardando Diego | Diego | Segurança | Sugestão | Para guardar a chave privada do config.php e as credenciais. |
 | Limpar o que sobrou do SplitApp no projeto `diztudo` | Aguardando Diego | Diego | Banco | Pendência | Schema `splitapp`, papel `splitapp_api` e extensão `dblink`. Só com pedido explícito. |
+| Tirar a cópia dos tópicos em JSON (`edital_conteudos.topicos`) | A fazer | Claude | Banco | Sugestão | Os tópicos ficam também em `edital_topicos`. Apagar o JSON depois que a tela ler a tabela nova. |
+| Renomear `edital_blocos.cargo_id` para `edital_cargo_id` | A fazer | Claude | Banco | Sugestão | Hoje `cargo_id` em `edital_blocos` aponta para `edital_cargos`, e em `edital_cargos` aponta para `cargos`. |
+| Datas de criação e alteração nas tabelas que não têm | A fazer | Claude | Banco | Sugestão | Ajudam a auditoria e permitiriam um backup diferencial de verdade no futuro. |
+| Apagar as tabelas antigas e vazias do banco central | Aguardando Diego | Diego | Banco | Pendência | `acervo_questoes`, `acervo_itens` e `acervo_bases`, sem uso desde a separação das bases. Precisa de autorização. |
+| Limpeza periódica do histórico de backups | A fazer | Claude | Banco | Sugestão | Apagar de `backup_execucoes` o que tiver mais de 90 dias, pela manutenção. |
+| Revisão dos órgãos agrupados pelos apelidos | A fazer | Claude | Banco | Pendência | Conferir uma amostra das junções de órgãos e concursos e corrigir as erradas com `OrgaosRepository::mesclar`. |
 
 ## Por último
 
