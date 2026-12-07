@@ -45,3 +45,9 @@ Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em anda
 | UFG pelo site do Instituto Verbena | A fazer | Claude | Coleta | Pendência | Hoje a UFG vem só do agregador. |
 | Cofre de senhas (Bitwarden) | Aguardando Diego | Diego | Segurança | Sugestão | Para guardar a chave privada do config.php e as credenciais. |
 | Limpar o que sobrou do SplitApp no projeto `diztudo` | Aguardando Diego | Diego | Banco | Pendência | Schema `splitapp`, papel `splitapp_api` e extensão `dblink`. Só com pedido explícito. |
+
+## Por último
+
+| Item | Situação | Quem | Área | Tipo | Detalhes |
+|---|---|---|---|---|---|
+| Tornar o repositório do GitHub privado | A fazer | Claude | Segurança | Sugestão | Só quando os operários do GitHub Actions não forem mais necessários (privado tem 2.000 min/mês; eles usam ~3.600 min/dia). Antes: levar a interface para o cPanel (diztudo.kovags.com servido pela hospedagem, sem GitHub Pages) e configurar chave de implantação no cPanel. Histórico do Git conferido em 06/12: sem segredos. |
