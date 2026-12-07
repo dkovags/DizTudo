@@ -63,3 +63,11 @@ Branch separada; não publicar sem validação. Nenhuma IA é chamada.
 - Transferência para o bucket e conferência do hash de retorno necessárias antes de publicar; trocar referências de armazenamento somente após validação. Não promover staging nem dados históricos sem curadoria.
 - A execução pontual de staging (47771706721) exportou exclusivamente arquivos públicos e registros MGI já baixados, sem credenciais. Não é fluxo regular de produção.
 - Pendentes: download das portarias DOU vinculadas, PNCP histórico, identificação de editais já publicados, teste ponta a ponta do endpoint autenticado e configuração S3.
+
+## Segunda carga — 07/12/2026
+- 31 URLs distintas DOU vinculadas a 56 atos MGI; 55 datas de assinatura extraídas do título e mantidas em conteudo.data_ato, sem confundir com publicação.
+- Run 47773252438: 31 HTTP 404 DOU, três HTTP 503 PNCP (contratos, dispensa, inexigibilidade; piloto de 01/12/2026). Nenhum novo arquivo obtido; não contabilizar como sucesso de coleta.
+- Run 47773577847: duas tentativas de PDF da Biblioteca Digital MGI retornaram HTTP 403. Não contornar bloqueios. Manifestos disponíveis nos artefatos dos workflows.
+- Inclusão curada em staging de autorizações BCB e RFB com 5 cargos e 316 vagas (fonte oficial MGI), resolução BCB 583 e banca FGV para Auditor/Técnico, conforme portal BCB. Links de evidência presentes, originais ainda pendentes; não afirmar contratação assinada.
+- Decreto 13.176 registra publicação de editais IBAMA, ICMBio e SUSEP; atos de edital publicado incluídos, preservando histórico. Aplicar filtro de situação na interface ainda pendente.
+- Nenhuma alteração em produção, bucket definitivo ainda não recebeu arquivos.
