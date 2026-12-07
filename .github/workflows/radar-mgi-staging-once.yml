@@ -1,0 +1,44 @@
+name: Radar bootstrap staging MGI
+on:
+  push:
+    branches: [feature/radar-concursos]
+    paths:
+      - '.github/workflows/radar-mgi-staging-once.yml'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        year: [2024, 2025, 2026]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: radar-mgi-carga
+          run-id: 47771424507
+          github-token: ${{ github.token }}
+          path: lote
+      - name: Exportar lote oficial verificado para staging isolado
+        env:
+          YEAR: ${{ matrix.year }}
+        run: |
+          python - <<'PY'
+          import os, json, base64, hashlib
+          from pathlib import Path
+          y=int(os.environ['YEAR'])
+          p=Path('lote')
+          m=next(x for x in json.loads((p/'manifesto.json').read_text()) if x['ano']==y)
+          raw=(p/f'mgi-{y}.xlsx').read_bytes()
+          rows=json.loads((p/f'mgi-{y}.json').read_text())
+          assert len(raw)<=1024*1024 and hashlib.sha256(raw).hexdigest()==m['sha256']==rows['sha256']
+          assert len(rows['linhas'])==m['cargos']
+          print('RADAR_META:'+json.dumps(m,ensure_ascii=False,separators=(',',':')))
+          b=base64.b64encode(raw).decode()
+          for i in range(0,len(b),2048):
+              print('RADAR_BYTES:'+str(i//2048)+':'+b[i:i+2048])
+          for row in rows['linhas']:
+              print('RADAR_ROW:'+json.dumps(row,ensure_ascii=False,separators=(',',':')))
+          PY
