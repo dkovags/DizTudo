@@ -1,0 +1,23 @@
+name: Radar DizTudo carga nacional
+on:
+  push:
+    branches: [feature/radar-concursos]
+    paths:
+      - '.github/workflows/radar-nacional.yml'
+      - 'backend/bin/radar_nacional.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coleta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 backend/bin/radar_nacional.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radar-nacional
+          path: radar-nacional/
+          retention-days: 30
