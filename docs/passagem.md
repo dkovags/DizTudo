@@ -22,7 +22,7 @@ DizTudo é uma plataforma pessoal de estudo para concursos públicos do Diego Ko
 
 ## 2. Regras permanentes do Diego (obrigatórias)
 
-1. Nunca usar travessão (—). Só meia-risca (–).
+1. Nunca usar travessão (o traço longo). Só meia-risca (–).
 2. Escrever em português.
 3. Toda alteração de código precisa chegar ao portal para ele testar. Commit no GitHub e o Diego implanta no cPanel em: Controle de Versão do Git → diztudo → Atualizar do remoto → Implementar comprometimento de HEAD. Para conferir: `curl -s https://kovags.com/api/diztudo/versao`, que devolve o commit no ar.
 4. Segredos fora do Git e nunca repetidos no chat. Não digitar senhas nem strings de conexão por ele.
