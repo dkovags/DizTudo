@@ -52,6 +52,12 @@ use DizTudo\Repository\QuestoesRepository;
 use DizTudo\Repository\ItensRepository;
 
 $cmd = $argv[1] ?? 'resumo';
+// backup dos PDFs em duas janelas por dia (9h e 21h, hora do servidor), cada uma até acabar o que falta ou até 4 horas;
+// os backups dos dados do banco seguem na manutenção (6 em 6 horas, diário, semanal)
+const BACKUP_HORAS = [9, 21];
+const BACKUP_SEGUNDOS = 4 * 3600;
+$janelaBackup = date('Y-m-d') . ' ' . date('G') . 'h';
+$marcaJanela = __DIR__ . '/../acervo_backup_janela.txt';
 $log = fn(string $m) => print(date('Y-m-d H:i:s') . " $m\n");
 if ($cmd === 'chaves-config') {   // par de chaves do backup cifrado do config.php: a privada aparece só aqui, uma vez
     $k = \DizTudo\Application\BackupDadosService::gerarChaves();
@@ -90,7 +96,8 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
     // backup e manutenção primeiro: com processos parados ocupando a conta, os últimos disparos são os que o servidor
     // recusa, e foi assim que o backup ficou sem rodar desde 11h05 de 07/12 enquanto as bancas seguiam
     $marcaBackup = __DIR__ . '/../acervo_backup_ativo.txt';
-    if (is_file($marcaBackup) && trim((string)file_get_contents($marcaBackup)) === '1') $disparar('backup', __DIR__ . '/../acervo_backup.log');
+    $naJanela = in_array((int)date('G'), BACKUP_HORAS, true) && trim((string)@file_get_contents($marcaJanela)) !== $janelaBackup;
+    if ($naJanela && is_file($marcaBackup) && trim((string)file_get_contents($marcaBackup)) === '1') $disparar('backup', __DIR__ . '/../acervo_backup.log');
     // manutenção em processo próprio (trava própria): textos antigos para o armazenamento e órgãos/concursos do catálogo,
     // sem disputar tempo com a coleta das bancas
     $disparar('manutencao', __DIR__ . '/../acervo_manutencao.log');
@@ -101,7 +108,7 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
     }
 }
 // backup: a trava tem "geração" (acervo_backup_geracao.txt). Se o dono da trava parou e não dá para encerrá-lo (sem ps
-// ou sem permissão, como no CageFS do cPanel), passados 30 minutos da hora gravada nela a geração avança e a rodada segue
+// ou sem permissão, como no CageFS do cPanel), passada a janela e mais 30 minutos da hora gravada nela a geração avança e a rodada segue
 // numa trava nova; o processo parado fica sem efeito.
 $geracaoBackup = __DIR__ . '/../acervo_backup_geracao.txt';
 $nomeTrava = fn() => sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'manutencao'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : ''))
@@ -109,7 +116,7 @@ $nomeTrava = fn() => sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['
 $trava = fopen($nomeTrava(), 'c+');
 if (!flock($trava, LOCK_EX | LOCK_NB) && $cmd === 'backup') {
     $desde = (int)stream_get_contents($trava, 20, 0);
-    if ($desde > 0 && time() - $desde > 1800) {
+    if ($desde > 0 && time() - $desde > BACKUP_SEGUNDOS + 1800) {
         $g = (int)@file_get_contents($geracaoBackup) + 1;
         @file_put_contents($geracaoBackup, (string)$g);
         $log('trava do backup presa desde ' . date('d/m H:i', $desde) . "; segue na geração $g");
@@ -120,8 +127,8 @@ if (!flock($trava, LOCK_EX | LOCK_NB)) {
     // trava presa: um processo do mesmo comando (e da mesma banca) rodando há mais de 3 horas está parado (uma conexão que
     // nunca respondeu, por exemplo) e impede todos os seguintes. Ele é encerrado e a trava, retomada. Uma rodada normal
     // dura minutos. Sem ps ou sem permissão, segue como antes.
-    // o backup tem limite de tempo próprio (cerca de 9 minutos): 30 minutos já é processo parado
-    $presos = processosPresos($cmd . ($soBanca ? " $soBanca" : ''), $cmd === 'backup' ? 1800 : 3 * 3600);
+    // o backup tem limite de tempo próprio (a janela, até 4 horas): meia hora além dela já é processo parado
+    $presos = processosPresos($cmd . ($soBanca ? " $soBanca" : ''), $cmd === 'backup' ? BACKUP_SEGUNDOS + 1800 : 3 * 3600);
     foreach ($presos as [$pid, $seg]) {
         $morto = function_exists('posix_kill') ? @posix_kill($pid, 9) : (@exec('kill -9 ' . (int)$pid) !== false);
         $log("trava presa: processo $pid (" . intdiv($seg, 60) . ' min) ' . ($morto ? 'encerrado' : 'não pôde ser encerrado'));
@@ -511,7 +518,8 @@ switch ($cmd) {
         break;
     case 'backup':
         if (BackupService::dropbox($config, __DIR__ . '/../config') === null && BackupService::gdrive($config, __DIR__ . '/../config') === null) { $log('backup: nem Dropbox nem Drive configurados e autorizados'); break; }
-        $res = $backup((int)($argv[2] ?? $config->get('backup_dropbox.segundos_processo', 540)));
+        $res = $backup((int)($argv[2] ?? BACKUP_SEGUNDOS));
+        if (!isset($res['trava'])) @file_put_contents($marcaJanela, $janelaBackup);   // janela concluída: não dispara de novo nesta hora
         // cada rodada fica no histórico (backup_execucoes, tarefa "pdfs"): parada, falta de autorização ou trava ocupada
         // aparecem ali, sem precisar do log do servidor
         $ruim = isset($res['trava']) || is_string($res['gdrive'] ?? null) || !empty($res['gdrive']['parou']) || !empty($res['dropbox']['parou']);
