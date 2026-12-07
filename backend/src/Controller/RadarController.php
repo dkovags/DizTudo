@@ -33,16 +33,25 @@ final class RadarController
             $a['documentos']=$this->db->query('select id,nome,tipo,url,estado,sha256,bytes,coletado_em from diztudo.radar_documentos where ato_id=? order by id',[$a['id']]);
             $a['cargos']=$this->db->query('select cargo,area,especialidade,escolaridade,localidade,vagas,cadastro_reserva,remuneracao,jornada,evidencia,confiabilidade,documento_id from diztudo.radar_cargos where ato_id=? order by cargo',[$a['id']]);
         }
+        unset($a);
+        foreach($atos as &$a) foreach($a['documentos'] as &$d) {
+            $d['versoes']=$this->db->query('select sha256,bytes,coletado_em from diztudo.radar_versoes_documentais where documento_id=? order by coletado_em desc',[$d['id']]);
+        }
+        unset($a,$d);
         return Response::json(['certame'=>$cert,'atos'=>$atos]);
     }
     public function documento(Request $r,Contexto $c): Response
     {
         $id=$r->rota['id']??'';
-        if(!ctype_digit($id)||!($d=$this->db->one("select objeto,sha256 from diztudo.radar_documentos where id=? and estado='armazenado'",[$id]))) throw HttpException::naoEncontrado('Documento ainda não armazenado');
+        $sha=(string)($r->query['sha256']??'');
+        if(!ctype_digit($id)||($sha!==''&&!preg_match('/^[a-f0-9]{64}$/D',$sha))) throw HttpException::naoEncontrado('Documento inválido');
+        $d=$sha===''?$this->db->one("select objeto,sha256 from diztudo.radar_documentos where id=? and estado='armazenado'",[$id]):$this->db->one('select objeto,sha256 from diztudo.radar_versoes_documentais where documento_id=? and sha256=?',[$id,$sha]);
+        if(!$d) throw HttpException::naoEncontrado('Documento ainda não armazenado');
         $bytes=AcervoRadar::abrir($this->config)->ler($d['objeto']);
         if(!hash_equals($d['sha256'],hash('sha256',$bytes))) throw new \RuntimeException('Documento não confere');
-        $ext=str_ends_with($d['objeto'],'.xml')?'xml':'pdf';
-        $resp=Response::binario($bytes,$ext==='xml'?'application/xml':'application/pdf');
+        $ext=pathinfo($d['objeto'],PATHINFO_EXTENSION);
+        $mime=match($ext){'xml'=>'application/xml','xlsx'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','pdf'=>'application/pdf',default=>throw new \RuntimeException('Formato não suportado')};
+        $resp=Response::binario($bytes,$mime);
         $resp->cabecalhos['X-Content-Type-Options']='nosniff';
         $resp->cabecalhos['Content-Disposition']='attachment; filename="radar-'.$id.'.'.$ext.'"';
         return $resp;
