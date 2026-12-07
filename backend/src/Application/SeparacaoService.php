@@ -5,6 +5,7 @@ namespace DizTudo\Application;
 
 use DizTudo\Domain\RegrasOrgaos;
 use DizTudo\Domain\RegrasQuestoes;
+use DizTudo\Domain\RegrasPacotes;
 use DizTudo\Repository\AcervoRepository;
 use DizTudo\Repository\ItensRepository;
 use DizTudo\Repository\SeparacaoRepository;
@@ -34,6 +35,21 @@ final class SeparacaoService
             $id = (string)$c['id'];
             try {
                 $texto = $this->acervo->texto($id);
+                if (RegrasPacotes::ehPacote((string)$c['nome_arquivo'], $texto)) {
+                    $problemas = ['pacote_zip_pendente'];
+                    if ($texto !== null) {
+                        try {
+                            $partes = RegrasPacotes::desmembrar($texto);
+                            $problemas[] = 'pdfs_no_pacote:' . count($partes);
+                        } catch (\InvalidArgumentException) {
+                            $problemas[] = 'pacote_sem_marcadores_validos';
+                        }
+                    }
+                    $this->fila->registrar($id, 'revisar', null, null, 0, $problemas, null);
+                    $r['cadernos']++;
+                    $r['revisar']++;
+                    continue;
+                }
                 $formato = null;
                 $lista = $texto === null ? [] : RegrasQuestoes::separar((string)$c['banca'], $texto, $formato);
                 $r['cadernos']++;
