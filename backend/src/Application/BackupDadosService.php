@@ -79,6 +79,8 @@ final class BackupDadosService
                     unset($csv);
                     if ($cifrar) $gz = sodium_crypto_box_seal($gz, (string)base64_decode($chavePublicaB64, true));
                     $this->drive->enviar("{$this->raiz}/$pasta/$id/$tabela.csv.gz" . ($cifrar ? '.cifrado' : ''), $gz);
+                    // cópia aberta de antes da cifra (06/12): vai para a lixeira do Drive
+                    if ($cifrar) { try { $this->drive->lixeira("{$this->raiz}/$pasta/$id/$tabela.csv.gz"); } catch (\Throwable) {} }
                     $r['tabelas']++;
                     $r['linhas'] += $linhas;
                     $r['bytes'] += strlen($gz);
