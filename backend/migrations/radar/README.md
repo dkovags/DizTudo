@@ -71,3 +71,9 @@ Branch separada; não publicar sem validação. Nenhuma IA é chamada.
 - Inclusão curada em staging de autorizações BCB e RFB com 5 cargos e 316 vagas (fonte oficial MGI), resolução BCB 583 e banca FGV para Auditor/Técnico, conforme portal BCB. Links de evidência presentes, originais ainda pendentes; não afirmar contratação assinada.
 - Decreto 13.176 registra publicação de editais IBAMA, ICMBio e SUSEP; atos de edital publicado incluídos, preservando histórico. Aplicar filtro de situação na interface ainda pendente.
 - Nenhuma alteração em produção, bucket definitivo ainda não recebeu arquivos.
+
+## Terceira carga — RFB e situação de certames (07/12/2026)
+- Run 47774523331 / artifact 16038733788: quatro PDFs originais do portal da RFB (Portarias Sucor 56 e 57/2026, conteúdos programáticos provisórios para Auditor-Fiscal retificado e Analista-Tributário). 712877 bytes; todos persistidos no staging PostgreSQL de validação e vinculados aos atos, com SHA-256 verificado.
+- RFB: atos de levantamento de mercado, comissão, GT, autorização de contratação direta FGV e conteúdo provisório adicionados. Não confundir autorização da contratação com contrato assinado. CGU: edital publicado em 09/10/2026 conforme portal institucional.
+- Migração 002_situacao.sql aplicada apenas em radar-validacao: 4 editais publicados, 3 indícios pré-edital recentes, 51 situações a verificar. A janela de 180 dias é uma heurística e não confirma que não existe edital; atos terminais prevalecem conservadoramente até curadoria. API aceita filtro situacao e retorna última evidência; atualização visual ainda pendente.
+- Acumulado: 58 registros de certame, 69 atos, 173 cargos, 129 referências documentais e 7 originais íntegros (820128 bytes). Produção intacta; Object Storage ainda não recebeu arquivos. A API de staging passou a reconhecer PDF e XLSX, mas teste HTTP autenticado ainda pendente.
