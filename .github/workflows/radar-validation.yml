@@ -21,3 +21,5 @@ jobs:
           php -l backend/bin/radar-inlabs.php
           php -l backend/src/Controller/RadarController.php
           php -l backend/src/Infra/Radar/Inlabs.php
+
+      - run: node --input-type=module --check < js/ui/radar.js
