@@ -152,8 +152,8 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
         $sn = (new \DizTudo\Infra\Backup\SnapshotNeon($chaveNeon))->tirar($agora);
         $log('snapshot do Neon: ' . json_encode($sn));
         try { $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values ('snapshot', ?, ?::jsonb)",
-            [array_filter($sn, fn($v) => $v !== 'ok') ? 'falhou' : 'ok', json_encode($sn)]); } catch (\Throwable) {}
-        if (!array_filter($sn, fn($v) => $v !== 'ok')) @file_put_contents($marcaSnap, $hoje);
+            [array_filter($sn, fn($v) => !str_starts_with($v, 'ok')) ? 'falhou' : 'ok', json_encode($sn)]); } catch (\Throwable) {}
+        @file_put_contents($marcaSnap, $hoje);   // uma tentativa por dia; falhas ficam no histórico (backup_execucoes)
     }
     $drive = BackupService::gdrive($config, __DIR__ . '/../config');
     if ($drive === null) return;

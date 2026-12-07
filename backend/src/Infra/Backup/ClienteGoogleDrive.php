@@ -50,7 +50,8 @@ final class ClienteGoogleDrive implements DestinoBackup
 
     public function enviar(string $caminho, string $corpo): void
     {
-        $erro = $this->enviarVarios([$caminho => $corpo], 1)[$caminho] ?? 'sem resposta';
+        $r = $this->enviarVarios([$caminho => $corpo], 1);
+        $erro = array_key_exists($caminho, $r) ? $r[$caminho] : 'sem resposta';   // null = enviado (?? trataria como ausente)
         if ($erro !== null) throw new ErroBackup($erro);
     }
 

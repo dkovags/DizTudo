@@ -47,7 +47,9 @@ final class SnapshotNeon
                 ['name' => 'diario-' . $agora->format('Y-m-d'), 'expires_at' => $vence]);
             try {
                 [$codigo, $corpo] = ($this->post ?? self::curl(...))($url, $this->chave);
-                $r[$projeto] = $codigo >= 200 && $codigo < 300 ? 'ok' : "HTTP $codigo " . mb_substr(trim($corpo), 0, 160);
+                // 422 SNAPSHOTS_LIMIT_EXCEEDED: o projeto já tem o seu único snapshot (o de hoje, criado numa rodada anterior)
+                $r[$projeto] = $codigo >= 200 && $codigo < 300 ? 'ok'
+                    : ($codigo === 422 && str_contains($corpo, 'SNAPSHOTS_LIMIT_EXCEEDED') ? 'ok (já existia)' : "HTTP $codigo " . mb_substr(trim($corpo), 0, 160));
             } catch (\Throwable $e) {
                 $r[$projeto] = $e->getMessage();
             }
