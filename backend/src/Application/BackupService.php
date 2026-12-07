@@ -30,7 +30,8 @@ final class BackupService
     {
         $chave = (string)$config->get('backup_dropbox.chave_app', '');
         $segredo = (string)$config->get('backup_dropbox.segredo_app', '');
-        if ($chave === '' || $segredo === '' || $config->get('backup_dropbox.ativo', true) === false) return null;
+        // Dropbox desativado oficialmente em 07/12/2026 (o Drive é o backup): só volta com 'ativo' => true no config.php
+        if ($chave === '' || $segredo === '' || $config->get('backup_dropbox.ativo', false) !== true) return null;
         $token = (new ArquivoSegredo(self::arquivoToken($pastaConfig)))->ler()['refresh_token'] ?? '';
         return $token !== '' ? new ClienteDropbox($chave, $segredo, (string)$token) : null;
     }
