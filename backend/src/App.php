@@ -80,7 +80,7 @@ final class App
         RegrasQuestoes::usarTaxonomia(fn() => (new TaxonomiaRepository($db))->carregar());
         $acervoC = new AcervoController(new AcervoConsultaRepository($db, $acervoRepo), $questoesRepo,
             new \DizTudo\Application\CadernoService(new \DizTudo\Repository\ItensRepository($db, $basesQ), $questoesRepo),
-            new EditaisRepository($db), new TaxonomiaRepository($db));
+            new EditaisRepository($db), new TaxonomiaRepository($db), new \DizTudo\Repository\ResumosRepository($db));
 
         $backupC = new BackupController($config, dirname(__DIR__) . '/config', new BackupRepository($db));
 
@@ -102,6 +102,7 @@ final class App
         $r->add('POST', '/acervo/editais/{id}/estrutura', [$acervoC, 'gravarEstrutura']);
         $r->add('GET', '/acervo/incidencia', [$acervoC, 'incidencia']);
         $r->add('GET', '/acervo/caderno', [$acervoC, 'caderno']);
+        $r->add('GET', '/acervo/resumo/{tipo}', [$acervoC, 'resumo']);
         $r->add('GET', '/backup/dropbox', [$backupC, 'situacao']);
         $r->add('GET', '/backup/dropbox/autorizar', [$backupC, 'autorizar']);
         $r->add('GET', '/backup/dropbox/retorno', [$backupC, 'retorno']);

@@ -59,6 +59,32 @@ final class RegrasConsultaAcervo
             'disciplina' => $disc === '' ? null : $disc, 'bloco' => $bloco === '' ? null : $bloco];
     }
 
+    public const RESUMOS = ['orgaos', 'cargos', 'editais'];
+
+    /**
+     * Filtros das views de resumo (GET /acervo/resumo/{tipo}): tipo, banca opcional, e um de: órgão (id), cargo (chave)
+     * ou disciplina (nos editais); sem ele, a resposta lista os órgãos ou cargos (com busca) ou as disciplinas.
+     * @return array{tipo:string, banca:?string, orgao:?int, cargo:?string, disciplina:?string, busca:?string}
+     */
+    public static function filtrosResumo(string $tipo, array $q): array
+    {
+        if (!in_array($tipo, self::RESUMOS, true)) throw new ErroValidacao('Resumo deve ser orgaos, cargos ou editais.');
+        $banca = (string)($q['banca'] ?? '');
+        if ($banca !== '' && !in_array($banca, RegrasAcervo::BANCAS, true)) throw new ErroValidacao('Banca desconhecida.');
+        $orgao = (string)($q['orgao'] ?? '');
+        if ($orgao !== '' && !ctype_digit($orgao)) throw new ErroValidacao('Órgão inválido.');
+        $cargo = trim((string)($q['cargo'] ?? ''));
+        if (mb_strlen($cargo) > 200) throw new ErroValidacao('Cargo longo demais.');
+        $disc = (string)($q['disciplina'] ?? '');
+        if ($disc !== '' && !preg_match('/^[a-z0-9_]{1,40}$/', $disc)) throw new ErroValidacao('Disciplina inválida.');
+        $busca = trim((string)($q['busca'] ?? ''));
+        return ['tipo' => $tipo, 'banca' => $banca === '' ? null : $banca,
+            'orgao' => $tipo === 'orgaos' && $orgao !== '' ? (int)$orgao : null,
+            'cargo' => $tipo === 'cargos' && $cargo !== '' ? $cargo : null,
+            'disciplina' => $disc === '' ? null : $disc,
+            'busca' => $busca === '' ? null : mb_substr($busca, 0, 80)];
+    }
+
     public const CRITERIOS = ['recorrentes', 'assuntos'];
 
     /**

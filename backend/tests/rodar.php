@@ -339,6 +339,11 @@ igual(RQ::lerClassificacao(RQ::json("```json\n[{\"n\":1,\"d\":\"por\",\"a\":\"p0
     [1 => ['disciplina' => 'por', 'assunto' => 'p01'], 2 => ['disciplina' => 'con', 'assunto' => null]], 'resposta da IA conferida: só códigos válidos e assunto da disciplina certa');
 igual(RCA::filtrosIncidencia(['banca' => 'fgv', 'anos' => '5', 'disciplina' => 'adm'], 2026), ['banca' => 'fgv', 'anos' => 5, 'desde' => 2022, 'disciplina' => 'adm', 'bloco' => null], 'incidência: últimos 5 anos a partir do ano atual');
 lanca(fn() => RCA::filtrosIncidencia(['banca' => 'fgv', 'anos' => '4'], 2026), \DizTudo\Domain\ErroValidacao::class, 'incidência: período fora da lista');
+igual(RCA::filtrosResumo('orgaos', ['banca' => 'fcc', 'orgao' => '12', 'cargo' => 'x']), ['tipo' => 'orgaos', 'banca' => 'fcc', 'orgao' => 12, 'cargo' => null, 'disciplina' => null, 'busca' => null], 'resumo por órgão: o cargo é ignorado');
+igual(RCA::filtrosResumo('cargos', ['busca' => '  analista ']), ['tipo' => 'cargos', 'banca' => null, 'orgao' => null, 'cargo' => null, 'disciplina' => null, 'busca' => 'analista'], 'resumo por cargo: lista com busca, todas as bancas');
+lanca(fn() => RCA::filtrosResumo('estado', []), \DizTudo\Domain\ErroValidacao::class, 'resumo: tipo fora da lista');
+lanca(fn() => RCA::filtrosResumo('orgaos', ['orgao' => '1;drop']), \DizTudo\Domain\ErroValidacao::class, 'resumo: órgão não numérico');
+lanca(fn() => RCA::filtrosResumo('editais', ['disciplina' => "por' or 1=1"]), \DizTudo\Domain\ErroValidacao::class, 'resumo: disciplina inválida');
 lanca(fn() => RCA::filtrosIncidencia([], 2026), \DizTudo\Domain\ErroValidacao::class, 'incidência: banca obrigatória');
 
 // gabaritos e caderno

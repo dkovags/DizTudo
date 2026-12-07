@@ -271,3 +271,28 @@ test('caderno: questões reais ligadas ao tópico do edital mais parecido com o 
   assert.equal(q.base, 'Texto\n\nJulgue');
   assert.match(q.origem, /cobrada em 3 concursos \(também: TRF 2023\)/);
 });
+
+test('recortes do acervo: lista, incidência por órgão/cargo e pedidos dos editais', async () => {
+  const { listaRecorte, incidenciaRecorte, pedidosEditais } = await import('../js/dominio/resumos.js');
+  const l = listaRecorte({ lista: [{ id: 7, nome: 'Tribunal Regional do Trabalho', sigla: 'TRT', uf: 'DF', questoes: 120, concursos: 3, anos: [2022, 2025] }] }, 'orgaos');
+  assert.deepEqual(l[0], { chave: '7', nome: 'Tribunal Regional do Trabalho (TRT) – DF', questoes: 120, concursos: 3, periodo: '2022 a 2025' });
+  const r = { concursos: 2, anos: [2024, 2024], linhas: [
+    { disciplina: 'por', assunto: 'p01', n: 6, nomeDisciplina: 'Língua Portuguesa', nomeAssunto: 'Interpretação' },
+    { disciplina: 'por', assunto: null, n: 4, nomeDisciplina: 'Língua Portuguesa', nomeAssunto: null },
+    { disciplina: 'con', assunto: null, n: 10, nomeDisciplina: 'Direito Constitucional', nomeAssunto: null }] };
+  const v = incidenciaRecorte(r);
+  assert.equal(v.total, 20);
+  assert.equal(v.periodo, '2024');
+  assert.deepEqual(v.itens.map(i => [i.nome, i.n]), [['Direito Constitucional', 10], ['Língua Portuguesa', 10]]);
+  const a = incidenciaRecorte(r, 'por');
+  assert.deepEqual(a.itens.map(i => [i.nome, i.n, i.frac]), [['Interpretação', 6, 0.6], ['Sem assunto identificado', 4, 0.4]]);
+  const e = pedidosEditais({ editais: 12, concursos: 12, cargos: 69, linhas: [
+    { disciplina: '', bloco: 'especificos', cargos: 58, editais: 10, questoesMedia: null, nomeDisciplina: '' },
+    { disciplina: 'por', bloco: 'basicos', cargos: 53, editais: 5, questoesMedia: 12.5, nomeDisciplina: 'Língua Portuguesa' }] });
+  assert.equal(e.itens[0].nome, 'Fora da lista de disciplinas');
+  assert.equal(e.itens[0].temDisciplina, false);
+  assert.equal(e.itens[1].bloco, 'Básicos');
+  assert.ok(Math.abs(e.itens[1].frac - 53 / 69) < 1e-9);
+  const ea = pedidosEditais({ editais: 7, concursos: 7, cargos: 69, disciplina: 'por', linhas: [{ assunto: null, cargos: 40, editais: 7, topicos: 596, nomeAssunto: null }] });
+  assert.equal(ea.itens[0].nome, 'Tópicos sem assunto da lista');
+});

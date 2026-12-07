@@ -20,7 +20,7 @@ final class AcervoController
 {
     public function __construct(private readonly AcervoConsultaRepository $acervo, private readonly ?QuestoesRepository $questoes = null,
         private readonly ?\DizTudo\Application\CadernoService $caderno = null, private readonly ?EditaisRepository $editais = null,
-        private readonly ?TaxonomiaRepository $taxonomia = null)
+        private readonly ?TaxonomiaRepository $taxonomia = null, private readonly ?\DizTudo\Repository\ResumosRepository $resumos = null)
     {
     }
 
@@ -72,6 +72,24 @@ final class AcervoController
             'nomeAssunto' => $l['assunto'] !== null ? (RegrasQuestoes::assuntos()[$l['disciplina']][$l['assunto']] ?? null) : null], $d['linhas']);
         return Response::json($d + ['filtros' => $f, 'piloto' => RegrasQuestoes::BANCAS_PILOTO,
             'comAssuntos' => array_keys(RegrasQuestoes::assuntos())]);
+    }
+
+    /**
+     * GET /acervo/resumo/{orgaos|cargos|editais}?banca=&orgao=&cargo=&disciplina=&busca= → incidência por órgão ou por
+     * cargo (sem órgão ou cargo, a lista para escolher) e o que os editais estruturados pedem (por disciplina ou assunto).
+     */
+    public function resumo(Request $r, Contexto $c): Response
+    {
+        if ($this->resumos === null) return Response::json(['erro' => 'resumos indisponíveis'], 503);
+        $f = RegrasConsultaAcervo::filtrosResumo((string)($r->rota['tipo'] ?? ''), $r->query);
+        $d = $this->resumos->consultar($f);
+        $disc = RegrasQuestoes::disciplinas();
+        $ass = RegrasQuestoes::assuntos();
+        if (isset($d['linhas'])) {
+            $d['linhas'] = array_map(fn($l) => $l + ['nomeDisciplina' => $disc[$l['disciplina'] ?? ''] ?? ($l['disciplina'] ?? null),
+                'nomeAssunto' => isset($l['assunto']) ? ($ass[$l['disciplina'] ?? $f['disciplina'] ?? ''][$l['assunto']] ?? $l['assunto']) : null], $d['linhas']);
+        }
+        return Response::json($d + ['filtros' => $f]);
     }
 
     /** GET /acervo/caderno?banca=&disciplina=&assunto=&anos=&n=&criterio=recorrentes|assuntos → questões reais com gabarito */

@@ -56,6 +56,16 @@
     <div class="row"><button class="btn alt" id="incVer" type="button">Ver incidência</button><span id="incMsg" class="small mute" role="status"></span></div>
     <div id="incRes"></div>
   </div>
+  <div id="resBox">
+    <h3>Recortes do acervo</h3>
+    <div class="grid">
+      <div><label for="resTipo">Ver</label><select id="resTipo"><option value="orgaos">Incidência por órgão</option><option value="cargos">Incidência por cargo</option><option value="editais">O que os editais pedem</option></select></div>
+      <div><label for="resBanca">Banca</label><select id="resBanca"></select></div>
+      <div id="resBuscaCx"><label for="resBusca">Buscar</label><input id="resBusca" type="search" placeholder="Nome ou sigla – ex.: TRT" autocomplete="off"></div>
+    </div>
+    <div class="row"><button class="btn alt" id="resVer" type="button">Ver recorte</button><span id="resMsg" class="small mute" role="status"></span></div>
+    <div id="resRes"></div>
+  </div>
   <p class="note" id="acSemApi" hidden>A busca no acervo de provas funciona no portal (diztudo.kovags.com), que tem o banco de concursos. Aqui, use os editais estruturados abaixo ou carregue o seu.</p>
   <label for="buscaEd">Editais já estruturados no DizTudo</label>
   <input id="buscaEd" type="search" placeholder="Órgão, cargo ou banca – ex.: Câmara" autocomplete="off">

@@ -208,6 +208,20 @@ igual2($svc->processar(fn() => null)['motivo'], 'fila vazia', 'extração em mas
 $qr->atualizarResumos();
 igual2($central->one("select editais, cargos from diztudo.mv_edital_disciplinas where disciplina = 'por'"), ['editais' => '2', 'cargos' => '3'], 'view do que os editais pedem por disciplina');
 igual2((int)$central->one("select topicos from diztudo.mv_edital_assuntos where disciplina = 'por' and assunto = 'p09'")['topicos'], 3, 'view dos tópicos dos editais por assunto');
+$rs = new \DizTudo\Repository\ResumosRepository($central);
+$ed = $rs->consultar(\DizTudo\Domain\RegrasConsultaAcervo::filtrosResumo('editais', []));
+$porEd = array_values(array_filter($ed['linhas'], fn($l) => $l['disciplina'] === 'por'));
+igual2([$porEd[0]['editais'] ?? null, $porEd[0]['cargos'] ?? null], [2, 3], 'rota de resumo: o que os editais pedem (por disciplina)');
+$edA = $rs->consultar(\DizTudo\Domain\RegrasConsultaAcervo::filtrosResumo('editais', ['disciplina' => 'por']));
+igual2(array_column(array_filter($edA['linhas'], fn($l) => $l['assunto'] === 'p09'), 'topicos'), [3], 'rota de resumo: assuntos de uma disciplina nos editais');
+$lc = $rs->consultar(\DizTudo\Domain\RegrasConsultaAcervo::filtrosResumo('cargos', ['busca' => 'judici']));
+igual2(array_column($lc['lista'], 'chave'), ['tecnico judiciario'], 'rota de resumo: lista de cargos com busca');
+$pc = $rs->consultar(\DizTudo\Domain\RegrasConsultaAcervo::filtrosResumo('cargos', ['cargo' => 'tecnico judiciario']));
+igual2([$pc['cargo']['chave'], $pc['questoes'] > 0, $pc['linhas'] !== []], ['tecnico judiciario', true, true], 'rota de resumo: incidência de um cargo');
+$lo = $rs->consultar(\DizTudo\Domain\RegrasConsultaAcervo::filtrosResumo('orgaos', []));
+igual2($lo['lista'] !== [] && $lo['lista'][0]['questoes'] > 0, true, 'rota de resumo: lista de órgãos com questões');
+$po = $rs->consultar(\DizTudo\Domain\RegrasConsultaAcervo::filtrosResumo('orgaos', ['orgao' => (string)$lo['lista'][0]['id']]));
+igual2($po['questoes'], $lo['lista'][0]['questoes'], 'rota de resumo: incidência de um órgão soma o mesmo da lista');
 
 
 // rotação: em 2027, o concurso de 2017 sai da janela e vai para a auxiliar
