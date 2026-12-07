@@ -102,7 +102,38 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
     }
 }
 $trava = fopen(sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'manutencao'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : '')) . '.lock', 'c');
-if (!flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); exit(0); }
+if (!flock($trava, LOCK_EX | LOCK_NB)) {
+    // trava presa: um processo do mesmo comando (e da mesma banca) rodando há mais de 3 horas está parado (uma conexão que
+    // nunca respondeu, por exemplo) e impede todos os seguintes. Ele é encerrado e a trava, retomada. Uma rodada normal
+    // dura minutos. Sem ps ou sem permissão, segue como antes.
+    $presos = processosPresos($cmd . ($soBanca ? " $soBanca" : ''), 3 * 3600);
+    foreach ($presos as [$pid, $seg]) {
+        $morto = function_exists('posix_kill') ? @posix_kill($pid, 9) : (@exec('kill -9 ' . (int)$pid) !== false);
+        $log("trava presa: processo $pid (" . intdiv($seg, 60) . ' min) ' . ($morto ? 'encerrado' : 'não pôde ser encerrado'));
+    }
+    if ($presos) sleep(2);
+    if (!$presos || !flock($trava, LOCK_EX | LOCK_NB)) { $log('outra execução em andamento'); exit(0); }
+}
+
+/**
+ * Processos deste script com os argumentos dados (ex.: "trabalhar idecan") rodando há mais de $seg segundos, exceto este.
+ * @return list<array{0:int, 1:int}> [pid, segundos]
+ */
+function processosPresos(string $args, int $seg): array
+{
+    if (!function_exists('exec')) return [];
+    $saida = [];
+    @exec('ps -eo pid=,etimes=,args= 2>/dev/null', $saida);
+    $r = [];
+    $alvo = 'acervo.php ' . trim($args);
+    foreach ($saida as $linha) {
+        if (!preg_match('/^\s*(\d+)\s+(\d+)\s+(.*)$/', $linha, $m)) continue;
+        if ((int)$m[1] === getmypid() || (int)$m[2] < $seg) continue;
+        if (!str_ends_with(rtrim($m[3]), $alvo)) continue;   // o mesmo comando e a mesma banca, nada além
+        $r[] = [(int)$m[1], (int)$m[2]];
+    }
+    return $r;
+}
 
 $config = Config::carregar(__DIR__ . '/../config/config.php');
 $db = App::conectar($config);
@@ -426,6 +457,12 @@ switch ($cmd) {
             } catch (\Throwable $e) {
                 $log('separação: ' . $e->getMessage());
             }
+        }
+        // expurgo: falhas definitivas das filas de PDF e de texto, com concurso, ano, banca e causa provável (migração 034)
+        try {
+            $db->one('select diztudo.registrar_expurgo()');
+        } catch (\Throwable $e) {
+            $log('expurgo: ' . $e->getMessage());
         }
         // estrutura dos editais de abertura com a IA (todos os cargos de uma vez), os concursos mais recentes primeiro
         if ((bool)$config->get('ia.editais_em_massa', true)) {
