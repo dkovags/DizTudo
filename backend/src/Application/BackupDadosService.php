@@ -59,7 +59,7 @@ final class BackupDadosService
      */
     public function exportarBanco(string $pasta, string $chavePublicaB64 = ''): array
     {
-        $r = ['tabelas' => 0, 'linhas' => 0, 'bytes' => 0, 'erros' => []];
+        $r = ['tabelas' => 0, 'linhas' => 0, 'bytes' => 0, 'erros' => [], 'puladas' => []];
         foreach ($this->bases as $id => $db) {
             $colunas = [];
             foreach ($db->query("select c.relname as tabela from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -69,6 +69,8 @@ final class BackupDadosService
                     where table_schema = 'diztudo' and table_name = ? order by ordinal_position", [$tabela]);
                 $colunas[$tabela] = $cols;
                 $usar = array_values(array_filter(array_column($cols, 'column_name'), fn($c) => !in_array($c, self::SEM_COLUNAS[$tabela] ?? [], true)));
+                // sem colunas visíveis: o papel do servidor não lê a tabela (ex.: estado, legada, lida só por função): fica de fora
+                if (!$usar) { $r['puladas'][] = "$id.$tabela"; continue; }
                 try {
                     $cifrar = in_array($tabela, self::CIFRADAS, true);
                     if ($cifrar && $chavePublicaB64 === '') { $r['erros']["$id.$tabela"] = 'sem chave pública: tabela com credenciais fica de fora'; continue; }
