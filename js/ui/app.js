@@ -14,7 +14,9 @@ import * as questoes from './questoes.js';
 import * as lacunas from './lacunas.js';
 import * as provas from './provas.js';
 
-const TELAS = { edital, perfil, plano, questoes, lacunas, provas };
+import * as radar from './radar.js';
+
+const TELAS = { edital, perfil, plano, questoes, lacunas, provas, radar };
 
 export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null }) {
   const { S, mudou } = normalizarEstado(dados);
