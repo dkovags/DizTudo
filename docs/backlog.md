@@ -1,0 +1,47 @@
+# Backlog do DizTudo
+
+Atualizado em 06/12/2026, 21h45 (Brasília). Versão editável: planilha "Backlog DizTudo" (https://claude.ai/artifact/QKbXfzcnWakcQmRF5V1mwM).
+
+Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em andamento, aguardando Diego ou feito · **Tipo** pendência, preocupação ou sugestão.
+
+## Prioridade alta
+
+| Item | Situação | Quem | Área | Tipo | Detalhes |
+|---|---|---|---|---|---|
+| Implantar a correção do backup no Drive (commits 72e1a85 e c8fa91c) | Aguardando Diego | Diego | Backup | Pendência | O envio único dava "sem resposta" mesmo dando certo, e as cópias do banco, do código e do config.php se repetiam a cada 10 minutos. O snapshot também era tentado de novo a cada rodada. |
+| Conferir a cópia completa do banco no Drive (central e 6 bases) | A fazer | Claude | Backup | Pendência | Depois da implantação: conferir `diztudo.backup_execucoes` e as pastas `Backups/Banco/6h` e `Diarias` no Drive. |
+| Apagar a cópia aberta de `acervo_armazenamentos` no Drive | Aguardando Diego | Diego | Segurança | Preocupação | Arquivo `DizTudo/Backups/Banco/6h/18h/central/acervo_armazenamentos.csv.gz` saiu sem cifra (tem chaves S3). As próximas cópias vão cifradas. |
+| Limpeza do banco central e virada para documentos e filas | Aguardando Diego | Diego | Banco | Pendência | Textos já estão 100% no armazenamento. Precisa de autorização explícita: migração 020, junção da branch `documentos-filas`, apagar `texto`/`texto_gz`, `vacuum full` e remover colunas antigas. Banco deve cair de ~510 MB para dezenas. |
+| Tempo de espera maior na extração dos editais | A fazer | Claude | Editais | Preocupação | 3 de 11 editais falharam com "a IA não respondeu" (resposta longa). Ritmo atual: ~6 editais por hora. |
+| Classificação de questões com fatia de tempo própria | A fazer | Claude | Questões | Sugestão | Hoje só roda quando a fila de PDFs da banca esvazia; o piloto (FGV e Cebraspe) segue sem cadernos. |
+| Trocar as credenciais expostas no chat | Aguardando Diego | Diego | Segurança | Preocupação | Chave da API do Neon, banco central e bases, Gemini, chaves S3, Dropbox, login do Google e segredo do cliente do Drive. Fazer depois que tudo estiver estável. |
+
+## Prioridade média
+
+| Item | Situação | Quem | Área | Tipo | Detalhes |
+|---|---|---|---|---|---|
+| Atualizar o relatório horário depois da virada | A fazer | Claude | Monitoramento | Pendência | O agendamento `trig_01UfwvCBJifKu4NTjGNgB67t` lê colunas de `acervo_arquivos` que vão mudar. Incluir também o histórico de backups. |
+| Conferir os primeiros cadernos e ajustar o limiar das famílias (0,55) | A fazer | Claude | Questões | Pendência | Depende da classificação começar. |
+| Conferência periódica central × bases | A fazer | Claude | Banco | Sugestão | Relatório sem correção automática: cadernos sem questões na base, famílias órfãs, incidência que não bate. |
+| Conferir o snapshot diário do Neon às 15h | A fazer | Claude | Backup | Pendência | Plano guarda 1 snapshot por projeto; o servidor cria às 15h com validade até 14h59 do dia seguinte. |
+| Restauração de teste mensal numa branch do Neon | A fazer | Claude | Backup | Sugestão | Prova que a cópia do Drive restaura de verdade. |
+| Incluir os textos extraídos (.txt.gz) no backup do Drive | Aguardando Diego | Diego | Backup | Sugestão | Hoje os textos só existem no armazenamento do Neon; dá para refazer a partir dos PDFs, mas leva dias. São ~20 mil arquivos pequenos. |
+| Encerrar o backup no Dropbox | Aguardando Diego | Diego | Backup | Sugestão | Quando o Drive estiver completo e conferido. Enquanto os dois rodam, cada um usa metade do tempo. |
+| Credenciais S3 fora da tabela `acervo_armazenamentos` | A fazer | Claude | Segurança | Preocupação | Levar para o config.php ou restringir a leitura da coluna. |
+| Incidência por órgão e por cargo na tela | A fazer | Claude | Interface | Sugestão | Views materializadas por órgão, cargo e conteúdo dos editais (disciplina e assunto). |
+| Usar a incidência no plano de estudos | A fazer | Claude | Interface | Sugestão | |
+| Estender os assuntos a outras disciplinas e bancas | A fazer | Claude | Questões | Sugestão | Hoje só português, constitucional e administrativo têm assuntos; agora é por linhas na tabela `assuntos`. |
+| Testes automáticos no GitHub (CI) | A fazer | Claude | Qualidade | Sugestão | Rodar os testes de unidade e integração a cada commit. |
+
+## Prioridade baixa
+
+| Item | Situação | Quem | Área | Tipo | Detalhes |
+|---|---|---|---|---|---|
+| Tirar o login do portal do projeto Voos no Google Cloud | Aguardando Diego | Diego | Segurança | Sugestão | O login usa um projeto de outra finalidade; mover para o projeto DizTudo junto com a troca de credenciais. |
+| Apagar a branch de ensaio `teste-migracao-020` | Aguardando Diego | Diego | Banco | Pendência | Projeto central no Neon; só com autorização. |
+| Filtro de bloco de conhecimento na tela de incidência | A fazer | Claude | Interface | Sugestão | A API já aceita `?bloco=`. |
+| Versão da taxonomia em cada classificação e data de aplicação da prova | A fazer | Claude | Questões | Sugestão | |
+| Busca de questões parecidas em lote | A fazer | Claude | Questões | Sugestão | Se a classificação ficar lenta. |
+| UFG pelo site do Instituto Verbena | A fazer | Claude | Coleta | Pendência | Hoje a UFG vem só do agregador. |
+| Cofre de senhas (Bitwarden) | Aguardando Diego | Diego | Segurança | Sugestão | Para guardar a chave privada do config.php e as credenciais. |
+| Limpar o que sobrou do SplitApp no projeto `diztudo` | Aguardando Diego | Diego | Banco | Pendência | Schema `splitapp`, papel `splitapp_api` e extensão `dblink`. Só com pedido explícito. |
