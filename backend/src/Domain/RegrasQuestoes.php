@@ -144,11 +144,75 @@ final class RegrasQuestoes
         return in_array($r, self::RESPOSTAS, true) ? $r : null;
     }
 
-    /** Separa um caderno conforme o formato da banca. @return list<array{n:int, texto:string, contexto:string}> */
-    public static function separar(string $banca, string $texto): array
+    public const FORMATOS = ['certo_errado', 'multipla', 'misto'];
+    public const TIPOS = ['certo_errado', 'multipla_4', 'multipla_5', 'multipla'];
+
+    /**
+     * Separa um caderno conforme o formato da prova, detectado no texto (não pela banca: a Cebraspe também aplica
+     * múltipla escolha, e Quadrix, Consulplan e IBGP também aplicam certo ou errado). Cada questão sai com o tipo
+     * (certo_errado, multipla_4, multipla_5 ou multipla). $formato devolve o formato do caderno.
+     * @return list<array{n:int, texto:string, contexto:string, tipo:string}>
+     */
+    public static function separar(string $banca, string $texto, ?string &$formato = null): array
     {
-        $texto = self::limpar($texto);
-        return $banca === 'cebraspe' ? self::separarCertoErrado($texto) : self::separarMultipla($texto);
+        $t = self::limpar($texto);
+        $multipla = array_values(array_filter(self::separarMultipla($t), fn($q) => count($q['alternativas']) >= 2));
+        $formato = self::formato($t, $multipla);
+        if ($formato === 'multipla') return $multipla;
+        $ce = self::separarCertoErrado($t);
+        if ($formato === 'certo_errado' || !$multipla) return $ce;
+        // misto: os itens de certo ou errado vêm antes das questões de múltipla escolha, na mesma numeração
+        $primeira = min(array_column($multipla, 'n'));
+        return array_merge(array_values(array_filter($ce, fn($q) => $q['n'] < $primeira)), $multipla);
+    }
+
+    /**
+     * Formato do caderno: a instrução de certo ou errado da capa ("campo designado com o código C, caso julgue o item
+     * CERTO") decide; com ela e também questões de múltipla escolha (3 ou mais, com alternativas), é misto. Sem a
+     * instrução: múltipla escolha se houver questões com alternativas; senão, certo ou errado se a numeração dos itens
+     * bastar. "Julgue os itens" sozinho não decide: aparece em questões de múltipla escolha do tipo "I, II e III".
+     * @param list<array{alternativas:list<string>}>|null $multipla saída de separarMultipla, se já houver
+     */
+    public static function formato(string $textoLimpo, ?array $multipla = null): string
+    {
+        $multipla ??= array_values(array_filter(self::separarMultipla($textoLimpo), fn($q) => count($q['alternativas']) >= 2));
+        $comAlternativas = count(array_filter($multipla, fn($q) => count($q['alternativas']) >= 4));
+        $capa = mb_substr($textoLimpo, 0, 8000);
+        $instrucaoCE = (bool)preg_match('/\bCERTO\b.{0,300}\bERRADO\b|c[óo]digo\s+C\b.{0,80}\bcerto\b/isu', $capa)
+            && !preg_match('/\bCERTO\b.{0,40}(alternativa|op[çc][ãa]o)/iu', $capa);
+        if ($instrucaoCE) return $comAlternativas >= 3 ? 'misto' : 'certo_errado';
+        if ($comAlternativas >= 3) return 'multipla';
+        $ce = count(self::separarCertoErrado($textoLimpo));
+        return $ce >= self::MIN_QUESTOES || ($ce > 0 && !$multipla) ? 'certo_errado' : 'multipla';
+    }
+
+    /**
+     * Índices da maior sequência de números consecutivos (n, n+1, n+2...) na ordem do texto, comece onde começar: os
+     * cadernos de conhecimentos específicos da Cebraspe começam em 51, e outros em 21, 31, 41... Números fora da
+     * sequência (linhas de texto numeradas, datas) ficam de fora.
+     * @param list<int> $numeros @return list<int>
+     */
+    public static function sequencia(array $numeros): array
+    {
+        $melhor = [];
+        $vistos = [];
+        foreach ($numeros as $i => $inicio) {
+            if (isset($vistos[$inicio]) || $inicio < 1) continue;
+            $vistos[$inicio] = true;
+            $seq = [$i];
+            $esperado = $inicio + 1;
+            for ($j = $i + 1, $n = count($numeros); $j < $n; $j++) {
+                if ($numeros[$j] === $esperado) { $seq[] = $j; $esperado++; }
+            }
+            if (count($seq) > count($melhor) || (count($seq) === count($melhor) && $inicio === 1)) $melhor = $seq;
+        }
+        return $melhor;
+    }
+
+    /** Tipo de uma questão de múltipla escolha pelo número de alternativas. */
+    public static function tipoMultipla(int $alternativas): string
+    {
+        return match ($alternativas) { 4 => 'multipla_4', 5 => 'multipla_5', default => 'multipla' };
     }
 
     /**
@@ -209,7 +273,8 @@ final class RegrasQuestoes
         $t = (string)preg_replace('/[^\P{C}\n\t]/u', ' ', $t);   // caracteres de controle
         $linhas = explode("\n", $t);
         $conta = array_count_values(array_filter(array_map('trim', $linhas), fn($l) => $l !== '' && mb_strlen($l) < 120));
-        $repetidas = array_filter($conta, fn($n, $l) => $n >= 3 && !preg_match('/^\d{1,3}$|^\(?[A-E]\)/u', $l), ARRAY_FILTER_USE_BOTH);
+        // array_count_values transforma "4" em chave inteira: (string) antes do preg_match (strict_types)
+        $repetidas = array_filter($conta, fn($n, $l) => $n >= 3 && !preg_match('/^\d{1,3}$|^\(?[A-E]\)/u', (string)$l), ARRAY_FILTER_USE_BOTH);
         $linhas = array_filter($linhas, fn($l) => !isset($repetidas[trim($l)]) && !preg_match('/^\s*(espa[çc]o livre|rascunho)\s*$/iu', $l));
         return trim((string)preg_replace("/\n{3,}/", "\n\n", implode("\n", $linhas)));
     }
@@ -223,13 +288,7 @@ final class RegrasQuestoes
     public static function separarCertoErrado(string $t): array
     {
         preg_match_all('/(?:^|\n)(\d{1,3}) (?=[^\s\d])/u', $t, $m, PREG_OFFSET_CAPTURE);
-        $inicios = [];
-        $esperado = 1;
-        foreach ($m[1] as [$num, $pos]) {
-            if ((int)$num !== $esperado) continue;
-            $inicios[] = [(int)$num, $pos];
-            $esperado++;
-        }
+        $inicios = array_map(fn($k) => [(int)$m[1][$k][0], $m[1][$k][1]], self::sequencia(array_map(fn($x) => (int)$x[0], $m[1])));
         $itens = [];
         $antes = substr($t, 0, $inicios[0][1] ?? 0);
         $contexto = self::comando($antes);
@@ -239,7 +298,8 @@ final class RegrasQuestoes
             $bloco = substr($t, $pos, $fim - $pos);
             $partes = preg_split("/\n\s*\n/", $bloco, 2);
             $item = self::uma_linha((string)preg_replace('/^\d{1,3}\s+/', '', $partes[0]));
-            $itens[] = ['n' => $n, 'texto' => $item, 'enunciado' => $item, 'alternativas' => [], 'contexto' => $contexto, 'base' => $base, 'pos' => $pos];
+            $itens[] = ['n' => $n, 'texto' => $item, 'enunciado' => $item, 'alternativas' => [], 'contexto' => $contexto, 'base' => $base, 'pos' => $pos,
+                'tipo' => 'certo_errado'];
             if (isset($partes[1]) && ($c = self::comando($partes[1])) !== '') {   // novo comando (e talvez novo texto-base) para os próximos
                 $contexto = $c;
                 $nova = self::base($partes[1]);
@@ -259,13 +319,8 @@ final class RegrasQuestoes
     public static function separarMultipla(string $t): array
     {
         preg_match_all('/(?:^|\n)[ \t]*(?:Quest[ãa]o[ \t]*)?(\d{1,3})[ \t]*(?:[\.\)–-][ \t]+|\n)/u', $t, $m, PREG_OFFSET_CAPTURE);
-        $inicios = [];
-        $esperado = 1;
-        foreach ($m[1] as $k => [$num, $pos]) {
-            if ((int)$num !== $esperado) continue;
-            $inicios[] = [(int)$num, $m[0][$k][1], $m[0][$k][1] + strlen($m[0][$k][0])];
-            $esperado++;
-        }
+        $inicios = array_map(fn($k) => [(int)$m[1][$k][0], $m[0][$k][1], $m[0][$k][1] + strlen($m[0][$k][0])],
+            self::sequencia(array_map(fn($x) => (int)$x[0], $m[1])));
         $itens = [];
         $antes = substr($t, 0, $inicios[0][1] ?? 0);
         $secao = self::secao($antes);
@@ -273,12 +328,13 @@ final class RegrasQuestoes
         foreach ($inicios as $i => [$n, $ini, $corpo]) {
             $fim = $inicios[$i + 1][1] ?? strlen($t);
             $bloco = substr($t, $corpo, $fim - $corpo);
-            if (!preg_match('/(^|\s)\(?[AaBb]\)\s/u', $bloco)) continue;   // sem alternativas: não é questão
+            if (!preg_match('/(^|\s)\(?[AaBb]\)\s/u', $bloco) && !self::alternativasNaLinha($bloco)) continue;   // sem alternativas: não é questão
             // o título de seção da próxima questão costuma vir no fim deste bloco
             $proxSecao = self::secao($bloco, true);
             $corpoQ = $proxSecao !== '' ? mb_substr($bloco, 0, max(0, mb_strrpos($bloco, $proxSecao) ?: mb_strlen($bloco))) : $bloco;
             [$enunciado, $alternativas, $resto] = self::alternativas($corpoQ);
-            $itens[] = ['n' => $n, 'texto' => self::uma_linha($corpoQ), 'enunciado' => $enunciado, 'alternativas' => $alternativas, 'contexto' => $secao, 'base' => $base, 'pos' => $ini];
+            $itens[] = ['n' => $n, 'texto' => self::uma_linha($corpoQ), 'enunciado' => $enunciado, 'alternativas' => $alternativas, 'contexto' => $secao, 'base' => $base, 'pos' => $ini,
+                'tipo' => self::tipoMultipla(count($alternativas))];
             if ($proxSecao !== '') { $secao = $proxSecao; $base = ''; }
             if (($nova = self::base($resto)) !== '') $base = $nova;
         }
@@ -289,6 +345,8 @@ final class RegrasQuestoes
     private static function alternativas(string $q): array
     {
         $partes = preg_split('/(?:^|\n|\s)\(?([A-E])\)\s+/u', $q, -1, PREG_SPLIT_DELIM_CAPTURE);
+        // sem "(A)" nem "A)": a Cebraspe de múltipla escolha escreve "A texto" no começo da linha
+        if (count($partes) < 5 && ($naLinha = self::alternativasNaLinha($q)) !== null) $partes = $naLinha;
         $enunciado = self::uma_linha(array_shift($partes));
         $alts = [];
         $resto = '';
@@ -302,6 +360,32 @@ final class RegrasQuestoes
             $alts[] = mb_substr(self::uma_linha($txt), 0, 600);
         }
         return [$enunciado, $alts, $resto];
+    }
+
+    /**
+     * Alternativas "A texto", "B texto"... no começo da linha, sem parênteses, aceitas só em sequência (A, B, C e talvez
+     * D e E), porque "A" no começo de uma linha também é artigo. Devolve as partes no formato do preg_split com as
+     * letras capturadas ([enunciado, 'A', texto, 'B', texto, ...]) ou null.
+     * @return list<string>|null
+     */
+    private static function alternativasNaLinha(string $q): ?array
+    {
+        if (!preg_match_all('/\n[ \t]*([A-E])[ \t]+(?=\S)/u', "\n" . $q, $m, PREG_OFFSET_CAPTURE)) return null;
+        // a última sequência A, B, C... que comece em A (o enunciado pode ter uma linha começando por "A")
+        $seq = [];
+        foreach ($m[1] as $k => [$letra, $pos]) {
+            $esperada = chr(ord('A') + count($seq));
+            if ($letra === 'A') $seq = [[$m[0][$k][1], $m[0][$k][1] + strlen($m[0][$k][0])]];
+            elseif ($seq && $letra === $esperada) $seq[] = [$m[0][$k][1], $m[0][$k][1] + strlen($m[0][$k][0])];
+        }
+        if (count($seq) < 3) return null;
+        $t = "\n" . $q;
+        $partes = [substr($t, 0, $seq[0][0])];
+        foreach ($seq as $i => [$ini, $corpo]) {
+            $partes[] = chr(ord('A') + $i);
+            $partes[] = substr($t, $corpo, ($seq[$i + 1][0] ?? strlen($t)) - $corpo);
+        }
+        return $partes;
     }
 
     /** Texto-base: bloco longo que não é comando nem título (até 6.000 caracteres). */

@@ -336,7 +336,7 @@ final class AcervoRepository
         if (!$l) return null;
         if (in_array($l['texto_armazenado'], [true, 't', 'true', '1'], true) && $l['objeto'] !== null) {
             // primeiro no armazenamento do documento; textos gravados antes da correção do dono podem estar no da banca do registro
-            foreach (array_unique([$this->dono((string)$l['banca'], $l['objeto']), (string)$l['banca'], (string)$l['banca_registro']]) as $b) {
+            foreach (array_unique([$this->dono((string)$l['banca'], $l['objeto']), (string)$l['banca'], (string)($l['banca_registro'] ?? $l['banca'])]) as $b) {
                 $s3 = $this->deposito($b, (int)($l['deposito'] ?? 1));
                 try {
                     $t = $s3 ? @gzdecode($s3->ler($l['objeto'] . self::SUFIXO_TEXTO)) : false;
@@ -454,7 +454,7 @@ final class AcervoRepository
                 $texto = $l['gz'] !== null ? self::descompactar((string)$l['gz']) : $l['texto'];
                 $esperado[$l['id']] = $texto === null ? null : hash('sha256', $texto);
                 $objeto = $l['objeto'] . self::SUFIXO_TEXTO;
-                foreach (array_unique([$this->dono((string)$l['banca'], $l['objeto']), (string)$l['banca'], (string)$l['banca_registro']]) as $b) {
+                foreach (array_unique([$this->dono((string)$l['banca'], $l['objeto']), (string)$l['banca'], (string)($l['banca_registro'] ?? $l['banca'])]) as $b) {
                     $s3 = $this->deposito($b, (int)($l['deposito'] ?? 1));
                     if ($s3 === null) continue;
                     $k = (string)spl_object_id($s3);
