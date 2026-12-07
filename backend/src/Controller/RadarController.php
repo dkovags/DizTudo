@@ -47,7 +47,14 @@ final class RadarController
         if(!ctype_digit($id)||($sha!==''&&!preg_match('/^[a-f0-9]{64}$/D',$sha))) throw HttpException::naoEncontrado('Documento inválido');
         $d=$sha===''?$this->db->one("select objeto,sha256 from diztudo.radar_documentos where id=? and estado='armazenado'",[$id]):$this->db->one('select objeto,sha256 from diztudo.radar_versoes_documentais where documento_id=? and sha256=?',[$id,$sha]);
         if(!$d) throw HttpException::naoEncontrado('Documento ainda não armazenado');
-        $bytes=AcervoRadar::abrir($this->config)->ler($d['objeto']);
+        if(str_starts_with($d['objeto'],'db-stage/sha256/')){
+            // Somente lote inicial no banco isolado. Não criar objetos staging na produção.
+            if(!preg_match('~^db-stage/sha256/([a-f0-9]{64})\.xlsx$~D',$d['objeto'],$m)||!hash_equals($d['sha256'],$m[1])) throw new \RuntimeException('Chave staging inválida');
+            $original=$this->db->one("select encode(original,'hex') as dados from diztudo.radar_staging_originais where sha256=?",[$d['sha256']]);
+            if(!$original||($bytes=hex2bin($original['dados']))===false) throw HttpException::naoEncontrado('Original staging indisponível');
+        }else{
+            $bytes=AcervoRadar::abrir($this->config)->ler($d['objeto']);
+        }
         if(!hash_equals($d['sha256'],hash('sha256',$bytes))) throw new \RuntimeException('Documento não confere');
         $ext=pathinfo($d['objeto'],PATHINFO_EXTENSION);
         $mime=match($ext){'xml'=>'application/xml','xlsx'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','pdf'=>'application/pdf',default=>throw new \RuntimeException('Formato não suportado')};
