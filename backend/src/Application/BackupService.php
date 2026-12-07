@@ -79,7 +79,7 @@ final class BackupService
             $conteudo = [];
             foreach ($lote as $a) {
                 $id = (string)$a['id'];
-                $dono = strstr((string)$a['objeto'], '/', true);   // PDF reaproveitado de outra banca: está no armazenamento dela
+                $dono = $a['banca_deposito'] ?? strstr((string)$a['objeto'], '/', true);   // o documento está no armazenamento da banca que o guardou
                 $s3 = $armazenamentos[is_string($dono) && isset($armazenamentos[$dono]) ? $dono : $a['banca']][(int)($a['deposito'] ?? 1)] ?? null;
                 if ($s3 === null) { $this->falhou($destino, $id, $caminhos[$id], 'depósito ' . ($a['deposito'] ?? 1) . ' da banca não configurado', $log, $r); continue; }
                 $porDeposito[spl_object_id($s3)]['s3'] = $s3;

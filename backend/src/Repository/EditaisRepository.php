@@ -87,7 +87,8 @@ final class EditaisRepository
             $this->db->query("select a.id, a.banca, e.ano from diztudo.acervo_arquivos a
                 join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
                 left join diztudo.edital_extracoes x on x.arquivo_id = a.id
-               where a.tipo = 'edital_abertura' and (a.texto_armazenado or a.texto is not null or a.texto_gz is not null)
+                join diztudo.fila_texto t on t.arquivo_id = a.id and t.situacao = 'extraido'
+               where a.tipo = 'edital_abertura'
                  and not exists (select 1 from diztudo.edital_cargos c where c.arquivo_id = a.id)
                  and (x.arquivo_id is null or (x.situacao = 'falhou' and x.tentativas < 3 and x.em < now() - interval '1 day'))
                order by e.ano desc nulls last, a.data_arquivo desc nulls last, a.id desc limit ?", [$n]));

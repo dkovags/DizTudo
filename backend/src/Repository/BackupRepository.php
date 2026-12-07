@@ -30,11 +30,12 @@ final class BackupRepository
                        count(*) over (partition by banca, ano, lower(coalesce(nome, codigo))) > 1 as repetido
                   from diztudo.acervo_eventos
              )
-             select a.id, a.banca, a.tipo, a.evento, a.nome_arquivo, a.objeto, a.deposito, a.bytes, ev.ano, ev.nome, ev.repetido
+             select a.id, a.banca, d.banca as banca_deposito, a.tipo, a.evento, a.nome_arquivo, d.objeto, d.deposito, d.bytes, ev.ano, ev.nome, ev.repetido
                from diztudo.acervo_arquivos a
+               join diztudo.documentos d on d.id = a.documento_id
                join ev on ev.banca = a.banca and ev.codigo = a.evento
                left join diztudo.acervo_backups b on b.arquivo_id = a.id and b.destino = ?
-              where a.objeto is not null and a.banca in ($marcas)
+              where d.banca in ($marcas)
                 and (b.arquivo_id is null or (b.situacao = 'falha' and b.tentativas < " . self::TENTATIVAS . "))
               order by a.banca, a.id
               limit " . max(1, $n),
@@ -55,9 +56,10 @@ final class BackupRepository
                        count(*) over (partition by banca, ano, lower(coalesce(nome, codigo))) > 1 as repetido
                   from diztudo.acervo_eventos
              )
-             select a.id, a.banca, a.tipo, a.evento, a.nome_arquivo, a.objeto, ev.ano, ev.nome, ev.repetido, b.caminho
+             select a.id, a.banca, a.tipo, a.evento, a.nome_arquivo, d.objeto, ev.ano, ev.nome, ev.repetido, b.caminho
                from diztudo.acervo_backups b
                join diztudo.acervo_arquivos a on a.id = b.arquivo_id
+               left join diztudo.documentos d on d.id = a.documento_id
                join ev on ev.banca = a.banca and ev.codigo = a.evento
               where b.destino = ? and b.situacao = 'ok' and a.categoria <> 'edital'
                 and b.caminho !~ '/(Provas|Gabaritos|Outros)/[^/]+$'
@@ -145,7 +147,7 @@ final class BackupRepository
                     max(b.enviado_em) as ultimo_envio
                from diztudo.acervo_arquivos a
                left join diztudo.acervo_backups b on b.arquivo_id = a.id and b.destino = ?
-              where a.objeto is not null
+              where a.documento_id is not null
               group by a.banca order by a.banca",
             [$destino]
         );

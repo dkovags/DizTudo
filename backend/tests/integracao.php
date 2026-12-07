@@ -63,7 +63,9 @@ confere($rc === 0, 'migração 004_acervo.sql');
 passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
     escapeshellarg(__DIR__ . '/../migrations/005_acervo_pdfs.sql')), $rc);
 confere($rc === 0, 'migração 005_acervo_pdfs.sql');
-foreach (['006_acervo_armazenamentos.sql', '007_acervo_depositos_e_texto_compactado.sql', '008_acervo_organizadora.sql', '009_acervo_questoes.sql', '010_acervo_itens.sql'] as $m) {
+foreach (['006_acervo_armazenamentos.sql', '007_acervo_depositos_e_texto_compactado.sql', '008_acervo_organizadora.sql', '009_acervo_questoes.sql', '010_acervo_itens.sql',
+    '011_acervo_backups.sql', '012_acervo_texto_armazenado.sql', '013_acervo_categoria.sql', '014_questoes_bases.sql', '015_taxonomia_e_editais.sql',
+    '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '019_oficial_vistos.sql', '030_documentos_e_filas.sql'] as $m) {
     passthru(sprintf('DIZTUDO_DB_URL=%s php %s %s', escapeshellarg($urlDono), escapeshellarg(__DIR__ . '/../bin/migrar.php'),
         escapeshellarg(__DIR__ . "/../migrations/$m")), $rc);
     confere($rc === 0, "migração $m");
@@ -195,29 +197,31 @@ $p = $acervo->pendentes(10, []);
 confere(count($p) === 2 && $p[0]['nome_arquivo'] === 'P1.PDF', 'fila de extração começa pelas provas objetivas');
 $acervo->gravarTexto((string)$p[0]['id'], 'Texto da prova', 3, 1234, str_repeat('a', 64));
 $acervo->gravarEvento($ev, $arqs);
-$r = $dono->one("select id, status, texto from diztudo.acervo_arquivos where nome_arquivo = 'P1.PDF'");
+$r = $dono->one("select a.id, t.situacao as status, a.texto from diztudo.acervo_arquivos a join diztudo.fila_texto t on t.arquivo_id = a.id where a.nome_arquivo = 'P1.PDF'");
 confere($r['status'] === 'extraido' && $r['texto'] === null && $acervo->texto((string)$r['id']) === 'Texto da prova', 'atualizar o catálogo não apaga o texto extraído (guardado compactado)');
 confere(isset($acervo->atualizadosDesde(1)['TST_23']), 'catálogo retoma de onde parou');
 $acervo->registrarFalha((string)$p[1]['id'], 'x'); $acervo->registrarFalha((string)$p[1]['id'], 'x'); $acervo->registrarFalha((string)$p[1]['id'], 'x');
-confere(($dono->one("select status from diztudo.acervo_arquivos where nome_arquivo = 'G1.PDF'")['status'] ?? '') === 'falhou', 'três falhas tiram o arquivo da fila');
+confere(($dono->one("select t.situacao from diztudo.fila_texto t join diztudo.acervo_arquivos a on a.id = t.arquivo_id where a.nome_arquivo = 'G1.PDF'")['situacao'] ?? '') === 'falhou', 'três falhas tiram o arquivo da fila');
 confere(count($acervo->pendentes(10, ['cebraspe'])) === 3, 'com armazenamento, todos os PDFs (inclusive editais) entram na fila');
 $acervo->gravarPdf((string)$p[0]['id'], 'cebraspe/TST_23/P1.PDF', 1234, str_repeat('a', 64));
 $dono->execute("insert into diztudo.acervo_eventos (banca, codigo) values ('fcc', 'p1'), ('fcc', 'p2')");
 $dono->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, tipo, url, status, pdf_status, objeto, bytes, sha256, texto)
   values ('fcc', 'p1', 'edital.pdf', 'edital_abertura', 'https://www.estudegratis.com.br/images/provas/edital.pdf', 'extraido', 'guardado', 'fcc/p1/edital.pdf', 10, 'x', 'Edital'),
          ('fcc', 'p2', 'edital.pdf', 'edital_abertura', 'https://www.estudegratis.com.br/images/provas/edital.pdf', 'pendente', 'pendente', null, null, null, null)");
+$dono->one('select diztudo.sincronizar_filas() as r');
 $id2 = $dono->one("select id from diztudo.acervo_arquivos where evento = 'p2'")['id'];
 $acervo->reaproveitar((string)$id2, 'https://www.estudegratis.com.br/images/provas/edital.pdf');
-$r2 = $dono->one("select status, pdf_status, objeto, texto from diztudo.acervo_arquivos where evento = 'p2'");
-confere($r2['pdf_status'] === 'guardado' && $r2['objeto'] === 'fcc/p1/edital.pdf' && $r2['texto'] === 'Edital' && $r2['status'] === 'extraido', 'edital repetido no agregador é aproveitado sem baixar de novo');
-confere($acervo->compactarAntigos(10) === 2 && $acervo->texto((string)$id2) === 'Edital'
-    && $dono->one("select count(*) as n from diztudo.acervo_arquivos where texto is not null")['n'] == 0, 'textos antigos convertidos para o formato compactado');
-$dono->execute("update diztudo.acervo_arquivos set deposito = 2 where objeto = 'fcc/p1/edital.pdf'");
+$r2 = $dono->one("select t.situacao as status, p.situacao as pdf_status, d.objeto from diztudo.acervo_arquivos a join diztudo.documentos d on d.id = a.documento_id
+    join diztudo.fila_texto t on t.arquivo_id = a.id join diztudo.fila_pdf p on p.arquivo_id = a.id where a.evento = 'p2'");
+confere($r2['pdf_status'] === 'guardado' && $r2['objeto'] === 'fcc/p1/edital.pdf' && $r2['status'] === 'extraido' && $acervo->texto((string)$id2) === 'Edital',
+    'edital repetido no agregador é aproveitado sem baixar de novo (mesmo documento, texto lido da cópia do outro arquivo)', json_encode($r2));
+$dono->execute("update diztudo.documentos set deposito = 2 where objeto = 'fcc/p1/edital.pdf'");
 confere($acervo->bytesGuardados('fcc', 2) === 10 && $acervo->bytesGuardados('fcc', 1) === 0, 'espaço usado contado por depósito');
 $dono->execute("insert into diztudo.acervo_eventos (banca, codigo) values ('fcc', 'p3')");
 $dono->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, tipo, url, status, pdf_status) values
   ('fcc', 'p3', 'a.pdf', 'prova_objetiva', 'https://www.estudegratis.com.br/images/provas/a.pdf', 'pendente', 'pendente'),
   ('fcc', 'p3', 'b.pdf', 'prova_objetiva', 'https://www.estudegratis.com.br/images/provas/b.pdf', 'pendente', 'pendente')");
+$dono->one('select diztudo.sincronizar_filas() as r');
 $fila = array_column($acervo->pendentes(10, ['cebraspe', 'fcc']), 'banca');
 confere(count(array_unique(array_slice($fila, 0, 2))) === 2, 'fila reveza entre as bancas');
 $dono->execute("delete from diztudo.acervo_eventos where codigo = 'p3'");
@@ -230,6 +234,7 @@ $dono->execute("insert into diztudo.acervo_eventos (banca, codigo, nome, ano, fa
 $dono->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, descricao, tipo, url, status, pdf_status, texto) values
   ('cebraspe', 'TJ_26', 'ed.pdf', 'Edital de abertura', 'edital_abertura', 'https://cdn.cebraspe.org.br/concursos/TJ_26/ed.pdf', 'extraido', 'guardado', 'CONTEÚDO PROGRAMÁTICO: Direito Civil'),
   ('quadrix', '1-crea', 'p.zip', 'Provas aplicadas – Analista Técnico', 'prova_objetiva', 'https://anexos-r2.selecao.net.br/uploads/1/p.zip', 'extraido', 'guardado', null)");
+$dono->one('select diztudo.sincronizar_filas() as r');
 $s2 = cookieDe(chamar($app, 'POST', '/auth/dev', '{"email":"dono@exemplo.com"}'));
 $consulta = fn(array $q) => $app->tratar(new Request('GET', '/acervo/concursos', $q, ['origin' => $ORIGEM], $s2, '', '127.0.0.1'));
 $r = $consulta(['situacao' => 'abertos']);
@@ -244,62 +249,8 @@ confere(($ed['texto'] ?? '') === 'CONTEÚDO PROGRAMÁTICO: Direito Civil', 'text
 $espera(404, $app->tratar(new Request('GET', '/acervo/editais/999999', [], ['origin' => $ORIGEM], $s2, '', '127.0.0.1')), 'edital inexistente');
 $espera(401, $app->tratar(new Request('GET', '/acervo/concursos', [], ['origin' => $ORIGEM], [], '', '127.0.0.1')), 'consulta do acervo exige sessão');
 
-// questões: separar e classificar com a IA (dublê), sem repetir a mesma questão de dois cadernos do mesmo concurso
-final class ModeloClassificador implements Modelo
-{
-    public int $pedidos = 0;
-    public function enviar(string $prompt): array
-    {
-        $this->pedidos++;
-        preg_match_all('/^(\d+)\) /m', $prompt, $m);
-        $r = array_map(fn($n) => ['n' => (int)$n, 'd' => (int)$n % 2 ? 'por' : 'con', 'a' => (int)$n % 2 ? 'p09' : 'c02'], $m[1]);
-        return ['texto' => json_encode($r), 'entrada' => 1, 'saida' => 1];
-    }
-}
-$itens = implode("\n\n", array_map(fn($n) => "$n Afirmação número $n sobre o tema " . str_repeat('x', $n), range(1, 12)));
-$dono->execute("insert into diztudo.acervo_eventos (banca, codigo, nome, ano) values ('cebraspe', 'Q_25', 'Concurso Q', 2025)");
-foreach (['q1.pdf', 'q2.pdf'] as $arq) {
-    $dono->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, tipo, url, status, pdf_status) values ('cebraspe', 'Q_25', ?, 'prova_objetiva', ?, 'extraido', 'guardado')",
-        [$arq, "https://cdn.cebraspe.org.br/Q/$arq"]);
-    $acervo->gravarTexto((string)$dono->one('select id from diztudo.acervo_arquivos where nome_arquivo = ?', [$arq])['id'], "Julgue os itens a seguir.\n\n$itens", 1, 1, str_repeat('b', 64));
-}
-$dono->execute("update diztudo.acervo_arquivos set questoes_status = 'ignorar' where evento <> 'Q_25'");
-$mc = new ModeloClassificador();
-$cls = new DizTudo\Application\ClassificacaoService(new DizTudo\Repository\QuestoesRepository($api), $acervo, $mc, 10);
-$rc = $cls->processar(fn($m) => null);
-confere($rc['cadernos'] === 2 && $rc['questoes'] === 24 && $mc->pedidos === 1, 'dois cadernos classificados com um pedido só (o segundo repete as questões do primeiro)');
-$inc = json_decode($app->tratar(new Request('GET', '/acervo/incidencia', ['banca' => 'cebraspe', 'anos' => '5'], ['origin' => $ORIGEM], $s2, '', '127.0.0.1'))->corpo, true);
-confere($inc['questoes'] === 12 && $inc['cadernos'] === 2 && $inc['linhas'][0]['n'] === 6 && $inc['linhas'][0]['nomeAssunto'] !== null, 'incidência conta cada questão uma vez, com nome do assunto');
-confere(json_decode($app->tratar(new Request('GET', '/acervo/incidencia', ['banca' => 'cebraspe', 'anos' => '1'], ['origin' => $ORIGEM], $s2, '', '127.0.0.1'))->corpo, true)['questoes'] === 0, 'período curto exclui concursos antigos');
-$dono->execute("insert into diztudo.acervo_uso_ia (dia, pedidos) values (current_date, 10) on conflict (dia) do update set pedidos = 10");
-$dono->execute("update diztudo.acervo_arquivos set questoes_status = null where evento = 'Q_25'");
-confere($cls->processar(fn($m) => null)['motivo'] === 'limite diário' || $mc->pedidos === 1, 'limite diário de pedidos respeitado');
-
-// caderno de questões reais: texto e gabarito das questões do piloto, famílias de questões parecidas entre concursos
-$dono->execute("update diztudo.acervo_arquivos set questoes_status = 'ignorar' where questoes_status is null");
-$itensRepo = new DizTudo\Repository\ItensRepository($api);
-$cls2 = new DizTudo\Application\ClassificacaoService(new DizTudo\Repository\QuestoesRepository($api), $acervo, new ModeloClassificador(), 100, $itensRepo);
-$frases = fn(string $v) => implode("\n\n", array_map(fn($n) => "$n " . ($n % 2 ? "A crase é obrigatória antes de palavra feminina determinada pelo artigo, como na frase número $n $v." : "O mandado de segurança protege direito líquido e certo não amparado por habeas corpus, item $n $v."), range(1, 12)));
-foreach (['R_23' => 2023, 'R_24' => 2024, 'R_25' => 2025] as $ev => $ano) {
-    $dono->execute("insert into diztudo.acervo_eventos (banca, codigo, nome, ano) values ('cebraspe', ?, ?, ?)", [$ev, "Concurso $ev", $ano]);
-    $dono->execute("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, descricao, tipo, url, status, pdf_status) values
-      ('cebraspe', ?, 'p.pdf', 'CADERNO – CONHECIMENTOS BÁSICOS – CARGO 1', 'prova_objetiva', ?, 'extraido', 'guardado'),
-      ('cebraspe', ?, 'g.pdf', 'GABARITO DEFINITIVO – CONHECIMENTOS BÁSICOS – CARGO 1', 'gabarito_definitivo', ?, 'extraido', 'guardado')",
-      [$ev, "https://cdn.cebraspe.org.br/$ev/p.pdf", $ev, "https://cdn.cebraspe.org.br/$ev/g.pdf"]);
-    $ids = $dono->query("select id, tipo from diztudo.acervo_arquivos where evento = ? order by tipo", [$ev]);
-    foreach ($ids as $l) $acervo->gravarTexto((string)$l['id'], $l['tipo'] === 'prova_objetiva' ? "Julgue os itens a seguir.\n\n" . $frases($ano === 2025 ? 'novo' : 'igual')
-        : "CARGO 1\nItem 1 2 3 4 5 6 7 8 9 10 11 12\nGabarito C E C E C E C E C E C E", 1, 1, str_repeat('c', 64));
-}
-$rc2 = $cls2->processar(fn($m) => null);
-$fam = $dono->one("select count(distinct familia) as f, count(*) as n, count(*) filter (where gabarito is not null) as g from diztudo.acervo_itens");
-confere($rc2['cadernos'] === 3 && (int)$fam['n'] === 36 && (int)$fam['g'] === 36, 'questões do piloto guardadas com texto e gabarito pareado');
-confere((int)$fam['f'] === 12, 'questões parecidas de concursos diferentes caem na mesma família');
-$cad = json_decode($app->tratar(new Request('GET', '/acervo/caderno', ['banca' => 'cebraspe', 'disciplina' => 'por', 'n' => '5', 'criterio' => 'recorrentes'], ['origin' => $ORIGEM], $s2, '', '127.0.0.1'))->corpo, true);
-confere(count($cad['questoes']) === 5 && $cad['questoes'][0]['vezes'] === 3 && $cad['questoes'][0]['ano'] === 2025 && $cad['questoes'][0]['tipo'] === 'CE'
-    && in_array($cad['questoes'][0]['gabarito'], ['C', 'E'], true) && str_contains((string)$cad['questoes'][0]['outras'], 'Concurso R_2'), 'caderno: uma por família, a mais recente, com quantas vezes foi cobrada e onde');
-$cad2 = json_decode($app->tratar(new Request('GET', '/acervo/caderno', ['banca' => 'cebraspe', 'disciplina' => 'por', 'anos' => '1'], ['origin' => $ORIGEM], $s2, '', '127.0.0.1'))->corpo, true);
-confere($cad2['questoes'] === [], 'caderno respeita o período');
-$espera(422, $app->tratar(new Request('GET', '/acervo/caderno', ['banca' => 'cebraspe', 'disciplina' => 'inf'], ['origin' => $ORIGEM], $s2, '', '127.0.0.1')), 'caderno só para disciplinas do piloto');
+// questões (separação, classificação, famílias, caderno e rotação): cobertas em tests/bases_integracao.php, com as bases
+// de questões separadas do banco central (a versão antiga deste trecho usava as tabelas de questões no central, que saíram).
 
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

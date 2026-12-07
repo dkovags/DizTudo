@@ -30,8 +30,10 @@ final class QuestoesRepository
                from diztudo.acervo_arquivos a
                join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
                join diztudo.concursos k on k.id = e.concurso_id
-             where a.banca in ($lista) and a.tipo = 'prova_objetiva' and a.status = 'extraido'
-               and a.questoes_status is null and a.questoes_tentativas < 3
+               join diztudo.fila_texto t on t.arquivo_id = a.id and t.situacao = 'extraido'
+               left join diztudo.fila_questoes q on q.arquivo_id = a.id
+             where a.banca in ($lista) and a.tipo = 'prova_objetiva'
+               and (q.arquivo_id is null or (q.situacao = 'pendente' and q.tentativas < 3))
              order by e.ano desc nulls last, a.id desc limit ?", [$n]);
     }
 
@@ -77,8 +79,9 @@ final class QuestoesRepository
         $db->transaction(function () use ($db, $caderno, $questoes, $baseId, $resumo, $porCargo, $concursoId) {
             $this->gravarResumo($db, (string)$caderno['banca'], $concursoId, $caderno['ano'] ?? null, $resumo);
             $this->gravarResumoCargo($db, (string)$caderno['banca'], $concursoId, $caderno['ano'] ?? null, $porCargo);
-            $db->execute("update diztudo.acervo_arquivos set questoes_status = 'classificado', questoes = ?, questoes_base = ? where id = ?",
-                [count($questoes), $baseId, $caderno['id']]);
+            $db->execute("insert into diztudo.fila_questoes (arquivo_id, situacao, questoes, base) values (?, 'classificado', ?, ?)
+                on conflict (arquivo_id) do update set situacao = 'classificado', questoes = excluded.questoes, base = excluded.base, atualizado_em = now()",
+                [$caderno['id'], count($questoes), $baseId]);
         });
     }
 
@@ -167,13 +170,15 @@ final class QuestoesRepository
 
     public function marcar(string $id, string $status): void
     {
-        $this->db->execute('update diztudo.acervo_arquivos set questoes_status = ? where id = ?', [$status, $id]);
+        $this->db->execute('insert into diztudo.fila_questoes (arquivo_id, situacao) values (?, ?)
+            on conflict (arquivo_id) do update set situacao = excluded.situacao, atualizado_em = now()', [$id, $status]);
     }
 
     public function falhou(string $id): void
     {
-        $this->db->execute("update diztudo.acervo_arquivos set questoes_tentativas = questoes_tentativas + 1,
-            questoes_status = case when questoes_tentativas + 1 >= 3 then 'falhou' else null end where id = ?", [$id]);
+        $this->db->execute("insert into diztudo.fila_questoes (arquivo_id, situacao, tentativas) values (?, 'pendente', 1)
+            on conflict (arquivo_id) do update set tentativas = diztudo.fila_questoes.tentativas + 1, atualizado_em = now(),
+              situacao = case when diztudo.fila_questoes.tentativas + 1 >= 3 then 'falhou' else 'pendente' end", [$id]);
     }
 
     public function pedidosHoje(): int
@@ -205,7 +210,8 @@ final class QuestoesRepository
         $tot = $this->db->one("select coalesce(sum(questoes), 0) as questoes, count(distinct concurso_id) as concursos, min(ano) as de, max(ano) as ate
             from diztudo.acervo_incidencia where $onde", $params);
         $cad = $this->db->one("select count(*) as n from diztudo.acervo_arquivos a join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
-            where a.questoes_status = 'classificado' and e.concurso_id in (select distinct concurso_id from diztudo.acervo_incidencia where $onde)", $params);
+            join diztudo.fila_questoes q on q.arquivo_id = a.id
+            where q.situacao = 'classificado' and e.concurso_id in (select distinct concurso_id from diztudo.acervo_incidencia where $onde)", $params);
         return ['questoes' => (int)($tot['questoes'] ?? 0), 'cadernos' => (int)($cad['n'] ?? 0), 'concursos' => (int)($tot['concursos'] ?? 0),
             'blocos' => array_map(fn($l) => ['bloco' => $l['bloco'], 'n' => (int)$l['n']], $porBloco),
             'anos' => [$tot['de'] !== null ? (int)$tot['de'] : null, $tot['ate'] !== null ? (int)$tot['ate'] : null],
