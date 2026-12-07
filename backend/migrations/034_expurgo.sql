@@ -18,7 +18,7 @@ create table if not exists diztudo.acervo_expurgo (
     tentativas smallint,
     erro text,
     causa text not null check (causa in ('acesso_negado_pela_fonte', 'removido_da_fonte', 'fonte_sem_resposta', 'link_nao_e_pdf',
-        'pdf_sem_texto', 'pdf_corrompido', 'outra')),
+        'pdf_sem_texto', 'pdf_corrompido', 'nome_corrompido_na_fonte', 'video', 'outra')),
     recuperavel boolean not null default false,   -- vale tentar de novo mais tarde (fonte fora do ar) ou por outro caminho
     observacao text,
     registrado_em timestamptz not null default now(),
@@ -46,7 +46,10 @@ create or replace function diztudo.registrar_expurgo() returns jsonb language sq
     ), ins as (
         insert into diztudo.acervo_expurgo (arquivo_id, etapa, banca, evento, concurso_id, concurso, orgao, ano, tipo, nome_arquivo, url, tentativas, erro, causa, recuperavel)
         select a.id, x.etapa, a.banca, a.evento, e.concurso_id, coalesce(k.nome, e.nome), coalesce(o.nome, oe.nome), coalesce(e.ano, k.ano, diztudo.ano_do_codigo(a.evento, a.url)), a.tipo, a.nome_arquivo, a.url, x.tentativas, x.erro,
-               case when x.erro ~ '\(403\)|\(401\)' then 'acesso_negado_pela_fonte'
+               -- nome com caractere inválido já na API da banca (Cebraspe publica de novo o mesmo arquivo com nome limpo)
+               case when a.nome_arquivo like '%' || chr(65533) || '%' then 'nome_corrompido_na_fonte'
+                    when a.nome_arquivo ~* '\.(mp4|avi|mov|wmv)$' then 'video'
+                    when x.erro ~ '\(403\)|\(401\)' then 'acesso_negado_pela_fonte'
                     when x.erro ~ '\(404\)|\(410\)' then 'removido_da_fonte'
                     when x.erro ~* 'sem resposta|tempo|timeout|\(5\d\d\)' then 'fonte_sem_resposta'
                     when x.erro ~* 'não é um PDF' then 'link_nao_e_pdf'
