@@ -1,0 +1,92 @@
+{
+  "nome": "Radar DizTudo",
+  "versao": 1,
+  "politica": {
+    "fonte_secundaria": "descoberta somente; não comprova situação, cargos ou vagas",
+    "validacao": "localizar ato ou documento oficial, registrar URL, data, evidência e versão; se não localizar, manter pista pendente",
+    "coleta": "respeitar termos, robots e limites de acesso; não contornar autenticação ou bloqueios; não reproduzir matérias integralmente",
+    "janela_dias": 7,
+    "fuso": "America/Sao_Paulo",
+    "horario": "07:00"
+  },
+  "fontes": [
+    {
+      "nome": "Folha Dirigida / Qconcursos",
+      "url": "https://folha.qconcursos.com/",
+      "prioridade": "alta"
+    },
+    {
+      "nome": "Estratégia Concursos",
+      "url": "https://concursos.estrategia.com/portal/noticias/",
+      "prioridade": "alta"
+    },
+    {
+      "nome": "Gran Cursos",
+      "url": "https://blog.grancursosonline.com.br/",
+      "prioridade": "alta"
+    },
+    {
+      "nome": "PCI Concursos",
+      "url": "https://www.pciconcursos.com.br/noticias/",
+      "prioridade": "alta"
+    }
+  ],
+  "pistas": [
+    {
+      "orgao": "TJTO",
+      "evento": "Portaria 3619/2026; planejamento da contratação",
+      "url": "https://folha.qconcursos.com/n/concurso-tj-to-equipe-contratacao-banca-2026",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07"
+    },
+    {
+      "orgao": "Receita Federal",
+      "evento": "Possível assinatura de contrato FGV; buscar contrato original",
+      "url": "https://concursos.estrategia.com/portal/",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07"
+    },
+    {
+      "orgao": "INEA-RJ",
+      "evento": "Possível definição da FGV",
+      "url": "https://concursos.estrategia.com/portal/noticias/",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07"
+    },
+    {
+      "orgao": "IFRJ",
+      "evento": "Movimentação contratual",
+      "url": "https://blog.grancursosonline.com.br/",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07"
+    },
+    {
+      "orgao": "PM-RN",
+      "evento": "Possível contratação de banca para oficiais",
+      "url": "https://blog.grancursosonline.com.br/concursos/concursos/",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07"
+    },
+    {
+      "orgao": "Procon-ES",
+      "evento": "Verificar contratação de banca",
+      "url": "https://folha.qconcursos.com/n/concursos-previstos-dezembro-2026",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07"
+    },
+    {
+      "orgao": "TJMG",
+      "evento": "Planejamento de contratação 2027",
+      "url": "https://concursos.estrategia.com/portal/?p=1782406",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07"
+    },
+    {
+      "orgao": "TCE-RJ",
+      "evento": "Previsão orçamentária 2027",
+      "url": "https://concursos.estrategia.com/portal/carta-aos-assinantes-312/",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07"
+    }
+  ]
+}
