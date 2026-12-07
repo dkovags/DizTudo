@@ -47,7 +47,16 @@ def main():
             if len(raw)>LIMIT or not raw.startswith(b"PK\x03\x04"): raise ValueError("Resposta não XLSX")
             path=out/f"mgi-{year}.xlsx";path.write_bytes(raw)
             item.update(arquivo=path.name,sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw))
-            parsed=parse(raw)
+            try:
+                parsed=parse(raw)
+            except ValueError:
+                # Diagnóstico de cabeçalho, sem divulgar linhas de candidatos.
+                from openpyxl import load_workbook
+                import io
+                wb=load_workbook(io.BytesIO(raw),data_only=True,keep_links=False)
+                for ws in wb:
+                    print(json.dumps({"ano":year,"aba":ws.title,"dimensoes":[ws.max_row,ws.max_column],"cabecalhos":[[str(v) if v is not None else "" for v in row] for row in ws.iter_rows(max_row=min(ws.max_row,5),max_col=min(ws.max_column,15),values_only=True)]},ensure_ascii=False),flush=True)
+                raise
             (out/f"mgi-{year}.json").write_text(json.dumps(parsed,ensure_ascii=False,indent=2),encoding="utf-8")
             item.update(cargos=len(parsed["linhas"]),ignoradas=len(parsed["ignoradas"]))
             if not parsed["linhas"]: raise ValueError("Nenhuma autorização reconhecida")
