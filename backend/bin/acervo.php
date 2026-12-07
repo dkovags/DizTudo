@@ -106,7 +106,8 @@ if (!flock($trava, LOCK_EX | LOCK_NB)) {
     // trava presa: um processo do mesmo comando (e da mesma banca) rodando há mais de 3 horas está parado (uma conexão que
     // nunca respondeu, por exemplo) e impede todos os seguintes. Ele é encerrado e a trava, retomada. Uma rodada normal
     // dura minutos. Sem ps ou sem permissão, segue como antes.
-    $presos = processosPresos($cmd . ($soBanca ? " $soBanca" : ''), 3 * 3600);
+    // o backup tem limite de tempo próprio (cerca de 9 minutos): 30 minutos já é processo parado
+    $presos = processosPresos($cmd . ($soBanca ? " $soBanca" : ''), $cmd === 'backup' ? 1800 : 3 * 3600);
     foreach ($presos as [$pid, $seg]) {
         $morto = function_exists('posix_kill') ? @posix_kill($pid, 9) : (@exec('kill -9 ' . (int)$pid) !== false);
         $log("trava presa: processo $pid (" . intdiv($seg, 60) . ' min) ' . ($morto ? 'encerrado' : 'não pôde ser encerrado'));
@@ -235,12 +236,13 @@ $marca = __DIR__ . '/../acervo_catalogo.txt';
 @file_put_contents(__DIR__ . '/../acervo_backup_ativo.txt', (BackupService::dropbox($config, __DIR__ . '/../config') !== null
     || BackupService::gdrive($config, __DIR__ . '/../config') !== null) && (int)$config->get('backup_dropbox.segundos_processo', 540) > 0 ? '1' : '0');
 // Backup no Dropbox: só com o app configurado e autorizado; uma execução por vez (trava própria), com limite de tempo.
-$backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): void {
+$backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): array {
     $dropbox = BackupService::dropbox($config, __DIR__ . '/../config');
     $gdrive = BackupService::gdrive($config, __DIR__ . '/../config');
-    if (($dropbox === null && $gdrive === null) || $segundos <= 0) return;
+    $res = ['gdrive' => $gdrive === null ? 'não configurado ou sem autorização' : null, 'dropbox' => $dropbox === null ? 'não configurado ou sem autorização' : null];
+    if (($dropbox === null && $gdrive === null) || $segundos <= 0) return $res;
     $travaB = fopen(sys_get_temp_dir() . '/diztudo_backup.lock', 'c');
-    if (!$travaB || !flock($travaB, LOCK_EX | LOCK_NB)) return;
+    if (!$travaB || !flock($travaB, LOCK_EX | LOCK_NB)) return $res + ['trava' => 'ocupada'];
     $servicoB = new BackupService(new BackupRepository($db));
     $inicio = time();
     // com os dois destinos, metade do tempo para cada um (o Drive é o backup oficial; o Dropbox, o provisório)
@@ -249,6 +251,7 @@ $backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): vo
         $rg = $servicoB->executar($gdrive, $armazenamentos, (string)$config->get('backup_gdrive.pasta', 'DizTudo'), $fatia, $log,
             max(1, (int)$config->get('backup_gdrive.paralelo', 6)));
         if ($rg['enviados'] || $rg['falhas'] || $rg['parou']) $log('backup gdrive: ' . json_encode($rg, JSON_UNESCAPED_UNICODE));
+        $res['gdrive'] = $rg;
     }
     if ($dropbox !== null) {
         $raiz = (string)$config->get('backup_dropbox.pasta', '/DizTudo');
@@ -258,8 +261,10 @@ $backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): vo
         $r = $servicoB->executar($dropbox, $armazenamentos, $raiz, max(0, $segundos - (time() - $inicio)), $log,
             max(1, (int)$config->get('backup_dropbox.paralelo', 6)));
         if ($r['enviados'] || $r['falhas'] || $r['parou']) $log('backup dropbox: ' . json_encode($r, JSON_UNESCAPED_UNICODE));
+        $res['dropbox'] = $r;
     }
     flock($travaB, LOCK_UN);
+    return $res;
 };
 
 switch ($cmd) {
@@ -491,7 +496,14 @@ switch ($cmd) {
         break;
     case 'backup':
         if (BackupService::dropbox($config, __DIR__ . '/../config') === null && BackupService::gdrive($config, __DIR__ . '/../config') === null) { $log('backup: nem Dropbox nem Drive configurados e autorizados'); break; }
-        $backup((int)($argv[2] ?? $config->get('backup_dropbox.segundos_processo', 540)));
+        $res = $backup((int)($argv[2] ?? $config->get('backup_dropbox.segundos_processo', 540)));
+        // cada rodada fica no histórico (backup_execucoes, tarefa "pdfs"): parada, falta de autorização ou trava ocupada
+        // aparecem ali, sem precisar do log do servidor
+        $ruim = isset($res['trava']) || is_string($res['gdrive'] ?? null) || !empty($res['gdrive']['parou']) || !empty($res['dropbox']['parou']);
+        $nada = is_array($res['gdrive'] ?? null) && !$res['gdrive']['enviados'] && !$res['gdrive']['falhas'] && !empty($res['gdrive']['pendentes']);
+        try { $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values ('pdfs', ?, ?::jsonb)",
+            [$ruim ? 'falhou' : ($nada ? 'parcial' : 'ok'), json_encode($res, JSON_UNESCAPED_UNICODE)]); }
+        catch (\Throwable $e) { $log('backup: histórico não gravado: ' . $e->getMessage()); }
         $log('backup dropbox: ' . json_encode((new BackupRepository($db))->resumo('dropbox'), JSON_UNESCAPED_UNICODE));
         $log('backup gdrive: ' . json_encode((new BackupRepository($db))->resumo('gdrive'), JSON_UNESCAPED_UNICODE));
         break;
