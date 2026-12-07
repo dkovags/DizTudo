@@ -732,13 +732,29 @@ final class RegrasQuestoes
         return array_filter($cota);
     }
 
+    public static function hierarquia(): array
+    {
+        return self::taxonomia()[2] ?? [];
+    }
+
+    public static function aliases(string $disciplina): array
+    {
+        return self::taxonomia()[3][$disciplina] ?? [];
+    }
+
     /** Pedido à IA para um grupo de questões (já separadas). */
-    public static function prompt(string $banca, array $questoes): string
+    public static function prompt(string $banca, array $questoes, array $provaveis = []): string
     {
         $disciplinas = self::disciplinas();
         $disc = implode('; ', array_map(fn($k, $v) => "$k=$v", array_keys($disciplinas), $disciplinas));
         $ass = '';
-        foreach (self::assuntos() as $d => $lista) $ass .= "\n" . ($disciplinas[$d] ?? $d) . ': ' . implode('; ', array_map(fn($k, $v) => "$k=$v", array_keys($lista), $lista));
+        $catalogo = self::assuntos();
+        $selecionadas = $provaveis ?: (count($catalogo) <= 3 ? array_keys($catalogo) : []);
+        $hierarquia = self::hierarquia();
+        foreach (array_slice($selecionadas, 0, 3) as $d) {
+            $lista = array_filter($catalogo[$d] ?? [], fn($k) => $hierarquia[$d][$k]['elegivel'] ?? true, ARRAY_FILTER_USE_KEY);
+            if ($lista) $ass .= "\n" . $disciplinas[$d] . ': ' . implode('; ', array_map(fn($k, $v) => "$k=$v", array_keys($lista), $lista));
+        }
         $linhas = [];
         $ultimo = null;
         foreach ($questoes as $q) {
@@ -768,6 +784,7 @@ final class RegrasQuestoes
             $d = (string)($x['d'] ?? '');
             if (!isset($validos[$n]) || !isset(self::disciplinas()[$d])) continue;
             $a = (string)($x['a'] ?? '');
+            [$d, $a] = self::taxonomia()[3][$d][$a] ?? [$d, $a];
             $r[$n] = ['disciplina' => $d, 'assunto' => isset(self::assuntos()[$d][$a]) ? $a : null];
         }
         return $r;

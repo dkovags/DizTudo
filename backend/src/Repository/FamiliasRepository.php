@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace DizTudo\Repository;
 
+use DizTudo\Domain\RegrasQuestoes;
 use DizTudo\Infra\Db\BasesQuestoes;
 use DizTudo\Infra\Db\Database;
 
@@ -76,18 +77,35 @@ final class FamiliasRepository
     public function candidatas(string $banca, string $disciplina, ?string $assunto, ?int $desde, int $porAssunto): array
     {
         $periodo = $desde !== null ? ' and fc.ano >= ?' : '';
-        $filtro = ($desde !== null ? ' and f.rep_ano >= ?' : '') . ($assunto !== null ? ' and f.assunto = ?' : '');
+        $filtro = ($desde !== null ? ' and f.rep_ano >= ?' : '') . ($assunto !== null ? ' and (f.assunto = ? or exists (select 1 from diztudo.assuntos filho where filho.disciplina=f.disciplina and filho.codigo=f.assunto and filho.pai=? and filho.ativo))' : '');
+        $aliases = [];
+        foreach (RegrasQuestoes::aliases($disciplina) as $codigo => [$d, $a]) {
+            $pai = RegrasQuestoes::hierarquia()[$disciplina][$codigo]['pai'] ?? null;
+            if ($assunto === null || $codigo === $assunto || $pai === $assunto) {
+                $aliases[] = ['disciplina' => $d, 'assunto' => $a];
+            }
+        }
+        $condicao = "(f.disciplina = ? $filtro)";
+        $parametros = array_merge($desde !== null ? [$desde] : [], [$banca, $disciplina],
+            $desde !== null ? [$desde] : [], $assunto !== null ? [$assunto,$assunto] : []);
+        if ($aliases) {
+            $condicao = "($condicao or ((f.disciplina,f.assunto) in
+                (select x.disciplina,x.assunto from jsonb_to_recordset(?::jsonb) x(disciplina text,assunto text))"
+                . ($desde !== null ? ' and f.rep_ano >= ?' : '') . '))';
+            $parametros[] = json_encode($aliases, JSON_THROW_ON_ERROR);
+            if ($desde !== null) $parametros[] = $desde;
+        }
+        $parametros[] = $porAssunto;
         return array_map(fn($l) => ['id' => $l['rep_base'] . ':' . $l['rep_id'], 'familia' => (string)$l['id'], 'assunto' => $l['assunto'],
             'ano' => $l['rep_ano'] !== null ? (int)$l['rep_ano'] : null, 'freq' => (int)$l['freq'], 'pos' => (int)$l['pos']], $this->central->query(
             "with f as (
                select f.id, f.assunto, f.rep_base, f.rep_id, f.rep_ano, count(distinct coalesce(fc.concurso_id, -fc.evento_id)) as freq
                  from diztudo.familias f join diztudo.familia_concursos fc on fc.familia = f.id $periodo
-                where f.banca = ? and f.disciplina = ? and f.rep_id is not null $filtro
+                where f.banca = ? and $condicao and f.rep_id is not null
                 group by f.id),
              p as (select f.*, row_number() over (partition by assunto order by freq desc, rep_ano desc nulls last, id desc) as pos from f)
              select * from p where pos <= ? order by freq desc, rep_ano desc nulls last, id desc",
-            array_merge(   // na ordem dos marcadores: período, banca e disciplina, representante no período, assunto, limite
-                $desde !== null ? [$desde] : [], [$banca, $disciplina], $desde !== null ? [$desde] : [], $assunto !== null ? [$assunto] : [], [$porAssunto])));
+            $parametros));
     }
 
     /** Concursos de cada família (com o nome), para "onde mais caiu". @param list<string> $familias @return array<string, list<array{evento_id:string, nome:string, ano:?string}>> */

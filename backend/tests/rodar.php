@@ -696,5 +696,16 @@ igual([REd::assuntoDoTopico('Emprego do sinal indicativo de crase.', RQed::assun
     REd::assuntoDoTopico('Organização da administração pública: centralização.', RQed::assuntos()['adm']), REd::assuntoDoTopico('Noções de arquivologia.', RQed::assuntos()['por'])],
     ['p09', 'a05', 'a02', null], 'assunto do tópico do edital');
 
+// PD0022: a seleção para o pedido é mais estreita que a validação histórica.
+RQed::usarTaxonomia([['mat'=>'Matemática','rlm'=>'Lógica'], ['mat'=>['m1'=>'Números','m2'=>'Inteiros'],'rlm'=>['r1'=>'Lógica']],
+    ['mat'=>['m1'=>['elegivel'=>false],'m2'=>['elegivel'=>true]]], ['rlm'=>['antigo'=>['mat','m2']]]]);
+$pedido = RQed::prompt('fcc', [], ['mat']);
+igual([str_contains($pedido,'m2=Inteiros'),str_contains($pedido,'m1=Números'),str_contains($pedido,'r1=Lógica')], [true,false,false], 'pedido limitado às folhas das disciplinas prováveis');
+igual(RQed::lerClassificacao([['n'=>1,'d'=>'rlm','a'=>'antigo'],['n'=>2,'d'=>'mat','a'=>'m1']], [1,2]),
+    [1=>['disciplina'=>'mat','assunto'=>'m2'],2=>['disciplina'=>'mat','assunto'=>'m1']], 'alias traduzido e pai histórico aceito');
+igual(REd::reconhecer('Matemática', ['rlm'=>['nome'=>'Lógica','apelidos'=>['matematica']], 'mat'=>['nome'=>'Matemática','apelidos'=>[]]]),
+    'mat','nome oficial prevalece sobre apelido antigo');
+RQed::usarTaxonomia(null);
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

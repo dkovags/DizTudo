@@ -297,5 +297,26 @@ ok($poder2['orgao_id'] === $c1['orgao_id'] && $poder2['concurso_id'] === $cc('fc
     'apelido manual: órgãos e concursos de 2012 juntados', json_encode([$poder2, $c1]));
 igual2((int)$central->one('select count(*) as n from diztudo.orgaos where id = ?', [(int)$poder['orgao_id']])['n'], 0, 'órgão duplicado removido');
 
+foreach (['036_taxonomia_preparacao.sql','037_taxonomia_canonico.sql','038_taxonomia_carga.sql'] as $m) $aplicar($central,$m);
+$central->execute("insert into diztudo.tax_prep_disciplinas(codigo,nome,area,situacao)
+    values ('por','Língua Portuguesa','Linguagens','homologada'),('lin','Linguística','Linguagens','homologada')");
+$central->execute("insert into diztudo.tax_prep_catalogo(disciplina,codigo,nome,pai,nivel,elegivel,papel,canonico,situacao)
+    values ('por','p09','Crase',null,1,false,'Pai',null,'homologado'),
+    ('por','p09s1','Regência','p09',2,true,'Folha',null,'homologado'),
+    ('lin','l01','Regência',null,2,true,'Alias','por:p09s1','homologado')");
+$central->execute("insert into diztudo.tax_prep_pares(rotulo,texto,origem,chaves,situacao,homologado_em)
+    select distinct c.nome_original,t.texto,'novo',array['lin:l01','por:p09s1','lin:lin'],'confirmado',now()
+    from diztudo.edital_topicos t join diztudo.edital_conteudos c on c.id=t.conteudo_id");
+$sim = json_decode($central->one('select diztudo.tax_carregar(true) as r')['r'], true);
+ok($sim['ligacoes'] === 2 * $sim['topicos'] && $sim['topicos'] > 0,'simulação deduplica alias e mantém chave de disciplina');
+igual2($central->one('select count(*) n from diztudo.edital_topico_assuntos')['n'],'0','simulação preserva os tópicos');
+$central->one('select diztudo.tax_carregar(false)');
+$central->one('select diztudo.tax_carregar(false)');
+igual2((int)$central->one('select count(*) n from diztudo.edital_topico_assuntos')['n'],$sim['ligacoes'],'repetição sem duplicar vínculos');
+igual2($central->one("select count(*) n from diztudo.edital_topicos where assunto is distinct from 'p09s1'")['n'],'0','primeira chave do par é traduzida');
+
+$er->gravar('90',$estr);
+igual2($central->one("select count(*) n from diztudo.edital_topicos where texto='Crase' and assunto='p09s1'")['n'],'1','edital reextraído reconhece primeiro o par publicado');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de integração passaram\n";
 exit($falhas ? 1 : 0);

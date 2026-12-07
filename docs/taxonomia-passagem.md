@@ -17,7 +17,7 @@ Não há segredos aqui. Credenciais ficam só no servidor e nunca devem ser pedi
 - A taxonomia nova (disciplinas e assuntos em dois níveis) foi montada e revista no banco central, nas tabelas de preparação `diztudo.tax_prep_*`.
 - **O Diego homologou tudo em 07/12/2026, por volta das 20h25:** 101 disciplinas, 3.349 registros de catálogo e 9.919 pares.
 - O portal ainda usa a taxonomia antiga: 33 disciplinas e 45 assuntos, em `diztudo.disciplinas` e `diztudo.assuntos`.
-- **O próximo passo é a carga** da preparação para as tabelas reais. O plano está na seção 6 e espera as decisões do Diego da seção 7.
+- Diego aprovou D1 a D6 (CT0171). A carga real depende da conferência do deploy, do snapshot e da aprovação do resumo da simulação.
 - Painel de conferência no ar: https://diztudo.kovags.com/taxonomia (só a conta administradora).
 
 ---
@@ -317,7 +317,7 @@ Executar `select diztudo.tax_carregar(true);` para simular, conferir o resumo co
 
 - **Antes da carga:** snapshot ou ramo do Neon `antes-carga-taxonomia` no projeto central (decisão D5). Isso é configuração persistente, então precisa do OK do Diego.
 - **Volta atrás sem apagar nada:**
-  - desativar os assuntos novos (`update diztudo.assuntos set ativo = false where origem is not null`), o que volta ao comportamento antigo, porque os 45 assuntos originais continuam;
+  - identificar a execução real em `tax_prep_cargas` e usar `resumo.antes` para distinguir inserções de atualizações. Uma chave com valor anterior nulo identifica uma inserção. Os 45 assuntos anteriores têm a linha original registrada. A coluna `origem` também é preenchida nesses 45 assuntos e não identifica inserções;
   - ou restaurar o snapshot, só com pedido explícito do Diego.
 
 ### Etapa E – depois da carga
@@ -336,7 +336,7 @@ Executar `select diztudo.tax_carregar(true);` para simular, conferir o resumo co
 
 ---
 
-## 7. Decisões pendentes do Diego (perguntar antes da etapa C)
+## 7. Decisões aprovadas pelo Diego (CT0171)
 
 | Id | Decisão | Recomendação |
 |---|---|---|
@@ -352,7 +352,7 @@ Executar `select diztudo.tax_carregar(true);` para simular, conferir o resumo co
 ## 8. Próximos passos exatos para quem continuar
 
 1. Ler `docs/passagem.md`, este documento e os registros de contexto vigentes.
-2. Confirmar com o Diego as decisões D1 a D6.
+2. Consultar a aprovação de D1 a D6 em CT0171.
 3. `git pull --rebase` e conferir o último número de migração (esperado 037).
 4. Escrever a migração 038 (etapa A) com a função `tax_carregar` e testar num Postgres local com uma amostra.
 5. Adaptar o código (etapa B), com testes, e fazer o commit com as linhas de atribuição pedidas no ambiente.

@@ -8,6 +8,17 @@ import { BANCO } from '../dados/catalogo.js';
 import { questoesDoCaderno } from '../dominio/caderno.js';
 
 let QS = [];
+let assuntosDoCargo = {};
+let hierarquia = {};
+function opcoes(itens) {
+  return Object.entries(itens).map(([codigo, nome]) => `<option value="${esc(codigo)}">${esc(nome)}</option>`).join('');
+}
+function listarFolhas() {
+  const pai = $('cadPai').value;
+  const itens = Object.fromEntries(Object.entries(assuntosDoCargo).filter(([k]) =>
+    $('cadPaiBox').hidden || (pai && hierarquia[k]?.pai === pai)));
+  $('cadAss').innerHTML = '<option value="">Todos</option>' + opcoes(itens);
+}
 
 function rTopicos(ctx, sel) {
   const S = ctx.S;
@@ -34,13 +45,22 @@ function usarBanco(ctx) {
 }
 
 async function montarCaderno(ctx) {
-  const q = new URLSearchParams({ banca: $('cadBanca').value, disciplina: $('cadDisc').value, assunto: $('cadAss').value,
+  const q = new URLSearchParams({ banca: $('cadBanca').value, disciplina: $('cadDisc').value, assunto: $('cadAss').value || $('cadPai').value,
     anos: $('cadAnos').value, n: $('cadN').value, criterio: $('cadCrit').value });
   $('cadMontar').disabled = true; $('cadMsg').textContent = 'Montando…';
   try {
     const r = await ctx.api.chamar('GET', '/acervo/caderno?' + q.toString());
     const atual = $('cadAss').value;
-    $('cadAss').innerHTML = '<option value="">Todos</option>' + Object.entries(r.assuntos || {}).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+    const disciplina = $('cadDisc').value, pai = $('cadPai').value;
+    if (r.disciplinas) $('cadDisc').innerHTML = opcoes(r.disciplinas);
+    $('cadDisc').value = disciplina;
+    hierarquia = r.hierarquia || {};
+    assuntosDoCargo = r.assuntos || {};
+    const pais = Object.fromEntries(Object.entries(assuntosDoCargo).filter(([k]) => Number(hierarquia[k]?.nivel) === 1));
+    $('cadPaiBox').hidden = !Object.keys(pais).length;
+    $('cadPai').innerHTML = '<option value="">Todos</option>' + opcoes(pais);
+    $('cadPai').value = pai in pais ? pai : '';
+    listarFolhas();
     $('cadAss').value = atual;
     QS = questoesDoCaderno(r.questoes, ctx.topicos(), $('qTop').value);
     $('cadMsg').textContent = QS.length ? `${QS.length} questões reais.` : 'Ainda não há questões classificadas com gabarito nesse recorte. A classificação roda aos poucos; tente um período maior ou volte mais tarde.';
@@ -93,7 +113,8 @@ export function montar(ctx) {
   if (ctx.api) {
     $('cadBox').hidden = false;
     if (['cebraspe', 'fgv'].includes(ctx.S.banca)) $('cadBanca').value = ctx.S.banca;
-    $('cadDisc').addEventListener('change', () => { $('cadAss').innerHTML = '<option value="">Todos</option>'; });
+    $('cadPai').addEventListener('change', listarFolhas);
+    $('cadDisc').addEventListener('change', () => { $('cadAss').value = ''; $('cadPai').value = ''; montarCaderno(ctx); });
     $('cadMontar').addEventListener('click', () => montarCaderno(ctx));
   }
   $('gerar').addEventListener('click', () => gerar(ctx));

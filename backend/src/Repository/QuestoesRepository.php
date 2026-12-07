@@ -37,6 +37,17 @@ final class QuestoesRepository
              order by e.ano desc nulls last, a.id desc limit ?", [$n]);
     }
 
+    /** Disciplinas predominantes dos tópicos do edital do cargo ou concurso. */
+    public function disciplinasProvaveis(int $concurso, ?int $cargo): array
+    {
+        if (!$this->db->one("select to_regclass('diztudo.edital_topico_assuntos')::text as tabela")['tabela']) return [];
+        return array_column($this->db->query("select l.disciplina from diztudo.edital_cargos e
+            join diztudo.edital_blocos b on b.cargo_id=e.id join diztudo.edital_conteudos c on c.bloco_id=b.id
+            join diztudo.edital_topicos t on t.conteudo_id=c.id join diztudo.edital_topico_assuntos l on l.topico_id=t.id
+            where l.ativo and e.concurso_id=? and (?::bigint is null or e.cargo_id=?)
+            group by l.disciplina order by count(distinct t.id) desc,l.disciplina limit 3", [$concurso,$cargo,$cargo]), 'disciplina');
+    }
+
     /** Classificações já feitas no mesmo concurso (questão repetida em cadernos de cargos diferentes). @return array<string, array> hash => classificação */
     public function conhecidas(Database $base, int $concursoId): array
     {

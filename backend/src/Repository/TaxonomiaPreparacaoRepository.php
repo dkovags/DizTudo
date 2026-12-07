@@ -36,6 +36,11 @@ final class TaxonomiaPreparacaoRepository
             $log("taxonomia: semente $nome carregada " . json_encode($r, JSON_UNESCAPED_UNICODE));
             $feitas[] = ['arquivo' => $nome] + $r;
         }
+        if (!$feitas && $this->db->one("select 1 as ok from diztudo.tax_prep_cargas
+            where arquivo like 'importacao:%' and resumo->>'simulacao'='false' limit 1")) {
+            $occ = $this->db->one('select * from diztudo.tax_prep_atualizar_ocorrencias()');
+            if ((int)$occ['novos'] > 0) $log('taxonomia: ' . $occ['novos'] . ' pares novos para revisão');
+        }
         return $feitas;
     }
 

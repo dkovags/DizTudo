@@ -57,6 +57,9 @@ final class EditaisRepository
             concurso_id = excluded.concurso_id, atualizado_em = now() returning id", [$arquivoId, $e['cargo'], $chave, $eventoId, $cargoId, $concursoId])['id']);
         $db->execute('delete from diztudo.edital_blocos where cargo_id = ?', [$id]);
         $assuntos = RegrasQuestoes::assuntos();
+        $usarPares = !empty($db->one("select to_regclass('diztudo.tax_chaves_publicadas')::text as tabela")['tabela'])
+            && !empty($db->one("select 1 as ok from diztudo.tax_prep_cargas where arquivo like 'importacao:%'
+                and resumo->>'simulacao'='false' limit 1"));
         foreach ($e['blocos'] as $i => $b) {
             $bid = (string)$db->one('insert into diztudo.edital_blocos (cargo_id, bloco, nome_original, questoes, ordem) values (?, ?, ?, ?, ?) returning id',
                 [$id, $b['bloco'], $b['nome_original'], $b['questoes'], $i + 1])['id'];
@@ -64,14 +67,28 @@ final class EditaisRepository
                 $cid = (string)$db->one('insert into diztudo.edital_conteudos (bloco_id, disciplina, nome_original, questoes, topicos, ordem) values (?, ?, ?, ?, ?::jsonb, ?) returning id',
                     [$bid, $c['disciplina'], $c['nome_original'], $c['questoes'], json_encode($c['topicos'], JSON_UNESCAPED_UNICODE), $j + 1])['id'];
                 if (!$c['topicos']) continue;
+                $pares = [];
+                if ($usarPares) {
+                    $linhas = $db->query("select k.texto,k.disciplina,k.assunto from diztudo.tax_chaves_publicadas k
+                        where k.rotulo=? and k.texto in (select jsonb_array_elements_text(?::jsonb))
+                        order by k.texto,k.ordem", [$c['nome_original'], json_encode($c['topicos'], JSON_THROW_ON_ERROR)]);
+                    foreach ($linhas as $linha) $pares[$linha['texto']][] = $linha;
+                }
                 $valores = [];
                 $params = [];
                 foreach (array_values($c['topicos']) as $k => $t) {
                     $as = $c['disciplina'] !== null && isset($assuntos[$c['disciplina']]) ? RegrasEdital::assuntoDoTopico($t, $assuntos[$c['disciplina']]) : null;
                     $valores[] = '(?, ?, ?, ?, ?)';
-                    array_push($params, $cid, $k + 1, $t, $as !== null ? $c['disciplina'] : null, $as);
+                    $principal = $pares[$t][0] ?? ['disciplina' => $as !== null ? $c['disciplina'] : null, 'assunto' => $as];
+                    array_push($params, $cid, $k + 1, $t, $principal['disciplina'], $principal['assunto']);
                 }
                 $db->execute('insert into diztudo.edital_topicos (conteudo_id, ordem, texto, disciplina, assunto) values ' . implode(', ', $valores), $params);
+                if ($pares) {
+                    $db->execute("insert into diztudo.edital_topico_assuntos(topico_id,disciplina,assunto)
+                        select t.id,k.disciplina,k.assunto from diztudo.edital_topicos t
+                        join diztudo.tax_chaves_publicadas k on k.texto=t.texto and k.rotulo=? where t.conteudo_id=?
+                        on conflict do nothing", [$c['nome_original'],$cid]);
+                }
             }
         }
     }

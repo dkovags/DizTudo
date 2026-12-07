@@ -68,6 +68,9 @@ final class RegrasEdital
     public static function reconhecer(string $nome, array $disciplinas): ?string
     {
         $n = ' ' . RegrasQuestoes::dobrarTexto($nome) . ' ';
+        foreach ($disciplinas as $codigo => $d) {
+            if (RegrasQuestoes::dobrarTexto($d['nome']) === trim($n)) return (string)$codigo;
+        }
         $melhor = null;
         $tamanho = 0;
         foreach ($disciplinas as $codigo => $d) {

@@ -67,14 +67,37 @@ final class ClassificacaoService
                 if ($lista[$k]['disciplina'] === null) $faltam[] = $k;
             }
             try {
+                $provaveis = $this->questoes->disciplinasProvaveis((int)$c['concurso_id'], $c['cargo_id']);
                 foreach (array_chunk($faltam, RegrasQuestoes::POR_PEDIDO) as $grupo) {
                     if ($this->questoes->pedidosHoje() >= $this->limiteDiario) { $r['motivo'] = 'limite diário'; return $this->fechar($r); }
                     $qs = array_map(fn($k) => $lista[$k], $grupo);
                     $this->questoes->contarPedido();
                     $r['pedidos']++;
-                    $resp = $this->ia->enviar(RegrasQuestoes::prompt((string)$c['banca'], $qs));
+                    $resp = $this->ia->enviar(RegrasQuestoes::prompt((string)$c['banca'], $qs, $provaveis));
                     $cls = RegrasQuestoes::lerClassificacao(RegrasQuestoes::json($resp['texto']), array_column($qs, 'n'));
                     if (count($cls) < count($qs) * 0.6) throw new \RuntimeException('a IA classificou só ' . count($cls) . ' de ' . count($qs));
+                    // Se o edital faltar ou o caderno cobrir outras disciplinas, detalha em uma segunda fase.
+                    $detalhar = [];
+                    foreach ($qs as $q) {
+                        $item = $cls[$q['n']] ?? null;
+                        if ($item && $item['assunto'] === null && !empty(RegrasQuestoes::assuntos()[$item['disciplina']])
+                            && !in_array($item['disciplina'], $provaveis, true)) {
+                            $detalhar[$item['disciplina']][] = $q;
+                        }
+                    }
+                    foreach ($detalhar as $disciplina => $itens) {
+                        if ($this->questoes->pedidosHoje() >= $this->limiteDiario) {
+                            $r['motivo'] = 'limite diário';
+                            return $this->fechar($r);
+                        }
+                        $this->questoes->contarPedido();
+                        $r['pedidos']++;
+                        $resp = $this->ia->enviar(RegrasQuestoes::prompt((string)$c['banca'], $itens, [$disciplina]));
+                        $folhas = RegrasQuestoes::lerClassificacao(RegrasQuestoes::json($resp['texto']), array_column($itens, 'n'));
+                        foreach ($folhas as $numero => $folha) {
+                            if ($folha['assunto'] !== null && $folha['disciplina'] === $disciplina) $cls[$numero] = $folha;
+                        }
+                    }
                     foreach ($grupo as $k) if (isset($cls[$lista[$k]['n']])) $lista[$k] = $cls[$lista[$k]['n']] + $lista[$k];
                 }
             } catch (ErroBanco $e) {

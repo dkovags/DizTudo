@@ -71,6 +71,8 @@ final class AcervoController
         $d['linhas'] = array_map(fn($l) => $l + ['nomeDisciplina' => RegrasQuestoes::disciplinas()[$l['disciplina']] ?? $l['disciplina'],
             'nomeAssunto' => $l['assunto'] !== null ? (RegrasQuestoes::assuntos()[$l['disciplina']][$l['assunto']] ?? null) : null], $d['linhas']);
         return Response::json($d + ['filtros' => $f, 'piloto' => RegrasQuestoes::BANCAS_PILOTO,
+            'hierarquia' => RegrasQuestoes::hierarquia()[$f['disciplina'] ?? ''] ?? [],
+            'nomesAssuntos' => RegrasQuestoes::assuntos()[$f['disciplina'] ?? ''] ?? [],
             'comAssuntos' => array_keys(RegrasQuestoes::assuntos())]);
     }
 
@@ -96,6 +98,7 @@ final class AcervoController
     public function caderno(Request $r, Contexto $c): Response
     {
         $f = RegrasConsultaAcervo::filtrosCaderno($r->query, (int)date('Y'));
-        return Response::json($this->caderno->montar($f) + ['filtros' => $f, 'assuntos' => RegrasQuestoes::assuntos()[$f['disciplina']]]);
+        return Response::json($this->caderno->montar($f) + ['filtros' => $f, 'disciplinas' => array_intersect_key(RegrasQuestoes::disciplinas(), RegrasQuestoes::assuntos()),
+            'hierarquia' => RegrasQuestoes::hierarquia()[$f['disciplina']] ?? [], 'assuntos' => RegrasQuestoes::assuntos()[$f['disciplina']]]);
     }
 }
