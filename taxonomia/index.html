@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Taxonomia – homologação | Sistema DizTudo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=Nunito:wght@800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/diztudo.css">
+<style>
+.tx-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+.tx-kpis div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:14px;color:var(--mute)}
+.tx-kpis b{display:block;font-size:clamp(24px,3.4vw,32px);font-weight:800;color:var(--ink);line-height:1.15;margin:4px 0;font-variant-numeric:tabular-nums}
+.tx-ok{color:var(--green)!important}
+.tx-sec{margin-top:36px}
+.tx-sec h2{font-size:22px}
+.tx-tab{width:100%;border-collapse:collapse;font-size:14px}
+.tx-tab th,.tx-tab td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tx-tab th{position:sticky;top:0;background:var(--card);white-space:nowrap;cursor:pointer;user-select:none}
+.tx-tab th[aria-sort=ascending]::after{content:" ▲";font-size:10px}.tx-tab th[aria-sort=descending]::after{content:" ▼";font-size:10px}
+.tx-tab .n{text-align:right;font-variant-numeric:tabular-nums}
+.tx-tab .c{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+.tx-tab tr.hl td{background:color-mix(in srgb,var(--green) 10%,transparent)}
+.tx-box{max-height:560px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.tx-filtros{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}
+.tx-filtros select,.tx-filtros input{width:auto;min-width:200px;flex:0 1 320px}
+.tx-graf{position:relative}
+.tx-graf svg{display:block;width:100%}
+.tx-graf text{font:13px Figtree,sans-serif;fill:var(--mute)}
+.tx-graf .lbl{fill:var(--ink)}
+.tx-tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line);box-shadow:0 6px 20px rgba(0,0,0,.18);border-radius:10px;padding:8px 10px;font-size:13px;max-width:280px;z-index:3}
+.tx-leg{display:flex;gap:16px;font-size:13px;color:var(--mute);margin:4px 0 8px}
+.tx-leg i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}
+.tx-voltar{font-size:14px}
+</style>
+</head>
+<body>
+<div id="gate" class="gate"><div><h2>Sistema DizTudo</h2><p id="gateMsg" class="mute">Verificando acesso…</p><button class="btn red" id="entrar" type="button" hidden>Entrar com Google</button></div></div>
+
+<main class="band" id="painel" hidden>
+  <p class="tx-voltar"><a href="../">← Voltar ao DizTudo</a></p>
+  <h2>Taxonomia – painel de homologação</h2>
+  <p class="mute" id="lede"></p>
+
+  <div class="tx-kpis" id="kpis"></div>
+
+  <section class="tx-sec" id="sec-graf">
+    <h2>Disciplinas com mais ocorrências</h2>
+    <p class="small mute">As 20 primeiras pela soma de ocorrências nos editais dos pares confirmados.</p>
+    <div class="tx-leg"><span><i style="background:var(--roxo2)"></i>Pares revistos antes</span><span><i style="background:var(--green)"></i>Pares revistos na Etapa 3</span></div>
+    <div class="tx-graf" id="graf"></div>
+  </section>
+
+  <section class="tx-sec" id="sec-disc">
+    <h2>Todas as disciplinas</h2>
+    <p class="small mute">Linhas em verde têm conceitos criados na Etapa 3. Um par com chaves de duas disciplinas conta nas duas. Clique no título da coluna para ordenar.</p>
+    <div class="tx-filtros">
+      <select id="fArea" aria-label="Área"><option value="">Todas as áreas</option></select>
+      <input id="fDisc" type="search" placeholder="Filtrar por código ou nome" aria-label="Filtrar disciplinas">
+    </div>
+    <div class="tx-box"><table class="tx-tab" id="tDisc"></table></div>
+  </section>
+
+  <section class="tx-sec" id="sec-can">
+    <h2>Unificações canônico/alias</h2>
+    <p class="small mute">O mesmo assunto em duas disciplinas. Na importação, o alias vira só um vínculo em <i>assunto_disciplina</i> e os pares dele passam para o canônico, sem duplicar questões.</p>
+    <div class="tx-box"><table class="tx-tab" id="tCan"></table></div>
+  </section>
+
+  <section class="tx-sec" id="sec-novos">
+    <h2>Conceitos criados na Etapa 3</h2>
+    <p class="small mute">Conceitos com 0 pares são pais criados para agrupar folhas.</p>
+    <div class="tx-filtros">
+      <select id="fNovosDisc" aria-label="Disciplina"><option value="">Todas as disciplinas</option></select>
+      <input id="fNovos" type="search" placeholder="Filtrar por nome" aria-label="Filtrar conceitos novos">
+    </div>
+    <div class="tx-box"><table class="tx-tab" id="tNovos"></table></div>
+  </section>
+
+  <section class="tx-sec" id="sec-gen">
+    <h2>Pares só no nível da disciplina</h2>
+    <p class="small mute">Títulos genéricos de edital (por exemplo, “Matemática Financeira” dentro de um bloco maior), ligados à disciplina inteira.</p>
+    <div class="tx-box"><table class="tx-tab" id="tGen"></table></div>
+  </section>
+
+  <details class="tx-sec">
+    <summary class="mute">Definições</summary>
+    <p class="small"><b>Par:</b> um tópico de edital (bloco + texto) ligado a uma ou mais chaves <i>disciplina:conceito</i>.</p>
+    <p class="small"><b>Pai e folha:</b> o pai agrupa (nível 1, não recebe questões); a folha é o conceito elegível (nível 2).</p>
+    <p class="small"><b>Canônico e alias:</b> o mesmo assunto em duas disciplinas, com um registro canônico e o outro como alias.</p>
+    <p class="small"><b>Ocorrências:</b> quantas vezes o tópico aparece nos editais carregados.</p>
+  </details>
+  <p class="small mute" id="gerado"></p>
+</main>
+
+<script type="module" src="painel.js"></script>
+</body>
+</html>

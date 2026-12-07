@@ -103,6 +103,7 @@ final class App
         $r->add('GET', '/acervo/incidencia', [$acervoC, 'incidencia']);
         $r->add('GET', '/acervo/caderno', [$acervoC, 'caderno']);
         $r->add('GET', '/acervo/resumo/{tipo}', [$acervoC, 'resumo']);
+        $r->add('GET', '/taxonomia/painel', [new \DizTudo\Controller\TaxonomiaController(new \DizTudo\Repository\TaxonomiaPrepRepository($db)), 'painel']);
         $r->add('GET', '/backup/dropbox', [$backupC, 'situacao']);
         $r->add('GET', '/backup/dropbox/autorizar', [$backupC, 'autorizar']);
         $r->add('GET', '/backup/dropbox/retorno', [$backupC, 'retorno']);
