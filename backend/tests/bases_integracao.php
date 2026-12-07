@@ -38,9 +38,9 @@ foreach (["create schema diztudo",
         questoes_status text, questoes smallint, questoes_tentativas smallint not null default 0, gabarito_tentado_em timestamptz,
         texto text, texto_gz bytea, texto_armazenado boolean not null default false, objeto text, deposito smallint, data_arquivo timestamptz)",
     "create table diztudo.acervo_uso_ia (dia date primary key, pedidos int not null default 0)"] as $sql) $central->execute($sql);
-foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '021_estrutura_editais.sql'] as $m) $aplicar($central, $m);
+foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '021_estrutura_editais.sql', '024_incidencia_por_concurso.sql'] as $m) $aplicar($central, $m);
 $central->execute("update diztudo.questoes_bases set situacao = 'cheia' where id not in ('cebraspe', 'cebraspe_antigas')");
-foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql'] as $m) $aplicar($base, $m);
+foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql', 'bancas/005_concurso_e_busca.sql'] as $m) $aplicar($base, $m);
 
 $conexoes = ['cebraspe' => $a, 'cebraspe_antigas' => $b];
 $registro = fn() => $central->query('select id, bancas, papel, janela_anos, ano_inicio, ano_fim, situacao from diztudo.questoes_bases');
@@ -56,13 +56,16 @@ igual2($bases->paraGravar('fgv', 2024), null, 'roteamento: banca sem base config
 $ev = [];
 foreach ([['E16', 2016, 'TRF 2016'], ['E17', 2017, 'STF 2017'], ['E24', 2024, 'STJ 2024']] as [$cod, $ano, $nome]) {
     $ev[$cod] = (int)$central->one("insert into diztudo.acervo_eventos (banca, codigo, nome, ano) values ('cebraspe', ?, ?, ?) returning id", [$cod, $nome, $ano])['id'];
+    // cada evento é o próprio concurso (número igual ao do evento, para simplificar as consultas do teste)
+    $central->execute("insert into diztudo.concursos (id, banca, ano, nome, chave) values (?, 'cebraspe', ?, ?, ?)", [$ev[$cod], $ano, $nome, 'e:' . $ev[$cod]]);
+    $central->execute('update diztudo.acervo_eventos set concurso_id = ? where id = ?', [$ev[$cod], $ev[$cod]]);
 }
 $enun = ['Acerca dos direitos fundamentais, a liberdade de expressão admite censura prévia em casos excepcionais previstos em lei',
          'O princípio da legalidade administrativa impõe que o administrador só pode agir conforme autorização legal expressa',
          'A crase é obrigatória antes de palavras masculinas quando houver a preposição a seguida de artigo definido'];
 $caderno = function (int $id, string $cod, int $ano, array $variacao) use ($central, $qr, $ir, $bases, $enun, $ev) {
     $central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, descricao, status) values (?, 'cebraspe', ?, 'prova_objetiva', 'prova', 'Caderno', 'extraido')", [$id, $cod]);
-    $c = ['id' => $id, 'banca' => 'cebraspe', 'evento' => $cod, 'evento_id' => $ev[$cod], 'ano' => $ano, 'descricao' => 'Caderno'];
+    $c = ['id' => $id, 'banca' => 'cebraspe', 'evento' => $cod, 'evento_id' => $ev[$cod], 'concurso_id' => $ev[$cod], 'ano' => $ano, 'descricao' => 'Caderno'];
     [$baseId, $base] = $bases->paraGravar('cebraspe', $ano);
     $qs = [];
     foreach ([['con', 'c01'], ['adm', 'a01'], ['por', 'p01']] as $k => [$d, $as]) $qs[] = ['n' => $k + 1, 'hash' => "h$cod$k", 'disciplina' => $d, 'assunto' => $as,
@@ -76,12 +79,26 @@ igual2($caderno(2, 'E17', 2017, [' em situações de guerra', ' e regulamentos',
 $caderno(3, 'E24', 2024, [' conforme a Constituição', '', ' femininas e masculinas']);
 // mesma questão em outro caderno do mesmo concurso (outro cargo): classificação sim, texto não se repete
 igual2($caderno(4, 'E24', 2024, [' conforme a Constituição', '', ' femininas e masculinas'])[1], 0, 'texto da questão uma vez por concurso');
+// outro EVENTO do mesmo concurso (no agregador, cada cargo é um evento): o texto também não se repete
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, descricao, status) values (5, 'cebraspe', 'E24B', 'prova_objetiva', 'prova', 'Caderno', 'extraido')");
+$c5 = ['id' => 5, 'banca' => 'cebraspe', 'evento' => 'E24B', 'evento_id' => 999, 'concurso_id' => $ev['E24'], 'ano' => 2024, 'descricao' => 'Caderno',
+    'data_prova' => '2024-05-12', 'cargo_id' => 7];
+$q5 = [['n' => 1, 'hash' => 'hE240', 'disciplina' => 'con', 'assunto' => 'c01', 'enunciado' => $enun[0] . ' conforme a Constituição', 'alternativas' => [], 'contexto' => null, 'base' => '', 'gabarito' => 'C']];
+$qr->gravar($c5, $q5, 'cebraspe', $a);
+igual2($ir->gravar($c5, $q5, $a), 0, 'texto da questão uma vez por concurso, mesmo vindo de outro evento');
+igual2($a->one('select concurso_id, data_prova::text as d, cargo_id, length(taxonomia_versao) as v from diztudo.cadernos where arquivo_id = 5'),
+    ['concurso_id' => (string)$ev['E24'], 'd' => '2024-05-12', 'cargo_id' => '7', 'v' => '12'], 'caderno com concurso, data da prova, cargo e versão da taxonomia');
+$a->execute('delete from diztudo.cadernos where arquivo_id = 5');
+$central->execute('delete from diztudo.acervo_arquivos where id = 5');
+$qr->gravar(['id' => 4, 'banca' => 'cebraspe', 'evento' => 'E24', 'evento_id' => $ev['E24'], 'concurso_id' => $ev['E24'], 'ano' => 2024, 'descricao' => 'Caderno'],
+    array_map(fn($k) => ['n' => $k + 1, 'hash' => "hE24$k", 'disciplina' => [['con'], ['adm'], ['por']][$k][0], 'assunto' => ['c01', 'a01', 'p01'][$k], 'bloco' => $k === 1 ? 'especificos' : 'basicos'], [0, 1, 2]), 'cebraspe', $a);
+igual2($a->one("select diztudo.busca('Á crase, é: ÓTIMA!', '[\"Certo\", \"Errado\"]'::jsonb) as b")['b'], 'a crase e otima certo errado', 'busca: texto normalizado pela função da base');
 
 igual2((int)$a->one('select count(*) as n from diztudo.questoes_texto')['n'], 6, 'principal com 6 textos (2017 e 2024)');
 igual2((int)$a->one('select count(*) as n from diztudo.questoes')['n'], 9, 'principal com 9 questões classificadas (2 cadernos de 2024)');
 igual2((int)$b->one('select count(*) as n from diztudo.questoes_texto')['n'], 3, 'auxiliar com 3 textos (2016)');
 $fam = fn($db, $cod, $d) => $db->one('select t.familia from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id
-    where q.evento_id = ? and q.disciplina = ?', [$ev[$cod], $d])['familia'] ?? null;
+    where q.concurso_id = ? and q.disciplina = ?', [$ev[$cod], $d])['familia'] ?? null;
 ok($fam($a, 'E17', 'con') !== null && $fam($a, 'E17', 'con') === $fam($b, 'E16', 'con'), 'família entre bases: questão de 2017 parecida com a de 2016 na mesma família');
 ok($fam($a, 'E24', 'con') === $fam($b, 'E16', 'con'), 'família: 2024 também na mesma família');
 ok($fam($a, 'E24', 'con') !== $fam($a, 'E24', 'adm'), 'famílias diferentes para disciplinas diferentes');
@@ -108,11 +125,11 @@ $cadP = (new CadernoService($ir, $qr))->montar(['banca' => 'cebraspe', 'discipli
 ok(($cadP['questoes'][0]['base'] ?? '') === 'Texto-base comum sobre crase', 'caderno: texto-base vem da base da questão');
 
 // gabarito em base: sem gabarito, a família perde a representante; com gabarito, volta
-$a->execute("update diztudo.questoes_texto t set gabarito = null from diztudo.questoes q where q.id = t.questao_id and q.evento_id = ?", [$ev['E24']]);
+$a->execute("update diztudo.questoes_texto t set gabarito = null from diztudo.questoes q where q.id = t.questao_id and q.concurso_id = ?", [$ev['E24']]);
 $sg = $ir->semGabarito(10);
 igual2(array_map(fn($l) => [(int)$l['id'], $l['questoes_base']], $sg), [[3, 'cebraspe']], 'sem gabarito: caderno e base');
 $ir->definirGabarito('3', [1 => 'E', 2 => 'C'], 'cebraspe');
-igual2((int)$a->one("select count(*) as n from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id where q.evento_id = ? and t.gabarito is not null", [$ev['E24']])['n'], 2, 'gabarito gravado na base');
+igual2((int)$a->one("select count(*) as n from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id where q.concurso_id = ? and t.gabarito is not null", [$ev['E24']])['n'], 2, 'gabarito gravado na base');
 igual2((int)$central->one('select rep_ano from diztudo.familias where id = ?', [$fcon])['rep_ano'], 2024, 'representante refeita depois do gabarito');
 
 // taxonomia e estrutura do edital no central
@@ -165,10 +182,10 @@ $bases27 = new BasesQuestoes($registro, fn(string $id) => $conexoes[$id] ?? null
 $famAntes = $fam($a, 'E17', 'con');
 $rot = (new BasesService($central, $bases27, 2027))->rotacionar(fn() => null);
 igual2([$rot['concursos'], $rot['questoes'], $rot['itens'], $rot['falhas']], [1, 3, 3, []], 'rotação: um concurso movido');
-igual2((int)$a->one('select count(*) as n from diztudo.questoes where evento_id = ?', [$ev['E17']])['n'], 0, 'rotação: apagado da principal só depois da cópia');
-igual2((int)$b->one('select count(*) as n from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id where q.evento_id = ?', [$ev['E17']])['n'], 3, 'rotação: textos na auxiliar');
+igual2((int)$a->one('select count(*) as n from diztudo.questoes where concurso_id = ?', [$ev['E17']])['n'], 0, 'rotação: apagado da principal só depois da cópia');
+igual2((int)$b->one('select count(*) as n from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id where q.concurso_id = ?', [$ev['E17']])['n'], 3, 'rotação: textos na auxiliar');
 igual2($fam($b, 'E17', 'con'), $famAntes, 'rotação: família preservada');
-igual2($b->one("select bloco from diztudo.questoes where evento_id = ? and disciplina = 'adm'", [$ev['E17']])['bloco'], 'especificos', 'rotação: bloco preservado');
+igual2($b->one("select bloco from diztudo.questoes where concurso_id = ? and disciplina = 'adm'", [$ev['E17']])['bloco'], 'especificos', 'rotação: bloco preservado');
 igual2($central->one("select questoes_base from diztudo.acervo_arquivos where id = 2")['questoes_base'], 'cebraspe_antigas', 'rotação: central aponta para a auxiliar');
 $cand2 = $ir->candidatas('cebraspe', 'con', null, null, 10);
 igual2([count($cand2), $cand2[0]['freq'] ?? null], [1, 3], 'depois da rotação, a família continua com 3 concursos');
@@ -179,7 +196,7 @@ $b->execute("create or replace function diztudo.trava() returns trigger language
 $b->execute('create trigger trava before insert or update on diztudo.questoes for each row execute function diztudo.trava()');
 try { (new BasesService($central, $bases27, 2027))->moverConcurso('cebraspe', $ev['E24'], $a, 'cebraspe_antigas', $b); ok(false, 'conferência diferente deveria falhar'); }
 catch (\RuntimeException $e) { ok(str_contains($e->getMessage(), 'conferência'), 'rotação: conferência diferente lança erro', $e->getMessage()); }
-igual2((int)$a->one('select count(*) as n from diztudo.questoes where evento_id = ?', [$ev['E24']])['n'], 6, 'rotação: com conferência falha, nada sai da principal');
+igual2((int)$a->one('select count(*) as n from diztudo.questoes where concurso_id = ?', [$ev['E24']])['n'], 6, 'rotação: com conferência falha, nada sai da principal');
 
 
 // órgãos e concursos: cargos do agregador do mesmo órgão e ano viram um concurso só; a família conta concursos

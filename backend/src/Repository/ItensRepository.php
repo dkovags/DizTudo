@@ -51,16 +51,16 @@ final class ItensRepository
             $json = Json::codificar(array_map(fn($q) => [
                 'n' => (int)$q['n'], 'e' => mb_substr($q['enunciado'], 0, 2000), 'a' => array_values($q['alternativas']),
                 'c' => mb_substr($q['contexto'] ?? '', 0, 300) ?: null, 'b' => ($q['base'] ?? '') !== '' ? (int)$ids[$q['base']] : null,
-                'g' => RegrasQuestoes::resposta($q['gabarito'] ?? null), 's' => self::busca($q['enunciado'], $q['alternativas']),
+                'g' => RegrasQuestoes::resposta($q['gabarito'] ?? null),
             ], $lote));
             $novos += (int)($base->one(
                 'with ins as (
-                   insert into diztudo.questoes_texto (questao_id, enunciado, alternativas, contexto, base_id, gabarito, busca)
-                   select distinct on (q.hash) q.id, x.e, x.a, x.c, x.b, x.g, x.s
-                     from jsonb_to_recordset(?::jsonb) as x(n smallint, e text, a jsonb, c text, b bigint, g text, s text)
+                   insert into diztudo.questoes_texto (questao_id, enunciado, alternativas, contexto, base_id, gabarito)
+                   select distinct on (q.hash) q.id, x.e, x.a, x.c, x.b, x.g
+                     from jsonb_to_recordset(?::jsonb) as x(n smallint, e text, a jsonb, c text, b bigint, g text)
                      join diztudo.questoes q on q.arquivo_id = ? and q.numero = x.n
                     where not exists (select 1 from diztudo.questoes q2 join diztudo.questoes_texto t2 on t2.questao_id = q2.id
-                                       where q2.evento_id = q.evento_id and q2.hash = q.hash)
+                                       where q2.concurso_id = q.concurso_id and q2.hash = q.hash)
                     order by q.hash, q.numero
                    on conflict (questao_id) do nothing returning 1)
                  select count(*) as n from ins', [$json, $caderno['id']])['n'] ?? 0);
@@ -76,7 +76,7 @@ final class ItensRepository
      */
     public function agruparFamilias(array $caderno, Database $base): void
     {
-        $novas = $base->query('select t.questao_id as id, q.disciplina, t.busca from diztudo.questoes_texto t
+        $novas = $base->query('select t.questao_id as id, q.disciplina, diztudo.busca(t.enunciado, t.alternativas) as busca from diztudo.questoes_texto t
             join diztudo.questoes q on q.id = t.questao_id where q.arquivo_id = ? and t.familia is null', [$caderno['id']]);
         if (!$novas) return;
         $consulta = Json::codificar(array_map(fn($l) => ['i' => (int)$l['id'], 'd' => $l['disciplina'], 'b' => $l['busca']], $novas));
@@ -87,12 +87,13 @@ final class ItensRepository
             foreach ($b->query(
                 "select n.i, m.familia, m.s from jsonb_to_recordset(?::jsonb) as n(i bigint, d text, b text)
                    cross join lateral (
-                     select t.familia, similarity(t.busca, n.b) as s
+                     select t.familia, similarity(diztudo.busca(t.enunciado, t.alternativas), n.b) as s
                        from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id join diztudo.cadernos c on c.arquivo_id = q.arquivo_id
-                      where c.banca = ? and q.disciplina = n.d and q.evento_id <> ? and t.familia is not null
-                        and t.busca % n.b and similarity(t.busca, n.b) >= ?
-                      order by s desc limit 1) m",
-                [$consulta, $caderno['banca'], (int)$caderno['evento_id'], self::SEMELHANCA]) as $m) {
+                      where c.banca = ? and q.disciplina = n.d and q.concurso_id <> ? and t.familia is not null
+                        and diztudo.busca(t.enunciado, t.alternativas) % n.b
+                      order by s desc limit 1) m
+                  where m.s >= ?",
+                [$consulta, $caderno['banca'], (int)$caderno['concurso_id'], self::SEMELHANCA]) as $m) {
                 $i = (string)$m['i'];
                 if (!isset($melhor[$i]) || (float)$m['s'] > $melhor[$i][0]) $melhor[$i] = [(float)$m['s'], (string)$m['familia']];
             }
@@ -110,13 +111,6 @@ final class ItensRepository
                 where t.questao_id = v.i and t.familia is null', $params);
         }
         $this->familias->atualizar((string)$caderno['banca'], array_map(fn($x) => $x[1], $melhor));
-    }
-
-    /** Texto normalizado para comparar questões: sem acentos, pontuação e números de item. */
-    public static function busca(string $enunciado, array $alternativas): string
-    {
-        $t = RegrasQuestoes::dobrarTexto($enunciado . ' ' . implode(' ', $alternativas));
-        return mb_substr($t, 0, 500);
     }
 
     /** Arquivos de gabarito já com texto, do mesmo concurso (definitivos primeiro). */
@@ -183,7 +177,7 @@ final class ItensRepository
         foreach ($porBase as $baseId => $nums) {
             $b = $this->bases->db($baseId);
             if (!$b) continue;
-            foreach ($b->query("select q.id, t.familia, c.banca, c.evento_id, c.ano, q.disciplina, q.assunto, q.bloco, t.enunciado,
+            foreach ($b->query("select q.id, t.familia, c.banca, c.evento_id, c.concurso_id, c.ano, q.disciplina, q.assunto, q.bloco, t.enunciado,
                     t.alternativas::text as alternativas, t.contexto, x.texto as base, t.gabarito
                   from diztudo.questoes q join diztudo.questoes_texto t on t.questao_id = q.id
                   join diztudo.cadernos c on c.arquivo_id = q.arquivo_id left join diztudo.textos_base x on x.id = t.base_id
@@ -199,9 +193,10 @@ final class ItensRepository
             if (!isset($linhas[$id])) continue;
             $l = $linhas[$id];
             $occ = $concursos[(string)$l['familia']] ?? [];
-            $proprio = array_values(array_filter($occ, fn($o) => (string)$o['evento_id'] === (string)$l['evento_id']));
+            $doConcurso = fn($o) => (string)($o['concurso_id'] ?? '') === (string)$l['concurso_id'] || (string)$o['evento_id'] === (string)$l['evento_id'];
+            $proprio = array_values(array_filter($occ, $doConcurso));
             $outras = [];
-            foreach ($occ as $o) if ((string)$o['evento_id'] !== (string)$l['evento_id'] && count($outras) < 6) $outras[] = $o['nome'] . ($o['ano'] !== null ? " {$o['ano']}" : '');
+            foreach ($occ as $o) if (!$doConcurso($o) && count($outras) < 6) $outras[] = $o['nome'] . ($o['ano'] !== null ? " {$o['ano']}" : '');
             $saida[] = $l + ['concurso' => $proprio[0]['nome'] ?? null, 'freq' => max(1, count($occ)), 'outras' => $outras ? implode(' · ', $outras) : null];
         }
         return $saida;

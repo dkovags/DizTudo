@@ -29,14 +29,14 @@ final class FamiliasRepository
     private function atualizarParte(string $banca, array $familias): void
     {
         $lista = '{' . implode(',', $familias) . '}';
-        $concursos = [];   // família => [evento_id => ano]
+        $concursos = [];   // família => [evento_id => [ano, concurso_id]]
         $disciplina = [];
         $rep = [];         // família => [base, id, ano, assunto]
         foreach ($this->bases->daBanca($banca) as $baseId => $b) {
-            foreach ($b->query('select t.familia, q.evento_id, max(c.ano) as ano, max(q.disciplina) as disciplina
+            foreach ($b->query('select t.familia, c.evento_id, max(c.concurso_id) as concurso_id, max(c.ano) as ano, max(q.disciplina) as disciplina
                   from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id join diztudo.cadernos c on c.arquivo_id = q.arquivo_id
-                 where t.familia = any(?::bigint[]) group by t.familia, q.evento_id', [$lista]) as $l) {
-                $concursos[(string)$l['familia']][(string)$l['evento_id']] = $l['ano'];
+                 where t.familia = any(?::bigint[]) group by t.familia, c.evento_id', [$lista]) as $l) {
+                $concursos[(string)$l['familia']][(string)$l['evento_id']] = [$l['ano'], (string)$l['concurso_id']];
                 $disciplina[(string)$l['familia']] ??= (string)$l['disciplina'];
             }
             foreach ($b->query("select distinct on (t.familia) t.familia, q.id, c.ano, q.assunto
@@ -49,18 +49,8 @@ final class FamiliasRepository
             }
         }
         $db = $this->central;
-        // concurso de cada evento (migração 017): cargos do mesmo concurso contam uma vez; sem concurso, o evento conta sozinho
-        $conc = [];
-        $eventos = array_unique(array_merge([], ...array_map(fn($evs) => array_map('strval', array_keys($evs)), array_values($concursos))));
-        if ($eventos) {
-            try {
-                foreach ($db->query('select id, concurso_id from diztudo.acervo_eventos where id = any(?::int[]) and concurso_id is not null',
-                    ['{' . implode(',', $eventos) . '}']) as $l) $conc[(string)$l['id']] = (string)$l['concurso_id'];
-            } catch (\Throwable) {
-                $conc = [];   // banco sem a migração 017: conta por evento, como antes
-            }
-        }
-        $db->transaction(function () use ($db, $banca, $familias, $lista, $concursos, $disciplina, $rep, $conc) {
+        // o concurso vem gravado em cada caderno (bancas/005): cargos do mesmo concurso contam uma vez
+        $db->transaction(function () use ($db, $banca, $familias, $lista, $concursos, $disciplina, $rep) {
             $db->execute('delete from diztudo.familia_concursos where familia = any(?::bigint[])', [$lista]);
             $sem = array_values(array_diff($familias, array_map('strval', array_keys($concursos))));
             if ($sem) $db->execute('delete from diztudo.familias where id = any(?::bigint[])', ['{' . implode(',', $sem) . '}']);
@@ -69,16 +59,11 @@ final class FamiliasRepository
                 $db->execute('insert into diztudo.familias (id, banca, disciplina, assunto, concursos, rep_base, rep_id, rep_ano) values (?, ?, ?, ?, ?, ?, ?, ?)
                     on conflict (id) do update set disciplina = excluded.disciplina, assunto = excluded.assunto, concursos = excluded.concursos,
                       rep_base = excluded.rep_base, rep_id = excluded.rep_id, rep_ano = excluded.rep_ano, atualizado_em = now()',
-                    [$f, $banca, $disciplina[(string)$f] ?? '', $r[3], count(array_unique(array_map(fn($ev) => $conc[(string)$ev] ?? "e$ev", array_keys($evs)))), $r[0], $r[1], $r[2]]);
+                    [$f, $banca, $disciplina[(string)$f] ?? '', $r[3], count(array_unique(array_map(fn($x) => $x[1], $evs))), $r[0], $r[1], $r[2]]);
                 $valores = [];
                 $params = [];
-                if ($conc) {
-                    foreach ($evs as $ev => $ano) { $valores[] = '(?, ?, ?, ?::int)'; array_push($params, $f, $ev, $ano, $conc[(string)$ev] ?? null); }
-                    $db->execute('insert into diztudo.familia_concursos (familia, evento_id, ano, concurso_id) values ' . implode(', ', $valores), $params);
-                } else {
-                    foreach ($evs as $ev => $ano) { $valores[] = '(?, ?, ?)'; array_push($params, $f, $ev, $ano); }
-                    $db->execute('insert into diztudo.familia_concursos (familia, evento_id, ano) values ' . implode(', ', $valores), $params);
-                }
+                foreach ($evs as $ev => [$ano, $conc]) { $valores[] = '(?, ?, ?, ?::int)'; array_push($params, $f, $ev, $ano, $conc); }
+                $db->execute('insert into diztudo.familia_concursos (familia, evento_id, ano, concurso_id) values ' . implode(', ', $valores), $params);
             }
         });
     }
@@ -111,7 +96,7 @@ final class FamiliasRepository
         if (!$familias) return [];
         $r = [];
         // um por concurso: os cargos do mesmo concurso do agregador aparecem uma vez, com o nome do concurso
-        foreach ($this->central->query("select * from (select distinct on (fc.familia, coalesce(fc.concurso_id, -fc.evento_id)) fc.familia, fc.evento_id, fc.ano,
+        foreach ($this->central->query("select * from (select distinct on (fc.familia, coalesce(fc.concurso_id, -fc.evento_id)) fc.familia, fc.evento_id, fc.concurso_id, fc.ano,
                 case when c.chave like 'o:%' then c.nome else e.nome end as nome
               from diztudo.familia_concursos fc join diztudo.acervo_eventos e on e.id = fc.evento_id
               left join diztudo.concursos c on c.id = fc.concurso_id

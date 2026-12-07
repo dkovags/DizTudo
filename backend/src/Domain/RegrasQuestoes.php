@@ -97,6 +97,15 @@ final class RegrasQuestoes
         return self::taxonomia()[1];
     }
 
+    /**
+     * Versão da taxonomia em uso (disciplinas e assuntos, do banco ou das constantes): 12 caracteres do sha1 da lista.
+     * Gravada em cada caderno classificado, para saber o que reclassificar quando a lista mudar.
+     */
+    public static function versaoTaxonomia(): string
+    {
+        return substr(sha1(json_encode([self::disciplinas(), self::assuntos()], JSON_UNESCAPED_UNICODE)), 0, 12);
+    }
+
     /** Respostas aceitas no gabarito (as mesmas da restrição do banco, migração bancas/004). */
     public const RESPOSTAS = ['A', 'B', 'C', 'D', 'E', 'X'];
 

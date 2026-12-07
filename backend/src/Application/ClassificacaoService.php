@@ -52,7 +52,10 @@ final class ClassificacaoService
             // bloco de conhecimento de cada questão (títulos do caderno ou nome do arquivo)
             $blocos = RegrasQuestoes::blocos((string)$texto, $lista, (string)($c['nome_arquivo'] ?? ''), (string)($c['descricao'] ?? ''));
             foreach ($lista as $k => $q) $lista[$k]['bloco'] = $blocos[$q['n']] ?? null;
-            $conhecidas = $this->questoes->conhecidas($base, (int)$c['evento_id']);
+            $conhecidas = $this->questoes->conhecidas($base, (int)$c['concurso_id']);
+            // cargo do caderno entre os cargos do evento (catálogo e editais); sem certeza, fica vazio
+            $c['cargo_id'] = \DizTudo\Domain\RegrasOrgaos::cargoDoCaderno($this->questoes->cargosDoEvento((int)$c['evento_id']),
+                (string)($c['descricao'] ?? ''), (string)($c['nome_arquivo'] ?? ''));
             $faltam = [];
             foreach ($lista as $k => $q) {
                 $lista[$k]['hash'] = RegrasQuestoes::hash($q['texto']);

@@ -47,8 +47,9 @@ final class BasesService
             $principal = $this->bases->db($b['id']);
             if (!$principal) continue;
             $limite = RegrasBases::limiteJanela((int)$b['janela_anos'], $ano);
-            $eventos = $principal->query('select banca, evento_id, max(ano) as ano from diztudo.cadernos
-                where banca = any(?::text[]) and ano <= ? group by banca, evento_id order by evento_id', ['{' . implode(',', $b['bancas']) . '}', $limite]);
+            // por concurso (bancas/005): os cadernos de todos os cargos do concurso vão juntos
+            $eventos = $principal->query('select banca, concurso_id as evento_id, max(ano) as ano from diztudo.cadernos
+                where banca = any(?::text[]) group by banca, concurso_id having max(ano) <= ? order by concurso_id', ['{' . implode(',', $b['bancas']) . '}', $limite]);
             foreach ($eventos as $e) {
                 if (time() >= $fim) { $log('rotação: tempo esgotado, continua na próxima vez'); return $r; }
                 $destino = $this->bases->paraGravar((string)$e['banca'], (int)$e['ano']);
@@ -69,13 +70,15 @@ final class BasesService
     }
 
     /** Copia, confere e só então apaga da origem. @return array{0:int,1:int} questões e questões com texto movidas */
-    public function moverConcurso(string $banca, int $eventoId, Database $origem, string $destinoId, Database $destino): array
+    public function moverConcurso(string $banca, int $concursoId, Database $origem, string $destinoId, Database $destino): array
     {
-        $cadernos = $origem->query('select arquivo_id, banca, evento_id, ano, cargo_id from diztudo.cadernos where evento_id = ? order by arquivo_id', [$eventoId]);
+        $eventoId = $concursoId;   // nome antigo: as consultas abaixo são todas pelo concurso
+        $cadernos = $origem->query('select arquivo_id, banca, evento_id, concurso_id, ano, cargo_id, data_prova, taxonomia_versao from diztudo.cadernos
+            where concurso_id = ? order by arquivo_id', [$concursoId]);
         $questoes = $origem->query('select q.arquivo_id, q.numero, q.hash, q.disciplina, q.assunto, q.bloco, t.questao_id is not null as tem_texto,
-                t.enunciado, t.alternativas::text as alternativas, t.contexto, t.gabarito, t.busca, t.familia, b.hash as base_hash, b.texto as base_texto
+                t.enunciado, t.alternativas::text as alternativas, t.contexto, t.gabarito, t.familia, b.hash as base_hash, b.texto as base_texto
               from diztudo.questoes q left join diztudo.questoes_texto t on t.questao_id = q.id left join diztudo.textos_base b on b.id = t.base_id
-             where q.evento_id = ? order by q.arquivo_id, q.numero', [$eventoId]);
+             where q.concurso_id = ? order by q.arquivo_id, q.numero', [$concursoId]);
         // 1. cópia (idempotente: pode ser refeita se a anterior parou no meio)
         $baseIds = [];
         foreach ($questoes as $q) {
@@ -85,25 +88,27 @@ final class BasesService
         }
         $destino->transaction(function () use ($destino, $cadernos, $questoes, $eventoId) {
             foreach ($cadernos as $c) {
-                $destino->execute('insert into diztudo.cadernos (arquivo_id, banca, evento_id, ano, cargo_id) values (?, ?, ?, ?, ?)
-                    on conflict (arquivo_id) do update set banca = excluded.banca, evento_id = excluded.evento_id, ano = excluded.ano, cargo_id = excluded.cargo_id',
-                    [$c['arquivo_id'], $c['banca'], $c['evento_id'], $c['ano'], $c['cargo_id']]);
+                $destino->execute('insert into diztudo.cadernos (arquivo_id, banca, evento_id, concurso_id, ano, cargo_id, data_prova, taxonomia_versao)
+                    values (?, ?, ?, ?, ?, ?, ?::date, ?)
+                    on conflict (arquivo_id) do update set banca = excluded.banca, evento_id = excluded.evento_id, concurso_id = excluded.concurso_id,
+                      ano = excluded.ano, cargo_id = excluded.cargo_id, data_prova = excluded.data_prova, taxonomia_versao = excluded.taxonomia_versao',
+                    [$c['arquivo_id'], $c['banca'], $c['evento_id'], $c['concurso_id'], $c['ano'], $c['cargo_id'], $c['data_prova'], $c['taxonomia_versao']]);
             }
             foreach (array_chunk($questoes, 100) as $lote) {
                 $v = [];
                 $p = [];
                 foreach ($lote as $q) { $v[] = '(?, ?, ?, ?, ?, ?, ?)'; array_push($p, $q['arquivo_id'], $eventoId, $q['numero'], $q['hash'], $q['disciplina'], $q['assunto'], $q['bloco']); }
-                $destino->execute('insert into diztudo.questoes (arquivo_id, evento_id, numero, hash, disciplina, assunto, bloco) values ' . implode(', ', $v)
+                $destino->execute('insert into diztudo.questoes (arquivo_id, concurso_id, numero, hash, disciplina, assunto, bloco) values ' . implode(', ', $v)
                     . ' on conflict (arquivo_id, numero) do update set hash = excluded.hash, disciplina = excluded.disciplina, assunto = excluded.assunto, bloco = excluded.bloco', $p);
             }
         });
         $comTexto = array_values(array_filter($questoes, fn($q) => in_array($q['tem_texto'], [true, 't', 'true', '1'], true)));
         foreach (array_chunk($comTexto, 25) as $lote) {
             $json = json_encode(array_map(fn($q) => ['a' => (int)$q['arquivo_id'], 'n' => (int)$q['numero'], 'e' => $q['enunciado'], 'al' => json_decode((string)$q['alternativas'], true) ?? [],
-                'c' => $q['contexto'], 'b' => $q['base_hash'] !== null ? (int)$baseIds[$q['base_hash']] : null, 'g' => $q['gabarito'], 's' => $q['busca'],
+                'c' => $q['contexto'], 'b' => $q['base_hash'] !== null ? (int)$baseIds[$q['base_hash']] : null, 'g' => $q['gabarito'],
                 'f' => $q['familia'] !== null ? (int)$q['familia'] : null], $lote), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-            $destino->execute('insert into diztudo.questoes_texto (questao_id, enunciado, alternativas, contexto, base_id, gabarito, busca, familia)
-                select q.id, x.e, x.al, x.c, x.b, x.g, x.s, x.f from jsonb_to_recordset(?::jsonb) as x(a bigint, n smallint, e text, al jsonb, c text, b bigint, g text, s text, f bigint)
+            $destino->execute('insert into diztudo.questoes_texto (questao_id, enunciado, alternativas, contexto, base_id, gabarito, familia)
+                select q.id, x.e, x.al, x.c, x.b, x.g, x.f from jsonb_to_recordset(?::jsonb) as x(a bigint, n smallint, e text, al jsonb, c text, b bigint, g text, f bigint)
                 join diztudo.questoes q on q.arquivo_id = x.a and q.numero = x.n
                 on conflict (questao_id) do update set gabarito = excluded.gabarito, familia = excluded.familia, base_id = excluded.base_id', [$json]);
         }
@@ -119,7 +124,7 @@ final class BasesService
         $arquivos = array_column($cadernos, 'arquivo_id');
         if ($arquivos) $this->central->execute('update diztudo.acervo_arquivos set questoes_base = ? where id = any(?::bigint[])', [$destinoId, '{' . implode(',', $arquivos) . '}']);
         $origem->transaction(function () use ($origem, $eventoId) {
-            $origem->execute('delete from diztudo.cadernos where evento_id = ?', [$eventoId]);   // questões e textos saem em cascata
+            $origem->execute('delete from diztudo.cadernos where concurso_id = ?', [$eventoId]);   // questões e textos saem em cascata
             $origem->execute('delete from diztudo.textos_base b where not exists (select 1 from diztudo.questoes_texto t where t.base_id = b.id)');
         });
         $familias = array_values(array_unique(array_filter(array_map(fn($q) => $q['familia'], $comTexto), fn($f) => $f !== null)));
@@ -127,13 +132,14 @@ final class BasesService
         return [count($questoes), count($comTexto)];
     }
 
-    private const SOMA_CADERNOS = "select count(*) as n, md5(coalesce(string_agg(arquivo_id || ':' || banca || ':' || coalesce(ano::text, '') || ':' || coalesce(cargo_id::text, ''),
-        '|' order by arquivo_id), '')) as h from diztudo.cadernos where evento_id = ?";
+    private const SOMA_CADERNOS = "select count(*) as n, md5(coalesce(string_agg(arquivo_id || ':' || banca || ':' || coalesce(ano::text, '') || ':' || coalesce(cargo_id::text, '')
+        || ':' || evento_id || ':' || coalesce(data_prova::text, '') || ':' || coalesce(taxonomia_versao, ''),
+        '|' order by arquivo_id), '')) as h from diztudo.cadernos where concurso_id = ?";
     private const SOMA_QUESTOES = "select count(*) as n, md5(coalesce(string_agg(arquivo_id || ':' || numero || ':' || hash || ':' || coalesce(disciplina, '')
         || ':' || coalesce(assunto, '') || ':' || coalesce(bloco, ''), '|' order by arquivo_id, numero), '')) as h
-        from diztudo.questoes where evento_id = ?";
+        from diztudo.questoes where concurso_id = ?";
     private const SOMA_TEXTOS = "select count(*) as n, md5(coalesce(string_agg(q.arquivo_id || ':' || q.numero || ':' || md5(t.enunciado) || ':' || md5(t.alternativas::text)
-        || ':' || coalesce(t.gabarito, '') || ':' || coalesce(t.familia::text, '') || ':' || coalesce(md5(b.texto), '') || ':' || md5(t.busca),
+        || ':' || coalesce(t.gabarito, '') || ':' || coalesce(t.familia::text, '') || ':' || coalesce(md5(b.texto), ''),
         '|' order by q.arquivo_id, q.numero), '')) as h
-        from diztudo.questoes q join diztudo.questoes_texto t on t.questao_id = q.id left join diztudo.textos_base b on b.id = t.base_id where q.evento_id = ?";
+        from diztudo.questoes q join diztudo.questoes_texto t on t.questao_id = q.id left join diztudo.textos_base b on b.id = t.base_id where q.concurso_id = ?";
 }

@@ -42,8 +42,9 @@ final class EditaisRepository
     {
         $db = $this->db;
         $chave = RegrasEdital::chaveCargo($e['cargo']);
-        $ev = $db->one('select e.id from diztudo.acervo_arquivos a join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento where a.id = ?', [$arquivoId]);
+        $ev = $db->one('select e.id, e.concurso_id from diztudo.acervo_arquivos a join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento where a.id = ?', [$arquivoId]);
         $eventoId = $ev && $ev['id'] !== null ? (int)$ev['id'] : null;
+        $concursoId = $ev && ($ev['concurso_id'] ?? null) !== null ? (int)$ev['concurso_id'] : null;
         $cargoId = null;
         $chaveCat = RegrasOrgaos::chave($e['cargo']);
         if ($eventoId !== null && $chaveCat !== '') {
@@ -51,9 +52,9 @@ final class EditaisRepository
                 [$eventoId, mb_substr($e['cargo'], 0, 300), $chaveCat]);
             $cargoId = (int)($db->one('select id from diztudo.cargos where evento_id = ? and chave = ?', [$eventoId, $chaveCat])['id'] ?? 0) ?: null;
         }
-        $id = (string)($db->one("insert into diztudo.edital_cargos (arquivo_id, cargo, cargo_chave, evento_id, cargo_id) values (?, ?, ?, ?, ?)
+        $id = (string)($db->one("insert into diztudo.edital_cargos (arquivo_id, cargo, cargo_chave, evento_id, cargo_id, concurso_id) values (?, ?, ?, ?, ?, ?)
             on conflict (arquivo_id, cargo_chave) do update set cargo = excluded.cargo, evento_id = excluded.evento_id, cargo_id = excluded.cargo_id,
-            atualizado_em = now() returning id", [$arquivoId, $e['cargo'], $chave, $eventoId, $cargoId])['id']);
+            concurso_id = excluded.concurso_id, atualizado_em = now() returning id", [$arquivoId, $e['cargo'], $chave, $eventoId, $cargoId, $concursoId])['id']);
         $db->execute('delete from diztudo.edital_blocos where cargo_id = ?', [$id]);
         $assuntos = RegrasQuestoes::assuntos();
         foreach ($e['blocos'] as $i => $b) {
@@ -98,6 +99,12 @@ final class EditaisRepository
             on conflict (arquivo_id) do update set situacao = excluded.situacao, cargos = excluded.cargos, data_prova = excluded.data_prova,
             erro = excluded.erro, tentativas = diztudo.edital_extracoes.tentativas + 1, em = now()",
             [$arquivoId, $situacao, $cargos, $dataProva, $erro !== null ? mb_substr($erro, 0, 500) : null]);
+        // data da prova no concurso (migração 024), se ele ainda não tiver
+        if ($dataProva !== null) {
+            $this->db->execute('update diztudo.concursos k set data_prova = ?::date from diztudo.acervo_arquivos a
+                join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
+                where a.id = ? and k.id = e.concurso_id and k.data_prova is null', [$dataProva, $arquivoId]);
+        }
     }
 
     /** Editais tentados hoje (limite diário da extração em massa). */
