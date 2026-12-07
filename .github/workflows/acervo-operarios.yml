@@ -3,6 +3,9 @@
 # backup e manutenção continuam no cPanel. Enquanto um operário avisa que está vivo (tabela diztudo.operarios), a tarefa
 # da banca no cPanel não mexe na fila dela; quando o operário para, o cPanel volta a processar sozinho em até 20 minutos.
 #
+# Rodadas: o agendamento de hora em hora fica como reserva; cada rodada que termina por tempo, com a fila ainda cheia,
+# dispara a seguinte da mesma banca (workflow_dispatch), e a corrente para sozinha quando a fila zera.
+#
 # Precisa do segredo DIZTUDO_CONFIG (Settings → Secrets and variables → Actions) com o conteúdo do config.php do servidor
 # e, depois do registro único dos armazenamentos, de DIZTUDO_ARMAZENAMENTOS com o de config/armazenamentos.php.
 # Os logs deste repositório são públicos: o comando não imprime configuração, só nomes de arquivos e contagens.
@@ -24,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  actions: write          # para o operário disparar a rodada seguinte da própria banca
 
 jobs:
   operario:
@@ -58,6 +62,7 @@ jobs:
           # credenciais dos armazenamentos (config/armazenamentos.php do servidor), depois do registro único (migração 023)
           if [ -n "$DIZTUDO_ARMAZENAMENTOS" ]; then printf '%s' "$DIZTUDO_ARMAZENAMENTOS" > backend/config/armazenamentos.php; php -l backend/config/armazenamentos.php > /dev/null; fi
       - name: Processar a fila de ${{ matrix.banca }}
+        id: operario
         env:
           DIZTUDO_OPERARIO: github
           DIZTUDO_SIMULTANEOS: '8'
@@ -65,3 +70,10 @@ jobs:
       - name: Limpar a configuração
         if: always()
         run: rm -f backend/config/config.php backend/config/armazenamentos.php
+      # O agendamento do GitHub não é confiável (em 06/12 não rodou nenhuma vez): enquanto a fila da banca não zera, o
+      # operário dispara a rodada seguinte só dela. O grupo de concorrência põe a nova na fila até esta terminar.
+      - name: Disparar a próxima rodada (fila ainda com PDFs)
+        if: steps.operario.outputs.continuar == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run acervo-operarios.yml --repo "$GITHUB_REPOSITORY" --ref main -f bancas='["${{ matrix.banca }}"]' -f minutos='${{ github.event.inputs.minutos || '50' }}'

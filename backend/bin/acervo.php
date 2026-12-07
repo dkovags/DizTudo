@@ -276,6 +276,9 @@ switch ($cmd) {
         $log("operário $onde:$b: " . json_encode($total));
         // fila vazia: o aviso deixa de valer na hora, para a tarefa do cPanel classificar sem esperar 20 minutos
         if ($proc !== null && $proc['pdfs'] + $proc['textos'] + $proc['falhas'] === 0) $db->execute('delete from diztudo.operarios where id = ?', ["$onde:$b"]);
+        // GitHub Actions: diz ao fluxo se ainda há fila (ele dispara a rodada seguinte da banca; o agendamento do GitHub falha)
+        $vazia = $proc !== null && $proc['pdfs'] + $proc['textos'] + $proc['falhas'] === 0;
+        if (($saida = getenv('GITHUB_OUTPUT')) !== false && $saida !== '') @file_put_contents($saida, 'continuar=' . ($vazia || $proc === null ? '0' : '1') . "\n", FILE_APPEND);
         break;
     case 'trabalhar':
         if ($soBanca !== null) {
