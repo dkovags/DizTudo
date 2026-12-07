@@ -23,7 +23,7 @@ $ok(B::devidas([], new DateTimeImmutable('2026-12-08 01:00', $sp)) === ['6h:00h'
 
 // snapshot do Neon às 15h, validade até 14h59 do dia seguinte
 $chamadas = [];
-$sn = new SnapshotNeon('chave-teste', ['p1' => 'b1', 'p2' => 'b2'], function (string $url, string $chave) use (&$chamadas) { $chamadas[] = $url; return str_contains($url, 'p2') ? [422, '{"message":"snapshots limit exceeded"}'] : [201, '{}']; });
+$sn = new SnapshotNeon('chave-teste', ['p1' => 'b1', 'p2' => 'b2'], function (string $url, string $chave) use (&$chamadas) { $chamadas[] = $url; return str_contains($url, 'p2') ? [422, '{"code":"SNAPSHOTS_LIMIT_EXCEEDED","message":"snapshots limit exceeded"}'] : [201, '{}']; });
 $r = $sn->tirar(new DateTimeImmutable('2026-12-06 15:05', $sp));
 $ok($r['p1'] === 'ok' && $r['p2'] === 'ok (já existia)', 'snapshot: 422 de limite = o de hoje já existe');
 $ok(str_contains($chamadas[0], 'expires_at=2026-12-07T17%3A59%3A00Z') && str_contains($chamadas[0], 'name=diario-2026-12-06'), 'snapshot vence às 14h59 do dia seguinte', $chamadas[0]);
