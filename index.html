@@ -25,7 +25,13 @@
   <button role="tab" data-tab="questoes" aria-selected="false"><i>4</i>Questões</button>
   <button role="tab" data-tab="lacunas" aria-selected="false"><i>5</i>Lacunas</button>
   <button role="tab" data-tab="provas" aria-selected="false"><i>6</i>Provas</button>
+  <button role="tab" data-tab="radar" aria-selected="false"><i>7</i>Radar de Concursos</button>
 </nav>
+<section class="band" id="radar" hidden>
+<h2>Radar de Concursos</h2><p class="small mute">Atos preparatórios e documentos oficiais. Menções a cargos ainda precisam de validação.</p>
+<div class="grid"><div><label for="radarQ">Órgão, banca ou objeto</label><input type="search" id="radarQ"></div><div><label for="radarCargo">Cargo ou especialidade</label><input type="search" id="radarCargo"></div></div>
+<div class="row"><button type="button" id="radarBuscar" class="btn">Buscar</button><span id="radarMsg" class="small mute" role="status"></span></div><div id="radarResultados"></div><button type="button" id="radarMais" class="btn alt" hidden>Mostrar mais</button>
+</section>
 
 <section class="band" id="edital">
   <h2>Edital e banca</h2>
