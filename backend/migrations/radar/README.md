@@ -84,3 +84,10 @@ Branch separada; não publicar sem validação. Nenhuma IA é chamada.
 - CI inclui verificação de sintaxe JS. Produção não alterada; armazenamento definitivo e teste HTTP integrado pendentes. Registros de cargos são evidências de atos, não necessariamente cargos únicos.
 
 - Resultado da consulta direcionada ANPD: run 47775310507, artefato 16039857867; PDF contratual de 255135 bytes baixado do PNCP. Run 47775421953 transferiu original ao staging; SHA-256 7ace38d42f09a79c7c774d7ab4e826247a61f45e9468762b19065b513ccd6dc4 validado no banco e vínculo ao ato criado. Total acumulado 58 certames, 71 atos, 174 registros de cargos, 133 referências, 8 originais íntegros, 1075263 bytes. Não equivale à recuperação da consulta massiva PNCP. Object Storage definitivo e implantação continuam pendentes.
+
+## Carga nacional — lote de 07/12/2026
+- 71 certames, 85 atos, 191 registros de cargos, 159 referências documentais e 8 originais no staging anterior.
+- Lote nacional curado: lote-nacional-2026-12-07.json; workflow radar-nacional.yml, run 47777050146, artefato 16041266398. 21 URLs, 19 downloads (9 PDFs e 10 HTML), 2 falhas (Guaraci, respostas não PDF). Todos os 19 hashes e tamanhos foram conferidos após baixar o ZIP; total 10372621 bytes, dos quais 8652266 em PDF.
+- Migração 003_lotes_remotos.sql aplicada apenas em radar-validacao. 24 vínculos de downloads temporários e 2 falhas; 19 arquivos físicos, com compartilhamento de algumas fontes. Retenção do artefato de 30 dias. Não contar como armazenados no acervo até copiar e conferir o armazenamento.
+- Importador radar-nacional-importar.php: extrair o ZIP em diretório local confiável e executar php bin/radar-nacional-importar.php DIRETORIO --dry-run, depois sem --dry-run apenas com configuração S3 do ambiente de validação. Verifica hash, formato e URL/ato previamente registrados; grava PDF e versões somente após verificar leitura S3. HTML permanece material de curadoria, não PDF oficial.
+- DNS do ambiente atual continua indisponível para o endpoint de Object Storage; transferência S3 não executada. Não inserir segredos ou URLs assinadas no Git. Produção não alterada.
