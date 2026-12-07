@@ -472,6 +472,11 @@ switch ($cmd) {
         } catch (\Throwable $e) {
             $log('depósitos: ' . $e->getMessage());
         }
+        try {   // taxonomia em preparação (PD0022): sementes do repositório ainda não carregadas (uma vez cada)
+            (new \DizTudo\Repository\TaxonomiaPreparacaoRepository($db))->carregarSementes(__DIR__ . '/../sementes', $log);
+        } catch (\Throwable $e) {
+            $log('taxonomia: ' . $e->getMessage());
+        }
         $mig = $repo->migrarTextos(null, (int)$config->get('acervo.manutencao_segundos', 480), $log);
         if ($mig['migrados'] || $mig['falhas']) $log('textos para o armazenamento: ' . json_encode($mig));
         // cópias no banco dos textos já conferidos no armazenamento (autorizada pelo Diego em 06/12/2026)
