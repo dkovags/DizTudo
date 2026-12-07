@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Leitura conservadora do layout MGI A:H (2024+). Dependência: openpyxl."""
+"""Leitura conservadora do layouts MGI A:I e A:H. Dependência: openpyxl."""
 import argparse
 import datetime as dt
 import hashlib
@@ -39,22 +39,33 @@ def parse(raw):
         if ws.max_row > 30000 or ws.max_column > 100:
             raise ValueError("Dimensões fora dos limites")
         header = None
-        for i, cells in enumerate(ws.iter_rows(min_col=1,max_col=8,max_row=min(ws.max_row,50),values_only=True),1):
+        for i, cells in enumerate(ws.iter_rows(min_col=1,max_col=9,max_row=min(ws.max_row,50),values_only=True),1):
             n = [norm(x) for x in cells]
-            if "orgao" in n[0] and "cargo" in n[2] and "escolaridade" in n[3] and "vaga" in n[4] and "ato" in n[5] and ("tipo" in n[7] or "autorizacao" in n[7]):
-                header=i; headers+=1; break
+            if "orgao" in n[0] and "cargo" in n[2] and "escolaridade" in n[3] and "vaga" in n[4] and "ato" in n[5]:
+                if "tipo" in n[8] and "link" in n[6]:
+                    header=i; headers+=1; layout=9; break
+                if "tipo" in n[7] or "autorizacao" in n[7]:
+                    header=i; headers+=1; layout=8; break
         if header is None:
             continue
         # Expandir exclusivamente células mescladas verticais, sem propagar dados entre atos.
         merged={}
         for r in ws.merged_cells.ranges:
-            if r.min_col==r.max_col and r.min_col in (1,2,6,7,8) and r.min_row>header:
+            if r.min_col==r.max_col and r.min_col in (1,2,6,7,8,9) and r.min_row>header:
                 for j in range(r.min_row+1,r.max_row+1):
                     merged[j,r.min_col]=ws.cell(r.min_row,r.min_col).value
-        for i, cells in enumerate(ws.iter_rows(min_row=header+1,max_col=8,values_only=True),header+1):
-            a,b,c,d,e,f,g,h=[v if v is not None else merged.get((i,j)) for j,v in enumerate(cells,1)]
+        for i, cells in enumerate(ws.iter_rows(min_row=header+1,max_col=layout,values_only=True),header+1):
+            vals=[v if v is not None else merged.get((i,j)) for j,v in enumerate(cells,1)]
+            if layout==9:
+                a,b,c,d,e,f,link,area,h=vals
+                g=None
+            else:
+                a,b,c,d,e,f,g,h=vals
+                link=area=None
+            kinds={norm(x) for x in text(h).splitlines()}
             kind=norm(h)
-            if kind not in ("concurso publico","realizacao de concurso","realizacao de concurso publico","autorizacao de concurso publico"):
+            allowed={"concurso publico","realizacao de concurso","realizacao de concurso publico","autorizacao de concurso publico","ateste orcamentario"}
+            if not kinds.intersection(allowed-{"ateste orcamentario"}) or not kinds.issubset(allowed):
                 if kind and "provimento" not in kind and "temporaria" not in kind:
                     skipped.append({"aba":ws.title,"linha":i,"motivo":"tipo nao reconhecido"})
                 continue
@@ -66,9 +77,11 @@ def parse(raw):
                 vagas=int(text(e))
             else:
                 vagas=None
-            rows.append({"orgao":text(a),"vinculo":text(b),"cargo":text(c),"escolaridade":{"ns":"Nível superior","ni":"Nível intermediário"}.get(norm(d),text(d) or None),"vagas":vagas,"ato":text(f),"data":date(g),"data_original":text(g),"tipo":text(h),"aba":ws.title,"linha":i})
+            cargos=[x.strip() for x in text(c).splitlines() if x.strip()]
+            for cargo in cargos:
+                rows.append({"orgao":text(a),"vinculo":text(b),"cargo":cargo,"escolaridade":{"ns":"Nível superior","ni":"Nível intermediário"}.get(norm(d),text(d) or None),"vagas":vagas if len(cargos)==1 else None,"vagas_conjunto":vagas if len(cargos)>1 else None,"cargos_conjunto":len(cargos),"ato":text(f),"data":date(g),"data_original":text(g),"links_dou":text(link).split(),"area_governamental":text(area),"tipo":text(h),"aba":ws.title,"linha":i})
     if not headers:
-        raise ValueError("Layout MGI A:H não reconhecido")
+        raise ValueError("Layout MGI A:I ou A:H não reconhecido")
     return {"sha256":hashlib.sha256(raw).hexdigest(),"linhas":rows,"ignoradas":skipped}
 
 if __name__=="__main__":
