@@ -359,6 +359,15 @@ igual(RQ::parearGabarito('CADERNO DE PROVAS – CONHECIMENTOS ESPECÍFICOS – C
 igual(RQ::parearGabarito('Caderno de provas - cargo 2: analista judiciário', range(1, 25), true, $secs), $gt[0]['respostas'], 'pareamento pelo rótulo: cargo 2');
 igual(RQ::parearGabarito('Tipo 1 – estagio-mp-ba-tipo-1', range(1, 40), false, $secs), $gf[0]['respostas'], 'pareamento por tipo de resposta (letras)');
 igual(RQ::parearGabarito('Caderno - cargo 9', range(1, 90), true, $secs), null, 'sem gabarito que cubra o caderno: nenhum');
+// Cesgranrio: pares "número - letra" na linha, básicos uma vez e específicos por prova, colunas lado a lado
+$gz = RQ::lerGabarito(file_get_contents(__DIR__ . '/amostras/gabarito_cesgranrio.txt'));
+$cobre = array_map(fn($s) => min(array_keys($s['respostas'])) . '-' . max(array_keys($s['respostas'])), $gz);
+igual($cobre, ['1-30', '16-30', '1-30', '1-20'], 'gabarito em pares: prova 1 inteira, específicos da prova 2, prova 2 completada com os básicos, colunas sem reinício');
+igual([$gz[0]['respostas'][30], $gz[0]['respostas'][26], $gz[3]['respostas'][20], $gz[3]['respostas'][11]], ['X', 'A', 'X', 'D'], 'gabarito em pares: anulada vira X, barra separa pares, colunas lidas');
+igual([$gz[2]['respostas'][1], $gz[2]['respostas'][16]], ['E', 'C'], 'gabarito em pares: versão completa junta os básicos da prova 1 com os específicos da prova 2');
+confere(str_contains($gz[0]['titulo'], 'ARQUITETO') && str_contains($gz[2]['titulo'], 'ENGENHEIRO CIVIL') && !str_contains($gz[2]['titulo'], 'ARQUITETO'), 'gabarito em pares: título de cada prova, sem o da prova anterior');
+$secsZ = array_map(fn($s) => $s + ['rotulo' => 'GABARITO DEFINITIVO'], $gz);
+igual(RQ::parearGabarito('PROVA 2 - ENGENHEIRO CIVIL', range(1, 30), false, $secsZ), $gz[2]['respostas'], 'gabarito em pares: caderno da prova 2 pareado com a versão completa');
 igual(RQ::cotas(10, ['p01' => 0.5, 'p09' => 0.3, 'p11' => 0.2, 'p04' => 0.0], ['p01' => 20, 'p09' => 2, 'p11' => 5, 'p04' => 3]), ['p01' => 5, 'p09' => 2, 'p11' => 2, 'p04' => 1], 'cotas: proporcionais ao peso, ao menos uma por assunto disponível');
 igual(array_sum(RQ::cotas(10, [], ['a' => 2, 'b' => 2])), 4, 'cotas: não passa das candidatas disponíveis');
 $fc = RCA::filtrosCaderno(['banca' => 'fgv', 'disciplina' => 'adm', 'n' => '500', 'anos' => '3'], 2026);

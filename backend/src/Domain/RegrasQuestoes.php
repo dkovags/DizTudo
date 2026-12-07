@@ -567,7 +567,59 @@ final class RegrasQuestoes
             }
         }
         $fechar();
-        return $secoes;
+        return $secoes ?: self::lerGabaritoPares($texto);
+    }
+
+    /**
+     * Gabarito em pares "número - letra" na mesma linha ("1 - A 2 - D 3 - B", "46 - C | 47 - B", "28 - Anulada"),
+     * como os da Cesgranrio. Uma seção nova começa quando volta um número que a seção já tem ou um menor que o
+     * primeiro dela (outro gabarito ou outra prova); colunas lado a lado ("11 - E 21 - E") não reiniciam. A Cesgranrio publica os conhecimentos
+     * básicos (1 a 30) uma vez e depois os específicos de cada prova (31 a 70): a seção que começa depois do 1
+     * ganha também uma versão completa, com os números anteriores da última seção que começou no 1.
+     * @return list<array{titulo:string, respostas:array<int,string>}>
+     */
+    public static function lerGabaritoPares(string $texto): array
+    {
+        $par = '/(\d{1,3})\s*[-–]\s*(ANULADA|ANULADO|Anulada|Anulado|[A-E])(?![\p{L}])/u';
+        $secoes = [];
+        $atual = null;
+        $titulos = [];
+        foreach (explode("\n", str_replace(["\r\n", "\r", "\f"], "\n", $texto)) as $linha) {
+            $l = trim((string)preg_replace('/\s+/u', ' ', $linha));
+            if ($l === '') continue;
+            if (preg_match_all($par, $l, $m, PREG_SET_ORDER) && trim((string)preg_replace([$par, '/[|;,\s]+/u'], '', $l)) === '') {
+                $primeiro = (int)$m[0][1];
+                if ($atual === null || isset($atual['respostas'][$primeiro]) || $primeiro < min(array_keys($atual['respostas']))) {
+                    if ($atual !== null) $secoes[] = $atual;
+                    $t0 = mb_substr(implode(' ', $titulos), 0, 300);
+                    $atual = ['titulo' => $t0, 'titulo0' => $t0, 'respostas' => []];
+                } else {
+                    // títulos no meio da seção: o nome da prova antes dos específicos vale para ela; as disciplinas, não
+                    foreach ($titulos as $t) {
+                        if (preg_match('/\bprovas?\b|\bcargos?\b|gabarito/iu', $t)) $atual['titulo'] = mb_substr($atual['titulo'] . ' ' . $t, 0, 300);
+                    }
+                }
+                $titulos = [];
+                foreach ($m as [, $n, $v]) $atual['respostas'][(int)$n] ??= mb_strlen($v) > 1 ? 'X' : $v;
+                continue;
+            }
+            if (preg_match('/^\d/u', $l) || mb_strlen($l) > 160) continue;
+            $titulos[] = $l;
+        }
+        if ($atual !== null) $secoes[] = $atual;
+        $r = [];
+        $base = null;
+        foreach ($secoes as $s) {
+            ksort($s['respostas']);
+            $inicio = (int)array_key_first($s['respostas']);
+            if ($inicio === 1) $base = $s;
+            $r[] = ['titulo' => $s['titulo'], 'respostas' => $s['respostas']];
+            if ($inicio > 1 && $base !== null && isset($base['respostas'][$inicio - 1])) {
+                $antes = array_filter($base['respostas'], fn($n) => $n < $inicio, ARRAY_FILTER_USE_KEY);
+                $r[] = ['titulo' => trim($base['titulo0'] . ' ' . $s['titulo']), 'respostas' => $antes + $s['respostas']];
+            }
+        }
+        return array_values(array_filter($r, fn($s) => count($s['respostas']) >= self::MIN_QUESTOES));
     }
 
     /**
