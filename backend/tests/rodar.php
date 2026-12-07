@@ -227,6 +227,11 @@ igual([$ap('Tribunal de Contas do Estado da Paraíba'), $ap('TCE-PB'), $ap('Trib
 igual([$ap('MPE', null, 'AL'), $ap('MPE-AL'), $ap('TRE'), $ap('Supremo Tribunal Federal', 'STF'), $ap('Câmara de Belo Horizonte', null, 'MG'), $ap('Tribunal de Justiça do Estado de Pernambuco')],
     [['mpeal'], ['mpeal'], [], ['supremotribunalfederal', 'stf'], ['camaradebelohorizontemg'], ['tribunaldejusticadoestadodepernambuco', 'tjepe', 'tjpe']],
     'apelidos: UF junto da sigla, sigla ambígua sem UF descartada, órgão municipal só pelo nome');
+igual(\DizTudo\Domain\RegrasQuestoes::combinarGabaritos([1, 2, 3, 4], ['definitivo' => [1 => 'A', 2 => 'X'], 'gabarito' => [3 => 'c'], 'preliminar' => [1 => 'A', 2 => 'B', 4 => 'D']]),
+    [1 => ['gabarito' => 'A', 'gabarito_fonte' => 'definitivo', 'gabarito_preliminar' => 'A'], 2 => ['gabarito' => 'X', 'gabarito_fonte' => 'definitivo', 'gabarito_preliminar' => 'B'],
+     3 => ['gabarito' => 'C', 'gabarito_fonte' => 'gabarito', 'gabarito_preliminar' => null], 4 => ['gabarito' => 'D', 'gabarito_fonte' => 'preliminar', 'gabarito_preliminar' => 'D']],
+    'gabarito: definitivo, senão sem indicação, senão preliminar; o preliminar guardado à parte (2: anulada depois dos recursos)');
+igual(array_map([\DizTudo\Domain\RegrasQuestoes::class, 'fonteDoGabarito'], ['gabarito_definitivo', 'gabarito_preliminar', 'gabarito']), ['definitivo', 'preliminar', 'gabarito'], 'gabarito: fonte pelo tipo do arquivo');
 igual(array_map([\DizTudo\Domain\RegrasQuestoes::class, 'resposta'], ['a', ' C ', 'X', 'F', '', null, 'CERTO']), ['A', 'C', 'X', null, null, null, null], 'gabarito: só A a E e X, em maiúscula');
 igual([$ap('2019'), $ap('123', '45')], [[], []], 'apelidos: só algarismos não identificam órgão (e não viram chave numérica)');
 

@@ -104,7 +104,7 @@ final class ClassificacaoService
                 $doPiloto = array_values(array_filter($lista, fn($q) => isset(RegrasQuestoes::disciplinas()[$q['disciplina'] ?? ''])));
                 if ($doPiloto) {
                     $resp = $this->gabarito($c, array_column($lista, 'n'));
-                    foreach ($doPiloto as $k => $q) $doPiloto[$k]['gabarito'] = $resp[$q['n']] ?? null;
+                    foreach ($doPiloto as $k => $q) $doPiloto[$k] += $resp[$q['n']] ?? ['gabarito' => null, 'gabarito_fonte' => null, 'gabarito_preliminar' => null];
                     $r['itens'] = ($r['itens'] ?? 0) + $this->itens->gravar($c, $doPiloto, $base);
                 }
             }
@@ -121,17 +121,27 @@ final class ClassificacaoService
         return $r;
     }
 
-    /** Gabarito do caderno, a partir dos arquivos de gabarito do mesmo concurso já com texto. @return array<int,string> */
+    /**
+     * Gabarito do caderno, a partir dos arquivos de gabarito do mesmo concurso já com texto, lidos por tipo: o definitivo,
+     * o sem indicação e o preliminar, cada um pareado com o caderno à parte. A resposta em uso é a do definitivo, senão a
+     * do gabarito sem indicação, senão a do preliminar; a do preliminar fica guardada também, para mostrar as alteradas.
+     * @return array<int, array{gabarito:?string, gabarito_fonte:?string, gabarito_preliminar:?string}>
+     */
     private function gabarito(array $caderno, array $numeros): array
     {
         if (!$this->itens) return [];
-        $secoes = [];
+        $secoes = ['definitivo' => [], 'gabarito' => [], 'preliminar' => []];
         foreach ($this->itens->gabaritos((string)$caderno['banca'], (string)$caderno['evento']) as $g) {
             $t = $this->acervo->texto((string)$g['id']);
             if ($t === null) continue;
-            foreach (RegrasQuestoes::lerGabarito($t) as $s) $secoes[] = $s + ['rotulo' => (string)$g['descricao']];
+            $fonte = RegrasQuestoes::fonteDoGabarito((string)($g['tipo'] ?? ''));
+            foreach (RegrasQuestoes::lerGabarito($t) as $s) $secoes[$fonte][] = $s + ['rotulo' => (string)$g['descricao']];
         }
-        return RegrasQuestoes::parearGabarito((string)($caderno['descricao'] ?? ''), $numeros, $caderno['banca'] === 'cebraspe', $secoes) ?? [];
+        $pares = [];
+        foreach ($secoes as $fonte => $lista) {
+            $pares[$fonte] = $lista ? (RegrasQuestoes::parearGabarito((string)($caderno['descricao'] ?? ''), $numeros, $caderno['banca'] === 'cebraspe', $lista) ?? []) : [];
+        }
+        return RegrasQuestoes::combinarGabaritos($numeros, $pares);
     }
 
     /** Tenta de novo o gabarito de cadernos cujas questões ficaram sem (o gabarito costuma ser lido depois da prova). */

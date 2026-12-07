@@ -106,6 +106,34 @@ final class RegrasQuestoes
         return substr(sha1(json_encode([self::disciplinas(), self::assuntos()], JSON_UNESCAPED_UNICODE)), 0, 12);
     }
 
+    /** De que gabarito é o arquivo: definitivo, preliminar ou sem indicação ("gabarito"), pelo tipo do acervo. */
+    public static function fonteDoGabarito(string $tipo): string
+    {
+        return match ($tipo) { 'gabarito_definitivo' => 'definitivo', 'gabarito_preliminar' => 'preliminar', default => 'gabarito' };
+    }
+
+    /**
+     * Junta os gabaritos lidos por fonte: a resposta em uso é a do definitivo, senão a do gabarito sem indicação, senão a
+     * do preliminar; a do preliminar fica à parte.
+     * @param list<int> $numeros
+     * @param array<string, array<int,string>> $pares fonte => número => resposta
+     * @return array<int, array{gabarito:?string, gabarito_fonte:?string, gabarito_preliminar:?string}>
+     */
+    public static function combinarGabaritos(array $numeros, array $pares): array
+    {
+        $r = [];
+        foreach ($numeros as $n) {
+            $g = null;
+            $fonte = null;
+            foreach (['definitivo', 'gabarito', 'preliminar'] as $f) {
+                if (($v = self::resposta($pares[$f][$n] ?? null)) !== null) { $g = $v; $fonte = $f; break; }
+            }
+            $p = self::resposta($pares['preliminar'][$n] ?? null);
+            if ($g !== null || $p !== null) $r[$n] = ['gabarito' => $g, 'gabarito_fonte' => $fonte, 'gabarito_preliminar' => $p];
+        }
+        return $r;
+    }
+
     /** Respostas aceitas no gabarito (as mesmas da restrição do banco, migração bancas/004). */
     public const RESPOSTAS = ['A', 'B', 'C', 'D', 'E', 'X'];
 

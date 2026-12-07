@@ -40,7 +40,7 @@ foreach (["create schema diztudo",
     "create table diztudo.acervo_uso_ia (dia date primary key, pedidos int not null default 0)"] as $sql) $central->execute($sql);
 foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '021_estrutura_editais.sql', '025_incidencia_por_concurso.sql'] as $m) $aplicar($central, $m);
 $central->execute("update diztudo.questoes_bases set situacao = 'cheia' where id not in ('cebraspe', 'cebraspe_antigas')");
-foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql', 'bancas/005_concurso_e_busca.sql'] as $m) $aplicar($base, $m);
+foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql', 'bancas/005_concurso_e_busca.sql', 'bancas/006_gabarito_preliminar_e_discursivas.sql'] as $m) $aplicar($base, $m);
 
 $conexoes = ['cebraspe' => $a, 'cebraspe_antigas' => $b];
 $registro = fn() => $central->query('select id, bancas, papel, janela_anos, ano_inicio, ano_fim, situacao from diztudo.questoes_bases');
@@ -93,6 +93,27 @@ $central->execute('delete from diztudo.acervo_arquivos where id = 5');
 $qr->gravar(['id' => 4, 'banca' => 'cebraspe', 'evento' => 'E24', 'evento_id' => $ev['E24'], 'concurso_id' => $ev['E24'], 'ano' => 2024, 'descricao' => 'Caderno'],
     array_map(fn($k) => ['n' => $k + 1, 'hash' => "hE24$k", 'disciplina' => [['con'], ['adm'], ['por']][$k][0], 'assunto' => ['c01', 'a01', 'p01'][$k], 'bloco' => $k === 1 ? 'especificos' : 'basicos'], [0, 1, 2]), 'cebraspe', $a);
 igual2($a->one("select diztudo.busca('Á crase, é: ÓTIMA!', '[\"Certo\", \"Errado\"]'::jsonb) as b")['b'], 'a crase e otima certo errado', 'busca: texto normalizado pela função da base');
+
+// gabarito preliminar: a resposta provisória é trocada pela do definitivo, e a diferença fica registrada
+$a->execute("update diztudo.questoes_texto t set gabarito = 'B', gabarito_fonte = 'preliminar', gabarito_preliminar = 'B' from diztudo.questoes q
+    where q.id = t.questao_id and q.arquivo_id = 3 and q.numero = 2");
+$ir->definirGabarito('3', [2 => ['gabarito' => 'X', 'gabarito_fonte' => 'definitivo', 'gabarito_preliminar' => 'B']], 'cebraspe');
+igual2($a->one("select t.gabarito, t.gabarito_fonte, t.gabarito_preliminar from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id
+    where q.arquivo_id = 3 and q.numero = 2"), ['gabarito' => 'X', 'gabarito_fonte' => 'definitivo', 'gabarito_preliminar' => 'B'], 'gabarito: preliminar B, anulada no definitivo (X)');
+$central->execute("update diztudo.acervo_arquivos set gabarito_tentado_em = null where id = 3");
+$a->execute("update diztudo.questoes_texto t set gabarito = 'C', gabarito_fonte = 'definitivo' from diztudo.questoes q where q.id = t.questao_id and q.arquivo_id = 3 and q.numero = 2");
+
+// discursivas: gravação, uma vez por concurso, padrão de resposta ligado pelo número
+$dr = new \DizTudo\Repository\DiscursivasRepository();
+$prova = ['id' => 60, 'banca' => 'cebraspe', 'concurso_id' => $ev['E24'], 'evento_id' => $ev['E24'], 'ano' => 2024, 'data_prova' => '2024-05-12'];
+$itensD = [['n' => 1, 'tipo' => 'redacao', 'enunciado' => 'Redija um texto dissertativo sobre o controle externo da administração pública.', 'linhas' => 30, 'disciplina' => 'adm'],
+           ['n' => 2, 'tipo' => 'questao', 'enunciado' => 'Discorra sobre o controle de constitucionalidade difuso.', 'disciplina' => 'con'],
+           ['n' => 3, 'tipo' => 'invalido', 'enunciado' => 'ignorada']];
+igual2($dr->gravar($prova, $itensD, $a), 2, 'discursivas gravadas (tipo inválido fica de fora)');
+igual2($dr->gravar(['id' => 61] + $prova, $itensD, $a), 0, 'discursiva igual em outro caderno do mesmo concurso não se repete');
+igual2($dr->definirPadrao($a, $ev['E24'], '62', [1 => 'Espera-se que o candidato aborde o TCU e o controle parlamentar.']), 1, 'padrão de resposta ligado à discursiva');
+igual2(array_map(fn($l) => [$l['tipo'], $l['linhas'] !== null ? (int)$l['linhas'] : null, $l['padrao'] !== null], $dr->listar($a, 'cebraspe', null)),
+    [['redacao', 30, true], ['questao', null, false]], 'discursivas listadas com o padrão');
 
 igual2((int)$a->one('select count(*) as n from diztudo.questoes_texto')['n'], 6, 'principal com 6 textos (2017 e 2024)');
 igual2((int)$a->one('select count(*) as n from diztudo.questoes')['n'], 9, 'principal com 9 questões classificadas (2 cadernos de 2024)');
