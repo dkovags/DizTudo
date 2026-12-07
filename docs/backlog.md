@@ -1,6 +1,6 @@
 # Backlog do DizTudo
 
-Atualizado em 06/12/2026, 22h15 (Brasília). Versão editável: planilha "Backlog DizTudo" (https://claude.ai/artifact/QKbXfzcnWakcQmRF5V1mwM).
+Atualizado em 06/12/2026, 22h50 (Brasília). Versão editável: planilha "Backlog DizTudo" (https://claude.ai/artifact/QKbXfzcnWakcQmRF5V1mwM).
 
 Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em andamento, aguardando Diego ou feito · **Tipo** pendência, preocupação ou sugestão.
 
@@ -38,6 +38,8 @@ Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em anda
 | Levar a data da prova para o concurso (`concursos.data_prova`) | A fazer | Claude | Banco | Sugestão | A extração dos editais já grava `data_prova` em `edital_extracoes`. Resolve também o item de data de aplicação. |
 | `acervo_arquivos` ligado a `acervo_eventos.id` com chave estrangeira | A fazer | Claude | Banco | Sugestão | Hoje a ligação é por banca + código (texto). Usar `evento_id` e o `id` como chave principal de `acervo_eventos`. Fazer junto com a virada de documentos e filas. |
 | Papel só de leitura para relatórios e consultas | A fazer | Claude | Segurança | Sugestão | Hoje tudo usa `diztudo_api`, que também grava. O relatório horário e as consultas de conferência usariam o papel de leitura. |
+| OCR dos PDFs digitalizados | A fazer | Claude | Coleta | Sugestão | ~650 PDFs sem texto (imagem), 529 deles provas antigas da FCC, 49 da Fundatec. A hospedagem não aguenta OCR em volume; rodar nos operários do GitHub Actions. |
+| Índice em `acervo_arquivos.url` | A fazer | Claude | Banco | Preocupação | O reaproveitamento de PDF repetido procura por `url` sem índice: varre as ~95 mil linhas a cada arquivo novo. Some quando a tabela `documentos` (por sha256) entrar. |
 
 ## Prioridade baixa
 
@@ -57,6 +59,10 @@ Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em anda
 | Apagar as tabelas antigas e vazias do banco central | Aguardando Diego | Diego | Banco | Pendência | `acervo_questoes`, `acervo_itens` e `acervo_bases`, sem uso desde a separação das bases. Precisa de autorização. |
 | Limpeza periódica do histórico de backups | A fazer | Claude | Banco | Sugestão | Apagar de `backup_execucoes` o que tiver mais de 90 dias, pela manutenção. |
 | Revisão dos órgãos agrupados pelos apelidos | A fazer | Claude | Banco | Pendência | Conferir uma amostra das junções de órgãos e concursos e corrigir as erradas com `OrgaosRepository::mesclar`. |
+| Investigar as falhas do extrator no Iades | A fazer | Claude | Coleta | Pendência | 56 PDFs com "extração falhou" sem mensagem (mais 7 da UFG e 6 da FCC). Ver uma amostra: corrompido, protegido ou formato que o pdftotext não lê. |
+| Remover o índice duplicado `acervo_arquivos_evento` | A fazer | Claude | Banco | Sugestão | (banca, evento) já é o começo do índice único (banca, evento, nome_arquivo). Fazer junto com a virada. |
+| Índices nas chaves estrangeiras sem índice | A fazer | Claude | Banco | Sugestão | `edital_cargos.cargo_id` e `edital_conteudos.disciplina` (`acervo_itens.base_id` some com as tabelas antigas). |
+| Restrições de valores nas colunas de situação | A fazer | Claude | Banco | Sugestão | `status`, `pdf_status` e `questoes_status` de `acervo_arquivos` aceitam qualquer texto. Resolve-se com as filas (situação com CHECK) na virada. |
 
 ## Por último
 
