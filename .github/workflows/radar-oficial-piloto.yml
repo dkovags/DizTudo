@@ -1,0 +1,32 @@
+name: Radar DOU PNCP piloto
+on:
+  push:
+    branches: [feature/radar-concursos]
+    paths:
+      - '.github/workflows/radar-oficial-piloto.yml'
+      - 'backend/bin/radar_oficial_piloto.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  coleta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: radar-mgi-carga
+          run-id: 47771424507
+          github-token: ${{ github.token }}
+          path: lote
+      - run: python3 backend/bin/radar_oficial_piloto.py
+      - name: Preservar originais e manifesto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radar-dou-pncp-piloto
+          path: radar-oficial/
+          if-no-files-found: error
+          retention-days: 30
