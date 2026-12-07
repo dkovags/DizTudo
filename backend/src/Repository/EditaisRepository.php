@@ -99,7 +99,7 @@ final class EditaisRepository
             on conflict (arquivo_id) do update set situacao = excluded.situacao, cargos = excluded.cargos, data_prova = excluded.data_prova,
             erro = excluded.erro, tentativas = diztudo.edital_extracoes.tentativas + 1, em = now()",
             [$arquivoId, $situacao, $cargos, $dataProva, $erro !== null ? mb_substr($erro, 0, 500) : null]);
-        // data da prova no concurso (migração 024), se ele ainda não tiver
+        // data da prova no concurso (migração 025), se ele ainda não tiver
         if ($dataProva !== null) {
             $this->db->execute('update diztudo.concursos k set data_prova = ?::date from diztudo.acervo_arquivos a
                 join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
