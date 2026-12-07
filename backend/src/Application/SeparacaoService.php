@@ -5,6 +5,8 @@ namespace DizTudo\Application;
 
 use DizTudo\Domain\RegrasOrgaos;
 use DizTudo\Domain\RegrasQuestoes;
+use DizTudo\Domain\RegrasIntegridade;
+use DizTudo\Domain\RegrasPacotes;
 use DizTudo\Repository\AcervoRepository;
 use DizTudo\Repository\ItensRepository;
 use DizTudo\Repository\SeparacaoRepository;
@@ -34,6 +36,21 @@ final class SeparacaoService
             $id = (string)$c['id'];
             try {
                 $texto = $this->acervo->texto($id);
+                if (RegrasPacotes::ehPacote((string)$c['nome_arquivo'], $texto)) {
+                    $problemas = ['pacote_zip_pendente'];
+                    if ($texto !== null) {
+                        try {
+                            $partes = RegrasPacotes::desmembrar($texto);
+                            $problemas[] = 'pdfs_no_pacote:' . count($partes);
+                        } catch (\InvalidArgumentException) {
+                            $problemas[] = 'pacote_sem_marcadores_validos';
+                        }
+                    }
+                    $this->fila->registrar($id, 'revisar', null, null, 0, $problemas, null);
+                    $r['cadernos']++;
+                    $r['revisar']++;
+                    continue;
+                }
                 $formato = null;
                 $lista = $texto === null ? [] : RegrasQuestoes::separar((string)$c['banca'], $texto, $formato);
                 $r['cadernos']++;
@@ -43,10 +60,13 @@ final class SeparacaoService
                     continue;
                 }
                 $nivel = $this->nivel($c, (string)$texto);
-                $comGabarito = $this->comGabarito($c, $lista, (string)$formato, $gabaritos);
+                $gabarito = $this->gabaritoPareado($c, $lista, (string)$formato, $gabaritos);
+                $comGabarito = $gabarito === null ? null : count(array_intersect_key($gabarito, array_flip(array_column($lista, 'n'))));
                 $conf = RegrasQuestoes::conferir($lista, (string)$formato, $comGabarito);
-                $situacao = $conf['bloqueia'] ? 'revisar' : 'separado';
-                $this->fila->registrar($id, $situacao, $formato, $nivel, count($lista), $conf['problemas'], $comGabarito);
+                $integridade = RegrasIntegridade::conferir($lista, $gabarito);
+                $situacao = ($conf['bloqueia'] || $integridade['bloqueia']) ? 'revisar' : 'separado';
+                $problemas = array_values(array_unique(array_merge($conf['problemas'], $integridade['problemas'])));
+                $this->fila->registrar($id, $situacao, $formato, $nivel, count($lista), $problemas, $comGabarito);
                 $r[$situacao === 'separado' ? 'separados' : 'revisar']++;
             } catch (\Throwable $e) {
                 $r['falhas']++;
@@ -70,10 +90,10 @@ final class SeparacaoService
     }
 
     /**
-     * Quantas questões do caderno o gabarito do concurso responde (null = sem como saber: sem repositório de itens).
+     * Gabarito pareado, preservando os números para conferir as extremidades da sequência.
      * @param array<string, list<array<string,mixed>>> $cache seções de gabarito por evento
      */
-    private function comGabarito(array $c, array $lista, string $formato, array &$cache): ?int
+    private function gabaritoPareado(array $c, array $lista, string $formato, array &$cache): ?array
     {
         if (!$this->itens) return null;
         $chave = $c['banca'] . ':' . $c['evento'];
@@ -86,9 +106,9 @@ final class SeparacaoService
             }
             if (count($cache) > 50) array_shift($cache);
         }
-        if (!$cache[$chave]) return 0;
+        if (!$cache[$chave]) return [];
         $numeros = array_column($lista, 'n');
         $par = RegrasQuestoes::parearGabarito((string)($c['descricao'] ?? ''), $numeros, $formato === 'certo_errado', $cache[$chave]);
-        return $par === null ? 0 : count(array_intersect_key($par, array_flip($numeros)));
+        return $par ?? [];
     }
 }
