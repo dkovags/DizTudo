@@ -38,7 +38,7 @@ foreach (["create schema diztudo",
         questoes_status text, questoes smallint, questoes_tentativas smallint not null default 0, gabarito_tentado_em timestamptz,
         texto text, texto_gz bytea, texto_armazenado boolean not null default false, objeto text, deposito smallint, data_arquivo timestamptz)",
     "create table diztudo.acervo_uso_ia (dia date primary key, pedidos int not null default 0)"] as $sql) $central->execute($sql);
-foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '021_estrutura_editais.sql', '025_incidencia_por_concurso.sql'] as $m) $aplicar($central, $m);
+foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '021_estrutura_editais.sql', '025_incidencia_por_concurso.sql', '028_views_resumo.sql'] as $m) $aplicar($central, $m);
 $central->execute("update diztudo.questoes_bases set situacao = 'cheia' where id not in ('cebraspe', 'cebraspe_antigas')");
 foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql', 'bancas/005_concurso_e_busca.sql', 'bancas/006_gabarito_preliminar_e_discursivas.sql'] as $m) $aplicar($base, $m);
 
@@ -127,10 +127,19 @@ $fcon = $fam($a, 'E24', 'con');
 $famC = $central->one('select concursos, rep_base, rep_ano, disciplina from diztudo.familias where id = ?', [$fcon]);
 igual2([(int)$famC['concursos'], $famC['rep_base'], (int)$famC['rep_ano'], $famC['disciplina']], [3, 'cebraspe', 2024, 'con'], 'resumo da família no central: 3 concursos, representante de 2024');
 
+// incidência por cargo: o caderno 3 (E24) com um cargo do catálogo; resumo por cargo no central
+$central->execute("insert into diztudo.cargos (evento_id, nome, chave, origem) values (?, 'Técnico Judiciário', 'tecnico judiciario', 'catalogo')", [$ev['E24']]);
+$cargoE24 = (int)$central->one("select id from diztudo.cargos where chave = 'tecnico judiciario'")['id'];
+$a->execute('update diztudo.cadernos set cargo_id = ? where arquivo_id = 3', [$cargoE24]);
+$qr->gravarResumoCargo($central, 'cebraspe', $ev['E24'], 2024, $qr->resumoPorCargo($a, $ev['E24']));
+igual2((int)$central->one("select coalesce(sum(questoes), 0) as n from diztudo.acervo_incidencia_cargo where cargo_chave = 'tecnico judiciario'")['n'], 3, 'resumo por cargo gravado na classificação');
 $qr->atualizarResumos();
 $inc = $qr->incidencia('cebraspe', null, null);
 igual2([$inc['questoes'], $inc['concursos'], $inc['cadernos'], $inc['anos']], [9, 3, 4, [2016, 2024]], 'incidência pelo resumo do central');
 igual2($qr->incidencia('cebraspe', 2020, 'con')['questoes'], 1, 'incidência filtrada por ano e disciplina');
+igual2($central->one("select cargo_nome, questoes, concursos from diztudo.mv_incidencia_cargo where cargo_chave = 'tecnico judiciario' and disciplina = 'adm'"),
+    ['cargo_nome' => 'Técnico Judiciário', 'questoes' => '1', 'concursos' => '1'], 'view por cargo');
+igual2((int)$central->one("select sum(concursos) as n from diztudo.mv_incidencia_orgao where disciplina = 'con'")['n'], 3, 'view por órgão (concursos sem órgão no grupo 0)');
 igual2($inc['blocos'], [['bloco' => 'basicos', 'n' => 6], ['bloco' => 'especificos', 'n' => 3]], 'incidência por bloco (view materializada)');
 igual2($qr->incidencia('cebraspe', null, null, 'especificos')['linhas'][0]['disciplina'] ?? null, 'adm', 'incidência filtrada por bloco');
 igual2(array_map(fn($x) => round($x, 2), $qr->pesosAssuntos('cebraspe', 'por', null)), ['p01' => 1.0], 'pesos dos assuntos pela view materializada');
@@ -196,6 +205,9 @@ igual2([count($tec['blocos'] ?? []), $tec['blocos'][0]['conteudos'][0]['discipli
 igual2($central->one("select data_prova::text as d, cargos::text as cargos from diztudo.edital_extracoes where arquivo_id = 91"), ['d' => '2025-03-16', 'cargos' => '2'], 'extração registrada com a data da prova');
 igual2((int)$central->one("select count(*) as n from diztudo.edital_topicos where assunto in ('p07', 'p09', 'a04', 'a05', 'c13')")['n'], 8, 'tópicos ligados aos assuntos (comuns em cada cargo; 1 do edital anterior)');
 igual2($svc->processar(fn() => null)['motivo'], 'fila vazia', 'extração em massa: não repete');
+$qr->atualizarResumos();
+igual2($central->one("select editais, cargos from diztudo.mv_edital_disciplinas where disciplina = 'por'"), ['editais' => '2', 'cargos' => '3'], 'view do que os editais pedem por disciplina');
+igual2((int)$central->one("select topicos from diztudo.mv_edital_assuntos where disciplina = 'por' and assunto = 'p09'")['topicos'], 3, 'view dos tópicos dos editais por assunto');
 
 
 // rotação: em 2027, o concurso de 2017 sai da janela e vai para a auxiliar

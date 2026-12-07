@@ -72,9 +72,11 @@ final class QuestoesRepository
             }
         });
         $resumo = $this->resumoDoConcurso($base, $concursoId);
+        $porCargo = $this->resumoPorCargo($base, $concursoId);   // leituras antes da transação (neon_http)
         $db = $this->db;
-        $db->transaction(function () use ($db, $caderno, $questoes, $baseId, $resumo, $concursoId) {
+        $db->transaction(function () use ($db, $caderno, $questoes, $baseId, $resumo, $porCargo, $concursoId) {
             $this->gravarResumo($db, (string)$caderno['banca'], $concursoId, $caderno['ano'] ?? null, $resumo);
+            $this->gravarResumoCargo($db, (string)$caderno['banca'], $concursoId, $caderno['ano'] ?? null, $porCargo);
             $db->execute("update diztudo.acervo_arquivos set questoes_status = 'classificado', questoes = ?, questoes_base = ? where id = ?",
                 [count($questoes), $baseId, $caderno['id']]);
         });
@@ -98,6 +100,51 @@ final class QuestoesRepository
         return array_map(fn($l) => ['disciplina' => (string)$l['disciplina'], 'assunto' => (string)$l['assunto'], 'bloco' => (string)$l['bloco'], 'n' => (int)$l['n']], $base->query(
             "select disciplina, coalesce(assunto, '') as assunto, coalesce(bloco, '') as bloco, count(distinct hash) as n from diztudo.questoes
               where concurso_id = ? and disciplina is not null group by disciplina, coalesce(assunto, ''), coalesce(bloco, '')", [$concursoId]));
+    }
+
+    /**
+     * Questões distintas do concurso por cargo do caderno (só cadernos com cargo reconhecido), com a chave e o nome do
+     * cargo lidos do central. @return list<array{cargo_chave:string, cargo_nome:string, disciplina:string, assunto:string, bloco:string, n:int}>
+     */
+    public function resumoPorCargo(Database $base, int $concursoId): array
+    {
+        $linhas = $base->query("select c.cargo_id, q.disciplina, coalesce(q.assunto, '') as assunto, coalesce(q.bloco, '') as bloco,
+                count(distinct q.hash) as n
+              from diztudo.questoes q join diztudo.cadernos c on c.arquivo_id = q.arquivo_id
+             where q.concurso_id = ? and c.cargo_id is not null and q.disciplina is not null
+             group by c.cargo_id, q.disciplina, coalesce(q.assunto, ''), coalesce(q.bloco, '')", [$concursoId]);
+        if (!$linhas) return [];
+        $ids = array_values(array_unique(array_map(fn($l) => (int)$l['cargo_id'], $linhas)));
+        $cargos = [];
+        foreach ($this->db->query('select id, nome, chave from diztudo.cargos where id = any(?::int[])', ['{' . implode(',', $ids) . '}']) as $k) {
+            $cargos[(int)$k['id']] = ['chave' => (string)$k['chave'], 'nome' => (string)$k['nome']];
+        }
+        $r = [];
+        foreach ($linhas as $l) {
+            $k = $cargos[(int)$l['cargo_id']] ?? null;
+            if ($k === null || $k['chave'] === '') continue;
+            $chave = $k['chave'] . '|' . $l['disciplina'] . '|' . $l['assunto'] . '|' . $l['bloco'];
+            $r[$chave] ??= ['cargo_chave' => $k['chave'], 'cargo_nome' => $k['nome'], 'disciplina' => (string)$l['disciplina'],
+                'assunto' => (string)$l['assunto'], 'bloco' => (string)$l['bloco'], 'n' => 0];
+            $r[$chave]['n'] += (int)$l['n'];   // dois cargos do concurso com a mesma chave somam
+        }
+        return array_values($r);
+    }
+
+    /** Substitui o resumo por cargo de um concurso no banco central (acervo_incidencia_cargo, migração 028). */
+    public function gravarResumoCargo(Database $db, string $banca, int $concursoId, mixed $ano, array $resumo): void
+    {
+        $db->execute('delete from diztudo.acervo_incidencia_cargo where concurso_id = ?', [$concursoId]);
+        foreach (array_chunk($resumo, 100) as $lote) {
+            $valores = [];
+            $params = [];
+            foreach ($lote as $l) {
+                $valores[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?)';
+                array_push($params, $banca, $concursoId, $l['cargo_chave'], mb_substr($l['cargo_nome'], 0, 300), $ano, $l['disciplina'], $l['assunto'], $l['bloco'], $l['n']);
+            }
+            $db->execute('insert into diztudo.acervo_incidencia_cargo (banca, concurso_id, cargo_chave, cargo_nome, ano, disciplina, assunto, bloco, questoes) values '
+                . implode(', ', $valores), $params);
+        }
     }
 
     /** Substitui o resumo de incidência de um concurso no banco central. */
