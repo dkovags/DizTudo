@@ -1,5 +1,15 @@
 # Backlog do DizTudo
 
+> **Este arquivo não é mais atualizado (congelado em 06/12/2026, 23h20).** A fonte oficial do backlog passou a ser a
+> área restrita do portal: kovags.com/portal/#restrito/backlog (card "Backlog"), com identificador único por item
+> (PD0001 pendência, PR0001 preocupação, SG0001 sugestão, ER0001 erro).
+>
+> Para as sessões do Claude: leia e grave pelo MCP do Neon, projeto `ancient-glade-79142947`, banco `portal`, tabela
+> `admin.backlog` (colunas `item`, `prioridade`, `situacao`, `quem`, `area`, `tipo`, `detalhes`; valores aceitos:
+> prioridade Alta/Média/Baixa/Por último, situação A fazer/Em andamento/Aguardando Diego/Feito, quem Claude/Diego, tipo
+> Pendência/Preocupação/Sugestão/Erro). Na inclusão, não informe `codigo`: o banco dá o próximo da série do tipo. Ao
+> alterar, some 1 em `versao` e grave `atualizado_em = now()`. Cite os itens pelo código.
+
 Atualizado em 06/12/2026, 23h05 (Brasília). Versão editável: planilha "Backlog DizTudo" (https://claude.ai/artifact/QKbXfzcnWakcQmRF5V1mwM).
 
 Legenda: **Prioridade** alta, média ou baixa · **Situação** a fazer, em andamento, aguardando Diego ou feito · **Tipo** pendência, preocupação ou sugestão.
