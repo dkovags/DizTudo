@@ -85,6 +85,10 @@ final class App
         $backupC = new BackupController($config, dirname(__DIR__) . '/config', new BackupRepository($db));
 
         $r = $this->router = new Router();
+        $radarC = new \DizTudo\Controller\RadarController($db, $config);
+        $r->add('GET', '/radar/concursos', [$radarC, 'listar']);
+        $r->add('GET', '/radar/concursos/{id}', [$radarC, 'detalhe']);
+        $r->add('GET', '/radar/documentos/{id}', [$radarC, 'documento']);
         $r->add('GET', '/saude', fn() => Response::json(['ok' => true]), true);
         $r->add('GET', '/versao', fn() => Response::json(['versao' => trim((string)@file_get_contents(dirname(__DIR__) . '/versao.txt')) ?: 'desconhecida']), true);
         $r->add('GET', '/auth/google', [$authC, 'google'], true);
