@@ -1,4 +1,4 @@
--- Migração 030 (era a 020 do ramo documentos-filas). Separação de acervo_arquivos (preocupação 5): o catálogo fica com a descrição do arquivo; o que é físico vai para
+-- Migração 030 (era a 020 do ramo documentos-filas; aplicada em 07/12/2026). Separação de acervo_arquivos (preocupação 5): o catálogo fica com a descrição do arquivo; o que é físico vai para
 -- "documentos" e o estado de processamento vai para três filas.
 --   documentos     um por conteúdo (sha256): depósito e objeto no armazenamento, tamanho, páginas e se o texto extraído
 --                  está no armazenamento (objeto + ".txt.gz"). O mesmo PDF ligado a vários concursos (o edital repetido em
@@ -103,5 +103,6 @@ end
 $$;
 revoke all on function diztudo.sincronizar_filas() from public;
 grant select, insert, update, delete on diztudo.documentos, diztudo.fila_pdf, diztudo.fila_texto, diztudo.fila_questoes to diztudo_api;
+grant usage, select on sequence diztudo.documentos_id_seq to diztudo_api;   -- o servidor cria documentos (identity)
 select diztudo.sincronizar_filas();
 commit;
