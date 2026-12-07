@@ -1,0 +1,34 @@
+name: Radar DizTudo ANPD staging
+on:
+  push:
+    branches: [feature/radar-concursos]
+    paths: ['.github/workflows/radar-anpd-staging-once.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: radar-anpd-contrato
+          run-id: 47775310507
+          github-token: ${{ github.token }}
+          path: lote
+      - run: |
+          python3 - <<'PY'
+          import json,base64,hashlib
+          from pathlib import Path
+          p=Path('lote')
+          for m in json.loads((p/'manifesto.json').read_text()):
+              if m.get('estado')!='baixado':continue
+              sha=m['sha256']
+              assert sha=='7ace38d42f09a79c7c774d7ab4e826247a61f45e9468762b19065b513ccd6dc4'
+              raw=(p/(sha+'.pdf')).read_bytes()
+              assert len(raw)==m['bytes'] and hashlib.sha256(raw).hexdigest()==sha
+              print('RADAR_META:'+json.dumps(m),flush=True)
+              b=base64.b64encode(raw).decode()
+              for i in range(0,len(b),2048):print('RADAR_BYTES:'+str(i//2048)+':'+b[i:i+2048])
+          PY
