@@ -54,7 +54,7 @@ function tabela(tab, cols, linhas, { destaque, vazio = 'Nada a mostrar.' } = {})
 
 function kpis(t) {
   const itens = [
-    ['Disciplinas', t.disciplinas, 'candidatas no catálogo'],
+    ['Disciplinas', t.disciplinas, 'no catálogo'],
     ['Conceitos', t.conceitos, `${fmt(t.folhas)} folhas elegíveis`],
     ['Conceitos novos', t.novos, 'criados na Etapa 3'],
     ['Aliases N:N', t.aliases, 'apontam para um canônico'],

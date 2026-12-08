@@ -15,7 +15,7 @@ final class RegrasQuestoes
 {
     public const BANCAS_PILOTO = ['cebraspe', 'fgv'];
     public const MIN_QUESTOES = 10;          // menos que isso: o caderno não foi lido direito
-    public const MAX_CARACTERES = 300;       // por questão, no pedido à IA
+    public const MAX_CARACTERES = 700;       // por questão, no pedido à IA
     public const POR_PEDIDO = 130;           // questões por pedido (um caderno da Cebraspe cabe inteiro)
 
     public const DISCIPLINAS = [
@@ -758,14 +758,27 @@ final class RegrasQuestoes
         $linhas = [];
         $ultimo = null;
         foreach ($questoes as $q) {
-            if ($q['contexto'] !== '' && $q['contexto'] !== $ultimo) { $linhas[] = '[contexto: ' . $q['contexto'] . ']'; $ultimo = $q['contexto']; }
-            $linhas[] = $q['n'] . ') ' . mb_substr($q['texto'], 0, self::MAX_CARACTERES);
+            if ($q['contexto'] !== '' && $q['contexto'] !== $ultimo) {
+                $linhas[] = '[contexto: ' . self::trechoClassificacao($q['contexto'], 400) . ']';
+                $ultimo = $q['contexto'];
+            }
+            $linhas[] = $q['n'] . ') ' . self::trechoClassificacao($q['texto'], self::MAX_CARACTERES);
         }
         return "Classifique cada questão de concurso público brasileiro (banca $banca) por disciplina e, quando houver lista, por assunto. "
             . "Use o contexto (comando ou título da seção) quando o texto da questão sozinho não bastar.\n"
             . "Códigos de disciplina: $disc.\nCódigos de assunto (só para estas disciplinas; nas demais use \"\"):$ass\n"
             . 'Responda SOMENTE com JSON válido, um objeto por questão, sem comentários: [{"n":1,"d":"por","a":"p01"}]' . "\n\nQuestões:\n"
             . implode("\n", $linhas);
+    }
+
+    /** Conserva a introdução e a parte final, onde costuma aparecer o comando da questão. */
+    private static function trechoClassificacao(string $texto, int $limite): string
+    {
+        if (mb_strlen($texto) <= $limite) return $texto;
+        $marcador = ' […] ';
+        $inicio = intdiv($limite - mb_strlen($marcador), 2);
+        $fim = $limite - $inicio - mb_strlen($marcador);
+        return mb_substr($texto, 0, $inicio) . $marcador . mb_substr($texto, -$fim);
     }
 
     /**

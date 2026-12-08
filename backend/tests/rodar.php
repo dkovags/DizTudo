@@ -707,5 +707,12 @@ igual(REd::reconhecer('Matemática', ['rlm'=>['nome'=>'Lógica','apelidos'=>['ma
     'mat','nome oficial prevalece sobre apelido antigo');
 RQed::usarTaxonomia(null);
 
+$textoLongo = 'Abertura' . str_repeat('á', 800) . 'Assinale a alternativa correta.';
+$pedidoLongo = RQed::prompt('fgv', [['n'=>1,'contexto'=>'Comando do bloco','texto'=>$textoLongo]]);
+preg_match('/^1\) (.*)$/m', $pedidoLongo, $trecho);
+igual([mb_strlen($trecho[1] ?? ''), str_contains($pedidoLongo,'Comando do bloco'),
+    str_starts_with($trecho[1] ?? '','Abertura'),str_ends_with($trecho[1] ?? '','Assinale a alternativa correta.')],
+    [700,true,true,true], 'pedido para enunciado longo preserva contexto, início e comando final');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

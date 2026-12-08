@@ -32,6 +32,14 @@ final class ItensRepository
         return $this->familias;
     }
 
+    private function enunciadoArmazenado(string $texto): string
+    {
+        $limite = 8000;
+        if (mb_strlen($texto) <= $limite) return $texto;
+        $marcador = "\n[Enunciado truncado]";
+        return mb_substr($texto, 0, $limite - mb_strlen($marcador)) . $marcador;
+    }
+
     /**
      * Grava o texto das questões de um caderno (já gravado em questoes) e agrupa as novas em famílias. A mesma questão
      * em cadernos de cargos diferentes do mesmo concurso tem texto uma vez só.
@@ -49,7 +57,7 @@ final class ItensRepository
         $novos = 0;
         foreach (array_chunk($itens, 25) as $lote) {
             $json = Json::codificar(array_map(fn($q) => [
-                'n' => (int)$q['n'], 'e' => mb_substr($q['enunciado'], 0, 2000), 'a' => array_values($q['alternativas']),
+                'n' => (int)$q['n'], 'e' => $this->enunciadoArmazenado($q['enunciado']), 'a' => array_values($q['alternativas']),
                 'c' => mb_substr($q['contexto'] ?? '', 0, 300) ?: null, 'b' => ($q['base'] ?? '') !== '' ? (int)$ids[$q['base']] : null,
                 'g' => RegrasQuestoes::resposta($q['gabarito'] ?? null), 'f' => $q['gabarito_fonte'] ?? null,
                 'p' => RegrasQuestoes::resposta($q['gabarito_preliminar'] ?? null),
