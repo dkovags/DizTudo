@@ -21,6 +21,16 @@ def ler(i):
         n = int(m.group(1))
         if k < len(cand) and n != cand[k]: er.append(f'linha {k+1}: número {m.group(1)} diferente do esperado {cand[k]:04d}'); continue
         rot[n] = m.group(2)
+    import unicodedata
+    def pal(t):
+        t = ''.join(c for c in unicodedata.normalize('NFD', t.upper()) if unicodedata.category(c) != 'Mn')
+        return {w for w in re.findall(r'[A-Z0-9]{3,}', t)}
+    txt = {int(l.split(' |', 1)[0]): l.split(' |', 1)[1] for l in open(B + f'{i}.txt') if re.match(r'^\d{4} \|', l)}
+    for n, r in rot.items():
+        if r.startswith('C '):
+            w = pal(r[2:]); base = pal(txt.get(n, '')); todo = pal(open(B + f'{i}.txt').read())
+            if w and (len(w & base) < 0.5 * len(w) or not w <= todo):
+                er.append(f'linha {n:04d}: o nome do cargo tem de vir da própria linha (ao menos metade das palavras) e só usar palavras escritas neste arquivo')
     cs = {n for n, r in rot.items() if r.startswith('C ')}
     for n, r in rot.items():
         if r.startswith('G '):
@@ -43,21 +53,34 @@ def montar(i):
     for k, l in enumerate(ls):
         r = rot.get(k)
         if r and r.startswith('C '):
-            escopo = [k]; atual = [escopo, cargos[k], '', True]; discs.append(atual); continue
+            m = re.match(r'^[^:]{3,200}:\s+(.{20,})$', l)
+            escopo = [k]; atual = [escopo, cargos[k], m.group(1) if m else '', True]; discs.append(atual); continue
         if r == 'T':
             escopo = 'todos'; atual = None; continue
         if r and r.startswith('G '):
             escopo = [int(g) for g in r[2:].split(',')]; atual = None; continue
         if r == 'D':
             m = re.match(r'^([^:]{3,200}?)[:.]\s+(.*)$', l)
-            nome, resto = (m.group(1), m.group(2)) if m and R.re.search(r'[%s]{3}' % R.MAI, m.group(1)) and m.group(1).upper() == m.group(1) else (l, '')
+            ok = m and len(m.group(1)) <= 120 and re.match(r'^(?:\d{1,2}[.)]\s*|[A-Z][.)]\s*)?[%s]' % R.MAI, m.group(1)) and len(m.group(1).split()) <= 14
+            nome, resto = (m.group(1), m.group(2)) if ok else (l, '')
+            nome = re.sub(r'^(?:\d{1,2}|[A-Z])[.)]\s*', '', nome.strip())
+            nome = re.sub(r'\s*\((?:[^()]*\b(?:PARA|EXCETO|SOMENTE|APENAS|COMUM|TODAS?|TODOS?)\b[^()]*)\)', '', nome, flags=re.I)
             atual = [escopo, nome.strip(' .:'), resto, False]
             discs.append(atual); continue
         if atual is not None and l:
             atual[2] += ' ' + l
     def topicos(txt):
         txt = re.sub(r'(?:(?<=^)|(?<=[\s.;]))(\d{1,2}(?:\.\d{1,2}){0,3})\.(?=\s*[%s“"(]|\s*$)' % R.MAI, r'\1 ', txt)
-        return R.topicos(txt)
+        ts = R.topicos(txt)
+        out, pend = [], ''
+        for t in ts:
+            t = re.sub(r'^[◊♦•▪➢]\s*', '', t).strip()
+            if re.fullmatch(r'(?:[%s ]+\s)?CONHECIMENTOS\s+(?:ESPEC[ÍI]FICOS|B[ÁA]SICOS|GERAIS|COMPLEMENTARES)(?:\s.*)?' % R.MAI, t) and t.upper() == t:
+                continue        # cabeçalho de bloco que vazou para dentro da disciplina
+            if t.endswith(':') and t.upper() == t and len(t) < 120:
+                pend = (pend + ' ' + t).strip(); continue      # subtítulo: vai como prefixo do tópico seguinte
+            out.append((pend + ' ' + t).strip() if pend else t); pend = ''
+        return out
     comuns, por = [], {c: [] for c in cargos}
     for esc, nome, txt, implicita in discs:
         ts = topicos(txt)

@@ -8,12 +8,14 @@ MAI = F.MAI
 def linhas_secao(texto):
     sec = F.secao(texto)
     if sec is None: return None
-    ls = [F.MARCA.sub('', x).strip() for x in sec]
+    ls = [re.sub(r'^o\s+(?=[%s]{3})' % MAI, '', F.MARCA.sub('', x).strip()) for x in sec]   # marcador de lista lido como "o"
     rep = __import__('collections').Counter(x for x in ls if x and len(x) < 120)
     return ['' if (x and rep[x] >= 3 and (F.maiusculo(x) or 'EDITAL' in x.upper() or 'Página' in x)) else x for x in ls]
 
 def candidata(l, seg, ant=''):
     if not l or re.fullmatch(r'\d{1,3}', l): return False
+    m = re.match(r'^(?:\d{1,2}|[A-Z])[.)]\s*([%s][%s ,/\-–&()]{3,120})(?::|$)' % (MAI, MAI), l)
+    if m and re.search(r'[%s]{4}' % MAI, m.group(1)): return True      # "1. DIREITO PENAL: 1.1 ...", "A) LEGISLAÇÃO"
     if re.match(r'^\d', l): return False
     # linha curta depois de linha vazia, começando com maiúscula: costuma ser título (cargo, área ou disciplina)
     if not ant and len(l) <= 160 and re.match(r'^[%s(]' % MAI, l) and not re.search(r'[,;]$', l): return True

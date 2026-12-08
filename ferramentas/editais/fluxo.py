@@ -155,12 +155,17 @@ def montar():
                     for a,_ in ch: usados[a]+=1
                     novo.append({'texto':t,'assuntos':[{'disciplina':a,'assunto':b} for a,b in ch]})
                 else:
-                    if ch==[]: tot['sem_ligacao']+=1
+                    if ch==[]:
+                        tot['sem_ligacao']+=1
+                        if os.environ.get('DESCARTAR_SEM'): continue   # resto de texto, bibliografia, cabeçalho: fora
                     novo.append(t)
             d['topicos']=novo
             mais=usados.most_common(1)
             d['disciplina']=ex or (mais[0][0] if mais and mais[0][1]>=0.5*max(1,len(novo)) else '')
         tot['faltando']+=falta
+        s['comuns']=[d for d in s['comuns'] if d['topicos']]
+        for c in s['cargos']: c['disciplinas']=[d for d in c['disciplinas'] if d['topicos']]
+        s['cargos']=[c for c in s['cargos'] if c['disciplinas'] or s['comuns']]
         if falta==0:
             json.dump(s,open(B+FINAL+f'/{i}.json','w'),ensure_ascii=False,separators=(',',':')); prontos.append(i)
     open(B+'prontos.txt','w').write('\n'.join(prontos))

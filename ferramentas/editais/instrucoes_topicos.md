@@ -2,7 +2,7 @@
 
 Cada lote traz tópicos do conteúdo programático de editais de concurso, todos da(s) mesma(s) disciplina(s). Para cada tópico, você aponta o(s) assunto(s) da taxonomia que ele cobre. Você responde só com códigos.
 
-Ferramentas permitidas: Read, Write e Bash só para rodar o validador. Nenhuma outra: nada de banco, agendamentos, memória, mensagens, subagentes ou outros comandos. Não escreva programa para responder: leia e decida tópico por tópico.
+Ferramentas permitidas: Read, Write e Bash só para rodar o validador. Nenhuma outra: nada de conversas anteriores, navegador, banco, agendamentos, memória, mensagens, subagentes ou outros comandos. Não escreva programa para responder: leia e decida tópico por tópico.
 
 ## Entrada: /home/claude/editais/map/b1/<LOTE>.txt
 - Linha 1: `DISCIPLINAS:` código(s) da(s) disciplina(s) do lote.

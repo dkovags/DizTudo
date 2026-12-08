@@ -2,7 +2,7 @@
 
 Cada lote traz tópicos do conteúdo programático de editais de concurso. Para cada tópico, você aponta a disciplina da taxonomia a que ele pertence. Você responde só com o código.
 
-Ferramentas permitidas: Read, Write e Bash só para rodar o validador. Nenhuma outra: nada de banco, agendamentos, memória, mensagens, subagentes ou outros comandos. Não escreva programa para responder: leia e decida tópico por tópico.
+Ferramentas permitidas: Read, Write e Bash só para rodar o validador. Nenhuma outra: nada de conversas anteriores, navegador, banco, agendamentos, memória, mensagens, subagentes ou outros comandos. Não escreva programa para responder: leia e decida tópico por tópico.
 
 ## Entrada
 - /home/claude/haiku/disciplinas.txt – disciplinas da taxonomia (`código = nome [apelidos]`). Leia uma vez, antes do primeiro lote.
