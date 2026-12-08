@@ -42,7 +42,7 @@ foreach (["create schema diztudo",
     "create table diztudo.acervo_uso_ia (dia date primary key, pedidos int not null default 0)"] as $sql) $central->execute($sql);
 foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '021_estrutura_editais.sql', '025_incidencia_por_concurso.sql', '028_views_resumo.sql', '030_documentos_e_filas.sql', '031_separacao_das_questoes.sql'] as $m) $aplicar($central, $m);
 $central->execute("update diztudo.questoes_bases set situacao = 'cheia' where id not in ('cebraspe', 'cebraspe_antigas')");
-foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql', 'bancas/005_concurso_e_busca.sql', 'bancas/006_gabarito_preliminar_e_discursivas.sql', 'bancas/007_formato_nivel_modelo.sql', 'bancas/008_gabaritos.sql', 'bancas/009_classificacoes.sql'] as $m) $aplicar($base, $m);
+foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql', 'bancas/005_concurso_e_busca.sql', 'bancas/006_gabarito_preliminar_e_discursivas.sql', 'bancas/007_formato_nivel_modelo.sql', 'bancas/008_gabaritos.sql', 'bancas/009_classificacoes.sql', 'bancas/010_remove_colunas_antigas.sql'] as $m) $aplicar($base, $m);
 
 $conexoes = ['cebraspe' => $a, 'cebraspe_antigas' => $b];
 $registro = fn() => $central->query('select id, bancas, papel, janela_anos, ano_inicio, ano_fim, situacao from diztudo.questoes_bases');
@@ -97,9 +97,7 @@ $qr->gravar(['id' => 4, 'banca' => 'cebraspe', 'evento' => 'E24', 'evento_id' =>
 igual2($a->one("select diztudo.busca('Á crase, é: ÓTIMA!', '[\"Certo\", \"Errado\"]'::jsonb) as b")['b'], 'a crase e otima certo errado', 'busca: texto normalizado pela função da base');
 
 // gabarito preliminar: a resposta provisória é trocada pela do definitivo, e a diferença fica registrada
-// (bancas/008: o código anterior gravava nas colunas antigas; o gatilho de transição leva para gabarito_preliminar)
-$a->execute("update diztudo.questoes_texto t set gabarito = 'B', gabarito_fonte = 'preliminar', gabarito_preliminar = 'B' from diztudo.questoes q
-    where q.id = t.questao_id and q.arquivo_id = 3 and q.numero = 2");
+$ir->definirGabarito('3', [2 => ['gabarito' => 'B', 'gabarito_fonte' => 'preliminar', 'gabarito_preliminar' => 'B']], 'cebraspe');
 $ir->definirGabarito('3', [2 => ['gabarito' => 'X', 'gabarito_fonte' => 'definitivo', 'gabarito_preliminar' => 'B']], 'cebraspe');
 igual2($a->one("select g.resposta, g.fonte, g.preliminar, g.alterada::text as alterada from diztudo.gabarito_vigente g join diztudo.questoes q on q.id = g.questao_id
     where q.arquivo_id = 3 and q.numero = 2"), ['resposta' => 'X', 'fonte' => 'definitivo', 'preliminar' => 'B', 'alterada' => 'true'], 'gabarito: preliminar B, anulada no definitivo (X)');
@@ -114,7 +112,7 @@ try { $a->execute("insert into diztudo.gabarito_definitivo (questao_id, resposta
 catch (\Throwable) { ok(true, 'certo/errado não aceita A'); }
 $a->execute("update diztudo.questoes set tipo = null where arquivo_id = 3 and numero = 1");
 $central->execute("update diztudo.fila_questoes set gabarito_tentado_em = null where arquivo_id = 3");
-$a->execute("update diztudo.questoes_texto t set gabarito = 'C', gabarito_fonte = 'definitivo' from diztudo.questoes q where q.id = t.questao_id and q.arquivo_id = 3 and q.numero = 2");
+$a->query("select diztudo.gravar_gabarito(t.questao_id, 'definitivo', 'C') from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id where q.arquivo_id = 3 and q.numero = 2");
 
 // discursivas: gravação, uma vez por concurso, padrão de resposta ligado pelo número
 $dr = new \DizTudo\Repository\DiscursivasRepository();
@@ -448,6 +446,9 @@ igual2(array_column($a->query("select q.numero, k.fonte from diztudo.classificac
     ['claude:teste', 'claude:agendado', 'teste:modelo'], 'classificação em tabela própria, com a fonte de cada questão (pronta, agendada, IA)');
 try { $a->execute("insert into diztudo.classificacoes (questao_id, disciplina, fonte) select id, 'Português!', 'x' from diztudo.questoes where arquivo_id = 500 and numero = 4 on conflict do nothing"); ok(false, 'código de disciplina fora do formato'); }
 catch (\Throwable) { ok(true, 'código de disciplina fora do formato'); }
+
+try { $a->execute("update diztudo.questoes set concurso_id = concurso_id + 1 where arquivo_id = 500 and numero = 1"); ok(false, 'questão com concurso diferente do caderno'); }
+catch (\Throwable) { ok(true, 'questão com concurso diferente do caderno'); }
 
 // pacote ZIP (migração 043): cada PDF vira um arquivo do acervo com o texto tirado do pacote; repetir não duplica
 $central->execute("create sequence if not exists diztudo.teste_arquivos_seq start 100000");
