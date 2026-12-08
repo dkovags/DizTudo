@@ -118,7 +118,7 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
 // ou sem permissão, como no CageFS do cPanel), passada a janela e mais 30 minutos da hora gravada nela a geração avança e a rodada segue
 // numa trava nova; o processo parado fica sem efeito.
 $geracaoBackup = __DIR__ . '/../acervo_backup_geracao.txt';
-$nomeTrava = fn() => sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'manutencao', 'carregar', 'reabrir-revisao'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : ''))
+$nomeTrava = fn() => sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'manutencao', 'carregar', 'reabrir-revisao', 'reabrir-pacotes'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : ''))
     . ($cmd === 'backup' ? '_g' . (int)@file_get_contents($geracaoBackup) : '') . '.lock';
 $trava = fopen($nomeTrava(), 'c+');
 if (!flock($trava, LOCK_EX | LOCK_NB) && $cmd === 'backup') {
@@ -574,6 +574,13 @@ switch ($cmd) {
                         and not exists (select 1 from unnest(q.problemas) x where x like 'pdfs_no_pacote:%'))
             returning q.situacao) select count(*) as n from up");
         $log('reabrir-revisao: ' . (int)($reab['n'] ?? 0) . ' cadernos de volta para a separação');
+        break;
+    case 'reabrir-pacotes':   // php bin/acervo.php reabrir-pacotes – pacotes ZIP com texto voltam para a separação, que cria uma parte por PDF
+        $reabP = $db->one("with up as (
+            update diztudo.fila_questoes q set situacao = 'pendente', separado_em = null, atualizado_em = now()
+             where q.situacao = 'revisar' and exists (select 1 from unnest(q.problemas) x where x like 'pdfs_no_pacote:%')
+            returning 1) select count(*) as n from up");
+        $log('reabrir-pacotes: ' . (int)($reabP['n'] ?? 0) . ' pacotes de volta para a separação');
         break;
     case 'avaliar-ia':   // php bin/acervo.php avaliar-ia <arquivo_id>... – compara a IA da classificação com as classificações prontas
         if (!is_array($config->get('ia.classificacao')) || empty($config->get('ia.classificacao.chave'))) {

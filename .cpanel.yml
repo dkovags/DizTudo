@@ -62,6 +62,20 @@ deployment:
       echo "Código de saída: $codigo";
       if [ "$codigo" -eq 0 ]; then /bin/mkdir -p "$base-concluido"; fi;
       } >> /home/kovagsco/reabrir-revisao.log 2>&1'
+    # Pacotes ZIP com texto (Quadrix, incluindo a SEE-DF) voltam para a separação, que cria uma parte por PDF. Uma vez só.
+    - >-
+      /bin/sh -c '
+      cd /home/kovagsco/public_html/api/diztudo || exit 1;
+      php_cli=$(command -v php) || exit 1;
+      umask 077;
+      base=/home/kovagsco/reabrir-pacotes;
+      if [ -d "$base-concluido" ]; then exit 0; fi;
+      { echo "--- $(date "+%F %T")";
+      "$php_cli" bin/acervo.php reabrir-pacotes;
+      codigo=$?;
+      echo "Código de saída: $codigo";
+      if [ "$codigo" -eq 0 ]; then /bin/mkdir -p "$base-concluido"; fi;
+      } >> /home/kovagsco/reabrir-pacotes.log 2>&1'
     # Avaliação da IA da classificação (PD0021) contra os 3 cadernos classificados pelo Claude, quando o config tiver o bloco
     # ia.classificacao. Roda a cada deploy até dar certo (no máximo 3 vezes); resultado no log privado. Retirar depois.
     - >-
