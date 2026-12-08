@@ -724,5 +724,20 @@ igual([mb_strlen($trecho[1] ?? ''), str_contains($pedidoLongo,'Comando do bloco'
     str_starts_with($trecho[1] ?? '','Abertura'),str_ends_with($trecho[1] ?? '','Assinale a alternativa correta.')],
     [700,true,true,true], 'pedido para enunciado longo preserva contexto, início e comando final');
 
+// classificação local (sem IA): termos, títulos de seção e folha mais provável
+use DizTudo\Domain\RegrasClassificacaoLocal as CL;
+igual(CL::termos('A Lei nº 8.112/1990 e os servidores públicos'), ['8112', '1990', 'servid', 'public'], 'classificação local: termos com número de lei e radicais');
+$recT = CL::reconhecedor(['por' => ['nome' => 'Língua Portuguesa', 'apelidos' => ['portugues']], 'leg' => ['nome' => 'Legislação específica do órgão', 'apelidos' => ['legislacao']],
+    'rad' => ['nome' => 'Radiologia e Ciências Radiológicas', 'apelidos' => []], 'pen' => ['nome' => 'Direito Penal', 'apelidos' => []]], []);
+igual([CL::disciplinaDoTitulo('Língua Portuguesa', $recT), CL::disciplinaDoTitulo('Legislação EBSERH', $recT), CL::disciplinaDoTitulo('radiologia e diagnostico por imagem', $recT)],
+    ['por', 'leg', 'rad'], 'classificação local: títulos de seção');
+$cadT = "CONHECIMENTOS BÁSICOS\n\nLíngua Portuguesa\n\n1\n\nAssinale a frase com crase correta.\n\n2\n\nIndique a voz passiva.\n\nCONHECIMENTOS ESPECÍFICOS\n\n3\n\nSobre a dose de radiação ionizante.\n";
+igual(CL::secoes($cadT, [['n' => 1, 'texto' => 'Assinale a frase com crase correta.'], ['n' => 2, 'texto' => 'Indique a voz passiva.'], ['n' => 3, 'texto' => 'Sobre a dose de radiação ionizante.']], $recT, 'tecnico-em-radiologia.pdf'),
+    [1 => 'por', 2 => 'por', 3 => 'rad'], 'classificação local: seções do caderno (específicos = disciplina do cargo)');
+$idxT = CL::indice([['disciplina' => 'por', 'codigo' => 'p09', 'nome' => 'Crase', 'pai' => null, 'elegivel' => false], ['disciplina' => 'por', 'codigo' => 'p09s01', 'nome' => 'Ocorrência da crase', 'pai' => 'p09', 'elegivel' => true],
+    ['disciplina' => 'por', 'codigo' => 'p12s03', 'nome' => 'Voz ativa e passiva', 'pai' => null, 'elegivel' => true], ['disciplina' => 'rad', 'codigo' => 'r1', 'nome' => 'Efeitos biológicos da radiação ionizante', 'pai' => null, 'elegivel' => true]]);
+$rT = CL::classificarCaderno([['n' => 1, 'texto' => 'Assinale a frase com crase correta.'], ['n' => 2, 'texto' => 'Indique a voz passiva.']], $idxT, [], [], [1 => 'por', 2 => 'por']);
+igual([$rT[1]['assunto'], $rT[2]['assunto']], ['p09s01', 'p12s03'], 'classificação local: folha mais provável dentro da disciplina da seção');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);
