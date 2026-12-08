@@ -341,5 +341,26 @@ igual2(array_map('strval', array_column($qr->cadernos(1, '3'), 'id')), ['3'],
     'seleção por arquivo encontra somente o caderno pedido mesmo quando há outro mais recente');
 igual2($qr->cadernos(1, '123456789'), [], 'arquivo ausente não aciona outro caderno da fila');
 
+// limite da IA: repete com a espera pedida (por minuto/sobrecarga) e não repete a cota diária
+$iaLimite = new class implements \DizTudo\Infra\Ia\Modelo {
+    public int $n = 0; public bool $diaria = false;
+    public function enviar(string $prompt): array {
+        if (++$this->n < 3) throw new \DizTudo\Infra\Ia\ErroIa('limite', true, 1, $this->diaria);
+        return ['texto' => 'ok', 'entrada' => 1, 'saida' => 1];
+    }
+};
+$esperas = [];
+$svcLim = new \DizTudo\Application\ClassificacaoService($qr, new \DizTudo\Repository\AcervoRepository($central), $iaLimite, 400, null, null, null,
+    function (int $s) use (&$esperas) { $esperas[] = $s; });
+$enviarLim = new \ReflectionMethod($svcLim, 'enviar');
+$rLim = ['pedidos' => 0];
+$argsLim = ['pedido', &$rLim, fn() => null, time(), 400];
+$respLim = $enviarLim->invokeArgs($svcLim, $argsLim);
+igual2([$respLim['texto'], $iaLimite->n, $rLim['pedidos'], $esperas], ['ok', 3, 3, [1, 1]], 'limite por minuto: espera e tenta de novo até 3 vezes');
+$iaLimite->n = 0; $iaLimite->diaria = true; $esperas = []; $rLim = ['pedidos' => 0];
+$argsLim = ['pedido', &$rLim, fn() => null, time(), 400];
+try { $enviarLim->invokeArgs($svcLim, $argsLim); ok(false, 'cota diária deveria lançar'); }
+catch (\DizTudo\Infra\Ia\ErroIa $e) { igual2([$iaLimite->n, $rLim['pedidos'], $esperas], [1, 1, []], 'cota diária: não repete'); }
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de integração passaram\n";
 exit($falhas ? 1 : 0);

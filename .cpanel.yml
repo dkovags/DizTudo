@@ -9,17 +9,26 @@ deployment:
     - /bin/cp backend/.htaccess $DEPLOYPATH
     - /bin/cp backend/config/config.example.php ${DEPLOYPATH}config/
     - /bin/sh -c "echo $(git rev-parse --short HEAD) $(date '+%F %T') > ${DEPLOYPATH}versao.txt"
-    # Piloto autorizado do caderno 74687. A pasta privada impede repetição em outros deploys.
+    # Piloto autorizado do caderno 74687 (PD0021). Roda a cada deploy até dar certo, no máximo 5 tentativas no total;
+    # cada tentativa acrescenta ao log privado a resposta detalhada da IA (HTTP, cota estourada, espera pedida).
+    # Depois do sucesso, o marcador "concluido" impede repetição. Retirar esta etapa quando o piloto for conferido.
     - >-
       /bin/sh -c '
       cd /home/kovagsco/public_html/api/diztudo || exit 1;
       php_cli=$(command -v php) || { echo "Piloto FGV: PHP CLI indisponível" >&2; exit 1; };
       "$php_cli" -r "exit(PHP_SAPI === \"cli\" ? 0 : 1);" || exit 1;
       umask 077;
-      marcador=/home/kovagsco/piloto-fgv-74687-executado;
-      if [ -d "$marcador" ]; then exit 0; fi;
-      /bin/mkdir "$marcador" || { [ -d "$marcador" ] && exit 0; exit 1; };
-      { "$php_cli" bin/acervo.php piloto-fgv 74687;
+      base=/home/kovagsco/piloto-fgv-74687;
+      if [ -d "$base-concluido" ]; then exit 0; fi;
+      n=$(cat "$base-tentativas" 2>/dev/null || echo 1);
+      case "$n" in ""|*[!0-9]*) n=1;; esac;
+      if [ "$n" -ge 5 ]; then exit 0; fi;
+      /bin/mkdir "$base-trava" 2>/dev/null || exit 0;
+      n=$((n + 1)); echo "$n" > "$base-tentativas";
+      { echo "--- tentativa $n em $(date "+%F %T")";
+      "$php_cli" bin/acervo.php piloto-fgv 74687;
       codigo=$?;
       echo "Código de saída do piloto: $codigo";
-      } > /home/kovagsco/piloto-fgv-74687.log 2>&1'
+      if [ "$codigo" -eq 0 ]; then /bin/mkdir -p "$base-concluido"; fi;
+      } >> /home/kovagsco/piloto-fgv-74687.log 2>&1;
+      /bin/rmdir "$base-trava"'

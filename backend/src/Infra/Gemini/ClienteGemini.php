@@ -40,12 +40,42 @@ final class ClienteGemini implements Modelo
         $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         curl_close($ch);
         $j = is_string($resp) ? json_decode($resp, true) : null;
-        if ($status === 429 || $status === 503) throw new ErroIa('A IA atingiu o limite gratuito do momento; tente de novo em instantes.', true);
+        if ($status === 429 || $status === 503) throw self::erroLimite($status, $j);
         if ($status !== 200 || !is_array($j)) {
             $msg = is_array($j) ? (string)($j['error']['message'] ?? '') : '';
             throw new ErroIa('A IA não respondeu (' . $status . ')' . ($msg !== '' ? ': ' . mb_substr($msg, 0, 200) : '') . '.');
         }
         return self::lerResposta($j);
+    }
+
+    /**
+     * Erro de limite (429) ou sobrecarga (503) com o que o Google informou: status, cota estourada e espera pedida.
+     * Sem isso não dá para saber se é o limite por minuto, o diário ou o modelo sobrecarregado.
+     */
+    public static function erroLimite(int $status, ?array $j): ErroIa
+    {
+        $e = is_array($j['error'] ?? null) ? $j['error'] : [];
+        $cotas = [];
+        $espera = null;
+        foreach ((array)($e['details'] ?? []) as $d) {
+            if (!is_array($d)) continue;
+            $tipo = (string)($d['@type'] ?? '');
+            if (str_ends_with($tipo, 'QuotaFailure')) {
+                foreach ((array)($d['violations'] ?? []) as $v) {
+                    if (is_array($v) && !empty($v['quotaId'])) $cotas[] = (string)$v['quotaId'];
+                }
+            } elseif (str_ends_with($tipo, 'RetryInfo') && preg_match('/^(\d+(?:\.\d+)?)s$/', (string)($d['retryDelay'] ?? ''), $m)) {
+                $espera = (int)ceil((float)$m[1]);
+            }
+        }
+        $diaria = (bool)array_filter($cotas, fn($c) => stripos($c, 'PerDay') !== false);
+        $partes = ['HTTP ' . $status . (!empty($e['status']) ? ' ' . $e['status'] : '')];
+        if ($cotas) $partes[] = 'cota ' . implode(', ', array_unique($cotas));
+        if ($espera !== null) $partes[] = "pede esperar {$espera} s";
+        $msg = trim((string)($e['message'] ?? ''));
+        $texto = ($status === 503 ? 'A IA está sobrecarregada' : ($diaria ? 'A IA atingiu a cota diária gratuita' : 'A IA atingiu o limite gratuito do momento'))
+            . ' (' . implode('; ', $partes) . ')' . ($msg !== '' ? ': ' . mb_substr(preg_replace('/\s+/', ' ', $msg), 0, 240) : '') . '.';
+        return new ErroIa($texto, true, $espera, $diaria);
     }
 
     /** @return array{texto:string, entrada:int, saida:int} */

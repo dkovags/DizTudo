@@ -100,6 +100,16 @@ $g = ClienteGemini::lerResposta(['candidates' => [['content' => ['parts' => [['t
     'usageMetadata' => ['promptTokenCount' => 12, 'candidatesTokenCount' => 7]]);
 igual($g, ['texto' => '{"a":1}', 'entrada' => 12, 'saida' => 7], 'Gemini: junta as partes e ignora o raciocínio');
 lanca(fn() => ClienteGemini::lerResposta(['candidates' => [['finishReason' => 'SAFETY']]]), ErroIa::class, 'Gemini: resposta bloqueada vira erro');
+$e = ClienteGemini::erroLimite(429, ['error' => ['code' => 429, 'status' => 'RESOURCE_EXHAUSTED', 'message' => 'You exceeded your current quota.',
+    'details' => [['@type' => 'type.googleapis.com/google.rpc.QuotaFailure', 'violations' => [['quotaId' => 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier']]],
+        ['@type' => 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay' => '37.4s']]]]);
+confere($e->sobrecarga && $e->esperarSegundos === 38 && !$e->diaria, 'Gemini 429 por minuto: espera pedida e não diária', $e->getMessage());
+confere(str_contains($e->getMessage(), 'HTTP 429 RESOURCE_EXHAUSTED') && str_contains($e->getMessage(), 'PerMinute'), 'Gemini 429: mensagem traz status e cota', $e->getMessage());
+$e = ClienteGemini::erroLimite(429, ['error' => ['status' => 'RESOURCE_EXHAUSTED', 'details' => [['@type' => 'type.googleapis.com/google.rpc.QuotaFailure',
+    'violations' => [['quotaId' => 'GenerateRequestsPerDayPerProjectPerModel-FreeTier']]]]]]);
+confere($e->diaria && $e->esperarSegundos === null && str_contains($e->getMessage(), 'cota diária'), 'Gemini 429 diário: marcado como diário', $e->getMessage());
+$e = ClienteGemini::erroLimite(503, null);
+confere($e->sobrecarga && !$e->diaria && str_contains($e->getMessage(), 'sobrecarregada (HTTP 503)'), 'Gemini 503 sem corpo: sobrecarga', $e->getMessage());
 
 // ------------------------------------------------------------------ acervo
 foreach ([

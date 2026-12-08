@@ -27,6 +27,7 @@ final class ClassificacaoService
         private readonly ?ItensRepository $itens = null,
         private readonly ?BasesQuestoes $bases = null,
         private readonly ?string $modeloIa = null,   // provedor:modelo, gravado em cadernos.modelo_ia
+        private readonly ?\Closure $dormir = null,   // espera entre tentativas (nos testes, sem esperar de verdade)
     ) {
     }
 
@@ -71,9 +72,7 @@ final class ClassificacaoService
                 foreach (array_chunk($faltam, RegrasQuestoes::POR_PEDIDO) as $grupo) {
                     if ($this->questoes->pedidosHoje() >= $this->limiteDiario) { $r['motivo'] = 'limite diário'; return $this->fechar($r); }
                     $qs = array_map(fn($k) => $lista[$k], $grupo);
-                    $this->questoes->contarPedido();
-                    $r['pedidos']++;
-                    $resp = $this->ia->enviar(RegrasQuestoes::prompt((string)$c['banca'], $qs, $provaveis));
+                    $resp = $this->enviar(RegrasQuestoes::prompt((string)$c['banca'], $qs, $provaveis), $r, $log, $inicio, $limiteSegundos);
                     $cls = RegrasQuestoes::lerClassificacao(RegrasQuestoes::json($resp['texto']), array_column($qs, 'n'));
                     if (count($cls) < count($qs) * 0.6) throw new \RuntimeException('a IA classificou só ' . count($cls) . ' de ' . count($qs));
                     // Se o edital faltar ou o caderno cobrir outras disciplinas, detalha em uma segunda fase.
@@ -90,9 +89,7 @@ final class ClassificacaoService
                             $r['motivo'] = 'limite diário';
                             return $this->fechar($r);
                         }
-                        $this->questoes->contarPedido();
-                        $r['pedidos']++;
-                        $resp = $this->ia->enviar(RegrasQuestoes::prompt((string)$c['banca'], $itens, [$disciplina]));
+                        $resp = $this->enviar(RegrasQuestoes::prompt((string)$c['banca'], $itens, [$disciplina]), $r, $log, $inicio, $limiteSegundos);
                         $folhas = RegrasQuestoes::lerClassificacao(RegrasQuestoes::json($resp['texto']), array_column($itens, 'n'));
                         foreach ($folhas as $numero => $folha) {
                             if ($folha['assunto'] !== null && $folha['disciplina'] === $disciplina) $cls[$numero] = $folha;
@@ -140,6 +137,27 @@ final class ClassificacaoService
     }
 
     /** No fim da rodada: atualiza as views materializadas de resumo, se algum caderno foi gravado. */
+    /**
+     * Um pedido à IA. Em limite por minuto ou sobrecarga, espera o que o provedor pediu (20 s se não disse, até 65 s) e tenta
+     * mais duas vezes, dentro do tempo da rodada. Cota diária estourada não é repetida: só amanhã.
+     * @return array{texto:string, entrada:int, saida:int}
+     */
+    private function enviar(string $prompt, array &$r, callable $log, int $inicio, int $limiteSegundos): array
+    {
+        for ($tentativa = 1; ; $tentativa++) {
+            $this->questoes->contarPedido();
+            $r['pedidos']++;
+            try {
+                return $this->ia->enviar($prompt);
+            } catch (ErroIa $e) {
+                $espera = $e->esperarSegundos ?? 20;
+                if (!$e->sobrecarga || $e->diaria || $tentativa >= 3 || $espera > 65 || time() - $inicio + $espera > $limiteSegundos) throw $e;
+                $log('questões: ' . $e->getMessage() . " Nova tentativa em $espera s.");
+                $this->dormir ? ($this->dormir)($espera) : sleep($espera);
+            }
+        }
+    }
+
     private function fechar(array $r): array
     {
         if ($r['cadernos'] > 0) {
