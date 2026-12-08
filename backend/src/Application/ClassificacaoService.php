@@ -117,6 +117,9 @@ final class ClassificacaoService
         $formato = null;
         $lista = $texto === null ? [] : RegrasQuestoes::separar((string)$c['banca'], $texto, $formato);
         $c['formato'] = $formato;
+        // quarentena por questão: as defeituosas (alternativas faltando, tipo minoritário, antes de um buraco) ficam de fora
+        $seguradas = array_flip(\DizTudo\Domain\RegrasIntegridade::defeituosas($lista));
+        if ($seguradas) $lista = array_values(array_filter($lista, fn($q) => !isset($seguradas[(int)$q['n']])));
         if (count($lista) < RegrasQuestoes::MIN_QUESTOES) {
             $this->questoes->marcar($id, 'sem_questoes');
             $log("questões: caderno $id sem questões reconhecíveis (" . count($lista) . ')');

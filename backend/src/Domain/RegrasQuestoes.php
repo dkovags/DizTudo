@@ -236,7 +236,87 @@ final class RegrasQuestoes
             $nota = [$comAlt, count($seq)];
             if ($nota > $melhorNota) { $melhor = $seq; $melhorNota = $nota; }
         }
+        // Questões fora da ordem do texto (duas colunas extraídas 16, 20, 21, 17, 18, 19...) quebram a sequência acima no
+        // primeiro número trocado. A alternativa: a maior faixa de números consecutivos em que cada número tem um
+        // candidato seguido de alternativas antes do próximo candidato, na ordem em que aparecem no texto. Fica com ela
+        // só se der mais questões com alternativas.
+        // o bloco de cada candidato vai até o próximo candidato de número um pouco maior (n+1 a n+5): números soltos de
+        // fórmulas e figuras no meio da questão não cortam as alternativas
+        $proximo = function (int $i) use ($cand): ?int {
+            for ($j = $i + 1, $n = count($cand); $j < $n; $j++) {
+                if ($cand[$j][0] > $cand[$i][0] && $cand[$j][0] <= $cand[$i][0] + 5) return $j;
+            }
+            return null;
+        };
+        $faixa = self::faixaComAlternativas($cand, fn(int $i) => $temAlt($i, $proximo($i)));
+        if (count($faixa) > $melhorNota[0]) {
+            $comAlt = 0;
+            foreach ($faixa as $k => $idx) if ($temAlt($idx, $faixa[$k + 1] ?? null)) $comAlt++;
+            if ($comAlt > $melhorNota[0]) return $faixa;
+        }
         return $melhor;
+    }
+
+    /**
+     * Maior faixa de números consecutivos (n, n+1...) com, para cada número, o primeiro candidato que tem alternativas
+     * logo depois, sem exigir que estejam em ordem no texto. Devolve os índices dos candidatos na ordem do texto.
+     * @param list<array{0:int,1:int,2:int}> $cand
+     * @param \Closure(int): bool $temAlt
+     * @return list<int>
+     */
+    private static function faixaComAlternativas(array $cand, \Closure $temAlt): array
+    {
+        // candidatos com alternativas de cada número; com mais de um (instruções numeradas da capa com "a) b)", números
+        // dentro de fórmulas), fica o mais perto, na ordem do texto, do número vizinho já escolhido
+        $todos = [];
+        foreach ($cand as $i => [$numero]) {
+            if ($numero >= 1 && $numero <= 200 && $temAlt($i)) $todos[$numero][] = $i;
+        }
+        $primeiro = [];
+        foreach ($todos as $numero => $lista) if (count($lista) === 1) $primeiro[$numero] = $lista[0];
+        foreach ([false, true] as $volta) {
+            $nums = array_keys($todos);
+            sort($nums);
+            if ($volta) $nums = array_reverse($nums);
+            foreach ($nums as $numero) {
+                if (isset($primeiro[$numero])) continue;
+                $depois = isset($primeiro[$numero - 1]);   // vizinho anterior: no empate, o candidato que vem depois dele
+                $viz = $primeiro[$numero - 1] ?? $primeiro[$numero + 1] ?? null;
+                if ($viz === null) { if ($volta) $primeiro[$numero] = $todos[$numero][0]; continue; }
+                $nota = fn(int $i) => [abs($i - $viz), ($i > $viz) === $depois ? 0 : 1];
+                $melhorI = $todos[$numero][0];
+                foreach ($todos[$numero] as $i) if ($nota($i) < $nota($melhorI)) $melhorI = $i;
+                $primeiro[$numero] = $melhorI;
+            }
+        }
+        // faixa: começa num número com alternativas e segue enquanto o próximo com alternativas estiver a até 3 números
+        // de distância (questões de fórmula perdem as alternativas na extração); vale o total com alternativas
+        $melhor = [];
+        $melhorNota = 0;
+        foreach (array_keys($primeiro) as $ini) {
+            if (isset($primeiro[$ini - 1])) continue;
+            $nums = [$ini];
+            $ult = $ini;
+            for ($k = $ini + 1; $k <= $ult + 4 && $k <= 200; $k++) {
+                if (isset($primeiro[$k])) { $nums[] = $k; $ult = $k; }
+            }
+            $nota = count($nums);
+            if ($nota > $melhorNota || ($nota === $melhorNota && $ini === 1)) { $melhor = $nums; $melhorNota = $nota; }
+        }
+        if (!$melhor) return [];
+        // os números que faltam no meio entram pelo primeiro candidato com o número depois do anterior (sem alternativas,
+        // a questão cai na quarentena); sem candidato, fica o buraco
+        $usados = array_flip(array_map(fn($n) => $primeiro[$n], $melhor));
+        $idx = [];
+        $antes = -1;
+        for ($k = $melhor[0]; $k <= end($melhor); $k++) {
+            if (isset($primeiro[$k])) { $idx[] = $antes = $primeiro[$k]; continue; }
+            foreach ($cand as $i => [$numero]) {
+                if ($numero === $k && $i > $antes && !isset($usados[$i])) { $idx[] = $antes = $i; $usados[$i] = true; break; }
+            }
+        }
+        sort($idx);
+        return $idx;
     }
 
     public const NIVEIS = ['fundamental', 'medio', 'superior'];

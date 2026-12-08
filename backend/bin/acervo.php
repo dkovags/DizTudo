@@ -118,7 +118,7 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
 // ou sem permissão, como no CageFS do cPanel), passada a janela e mais 30 minutos da hora gravada nela a geração avança e a rodada segue
 // numa trava nova; o processo parado fica sem efeito.
 $geracaoBackup = __DIR__ . '/../acervo_backup_geracao.txt';
-$nomeTrava = fn() => sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'manutencao', 'carregar'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : ''))
+$nomeTrava = fn() => sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'manutencao', 'carregar', 'reabrir-revisao'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : ''))
     . ($cmd === 'backup' ? '_g' . (int)@file_get_contents($geracaoBackup) : '') . '.lock';
 $trava = fopen($nomeTrava(), 'c+');
 if (!flock($trava, LOCK_EX | LOCK_NB) && $cmd === 'backup') {
@@ -563,6 +563,15 @@ switch ($cmd) {
         $marcaVazia = __DIR__ . '/../acervo_carga_vazia.txt';
         if ($rCarga['motivo'] === 'fila vazia' && $rCarga['cadernos'] === 0 && $rProntas['cadernos'] === 0) @file_put_contents($marcaVazia, date('c'));
         elseif (is_file($marcaVazia)) @unlink($marcaVazia);
+        break;
+    case 'reabrir-revisao':   // php bin/acervo.php reabrir-revisao – cadernos em revisão ou sem questões voltam para a separação (regras novas)
+        // pacotes ZIP (Quadrix) ficam: precisam ser desmembrados antes. A separação da manutenção pega os pendentes aos poucos.
+        $reab = $db->one("with up as (
+            update diztudo.fila_questoes q set situacao = 'pendente', separado_em = null, atualizado_em = now()
+             where q.situacao in ('revisar', 'sem_questoes')
+               and not exists (select 1 from unnest(q.problemas) x where x like 'pacote%')
+            returning q.situacao) select count(*) as n from up");
+        $log('reabrir-revisao: ' . (int)($reab['n'] ?? 0) . ' cadernos de volta para a separação');
         break;
     case 'avaliar-ia':   // php bin/acervo.php avaliar-ia <arquivo_id>... – compara a IA da classificação com as classificações prontas
         if (!is_array($config->get('ia.classificacao')) || empty($config->get('ia.classificacao.chave'))) {

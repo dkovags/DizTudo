@@ -64,7 +64,9 @@ final class SeparacaoService
                 $comGabarito = $gabarito === null ? null : count(array_intersect_key($gabarito, array_flip(array_column($lista, 'n'))));
                 $conf = RegrasQuestoes::conferir($lista, (string)$formato, $comGabarito);
                 $integridade = RegrasIntegridade::conferir($lista, $gabarito);
-                $situacao = ($conf['bloqueia'] || $integridade['bloqueia']) ? 'revisar' : 'separado';
+                // quarentena por questão (08/12/2026): as defeituosas ficam de fora na carga; o caderno só vai para revisão
+                // nos casos graves de RegrasIntegridade (os problemas de RegrasQuestoes::conferir ficam só anotados)
+                $situacao = $integridade['bloqueia'] ? 'revisar' : 'separado';
                 $problemas = array_values(array_unique(array_merge($conf['problemas'], $integridade['problemas'])));
                 $this->fila->registrar($id, $situacao, $formato, $nivel, count($lista), $problemas, $comGabarito);
                 $r[$situacao === 'separado' ? 'separados' : 'revisar']++;
