@@ -578,7 +578,8 @@ switch ($cmd) {
     case 'reabrir-pacotes':   // php bin/acervo.php reabrir-pacotes – pacotes ZIP com texto voltam para a separação, que cria uma parte por PDF
         $reabP = $db->one("with up as (
             update diztudo.fila_questoes q set situacao = 'pendente', separado_em = null, atualizado_em = now()
-             where q.situacao = 'revisar' and exists (select 1 from unnest(q.problemas) x where x like 'pdfs_no_pacote:%')
+             -- todos os pacotes em revisão: 230 foram marcados quando o texto ainda não era lido (hoje está no armazenamento)
+             where q.situacao = 'revisar' and exists (select 1 from unnest(q.problemas) x where x like 'pacote%')
             returning 1) select count(*) as n from up");
         $log('reabrir-pacotes: ' . (int)($reabP['n'] ?? 0) . ' pacotes de volta para a separação');
         break;
