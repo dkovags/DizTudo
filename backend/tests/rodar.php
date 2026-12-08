@@ -180,6 +180,49 @@ confere(RegrasAcervo::urlPermitida($cIades[4]['url']) && !RegrasAcervo::urlPermi
 igual([RegrasAcervo::aceitaDoOficial('iades', 2019), RegrasAcervo::aceitaDoOficial('iades', 2020), RegrasAcervo::aceitaDoOficial('iades', null),
     RegrasAcervo::aceitaDoAgregador('iades', 2019), RegrasAcervo::aceitaDoAgregador('iades', 2020)], [false, true, true, true, false],
     'IADES: site oficial de 2020 em diante e agregador até 2019, sem repetir concursos');
+// FCC: listas do site (dois links por concurso: órgão e cargos), página do concurso com os PDFs atrás do leitor de acessibilidade
+igual(\DizTudo\Infra\Fcc\ClienteFcc::lerLista('<table><tr><td><a href="https://www.concursosfcc.com.br/concursos/abgfg126/index.html">ABGF - Agência Brasileira Gestora</a></td>'
+    . '<td><a href="https://www.concursosfcc.com.br/concursos/abgfg126/index.html">Diversos Cargos</a></td></tr>'
+    . '<tr><td><a href="/concursos/dpepb126/index.html">Defensoria Pública da Paraíba</a></td><td><a href="/concursos/dpepb126/index.html">Defensor Público</a></td></tr>'
+    . '<tr><td><a href="https://www.concursosfcc.com.br/concursoAndamento.html">Em andamento</a></td></tr></table>'),
+    ['abgfg126' => 'ABGF - Agência Brasileira Gestora', 'dpepb126' => 'Defensoria Pública da Paraíba – Defensor Público'], 'FCC: lista de concursos');
+igual([\DizTudo\Infra\Fcc\ClienteFcc::ano('semef125'), \DizTudo\Infra\Fcc\ClienteFcc::ano('banes226'), \DizTudo\Infra\Fcc\ClienteFcc::ano('trt4r125'),
+    \DizTudo\Infra\Fcc\ClienteFcc::ano('pmmaa3n8'), \DizTudo\Infra\Fcc\ClienteFcc::ano('tjuba122')], [2025, 2026, 2025, null, 2022], 'FCC: ano pelo código do concurso');
+$leitor = 'https://www.concursosfcc.com.br/rybena/web/index.html?file=https://www.concursosfcc.com.br/concursos/semef125/';
+$link = fn(string $arq, string $texto) => '<div class="campoLinkArquivo"><a href="' . $leitor . $arq . '" rel="nofollow"><div class="linkArquivoImagem"><img alt="x"></div>'
+    . '<div class="linkArquivoTexto"> ' . $texto . ' </div></a></div>';
+$cFcc = \DizTudo\Infra\Fcc\ClienteFcc::lerConcurso('<div>'
+    . $link('semef125_edital_de_abertura_atualizado_20_07_26_-_ultima_versao.pdf', 'Edital nº 01/2026 - de Abertura de Inscrições')
+    . $link('edital_n0_02_retificacao.pdf', 'Edital nº 02/2026 - De Retificação')
+    . $link('semef125_edital_n0_03_2026__convocacao_1a_fase_-_objetivas_e_retificacao.pdf', 'Edital nº 03/2026 - De Convocação para a 1ª Fase - Provas Objetivas e Retificação')
+    . $link('edital_n0_04_2026__resultado_preliminar_da_1a_fase_provas_objetivas_.pdf', 'Edital nº 04/2026 - De Resultado Preliminar 1ª Fase - Provas Objetivas')
+    . $link('semef125_relatorio_alteracoes_gabaritos_atribuicao_questoes.pdf', 'Alteração de Gabarito e Atribuição de Questões')
+    . $link('edital_dos_gabaritos_prova_objetiva.pdf', 'Edital nº 06/2026 - De Divulgação dos Gabaritos')
+    . $link('tjba_lista_de_result_preliminar_objetiva.pdf', 'Lista de Habilitados na Prova Objetiva')
+    . $link('semef125_estatistica_geral.pdf', 'Estatística Geral')
+    . '<a href="https://www.concursosfcc.com.br/concursos/semef125/result/1/index.html">Resultado</a>'
+    . '<a href="https://www.concursosfcc.com.br/concursos/semef125/caderno_prova_objetiva_tipo_001.pdf">Caderno de Prova Objetiva - Tipo 001</a>'
+    . '<a href="https://outro.site/concursos/semef125/x.pdf">fora</a></div>');
+igual(array_column($cFcc, 'tipo', 'nome_arquivo'), [
+    'semef125_edital_de_abertura_atualizado_20_07_26_-_ultima_versao.pdf' => 'edital_abertura', 'edital_n0_02_retificacao.pdf' => 'edital_retificacao',
+    'semef125_edital_n0_03_2026__convocacao_1a_fase_-_objetivas_e_retificacao.pdf' => 'edital_outro',
+    'edital_n0_04_2026__resultado_preliminar_da_1a_fase_provas_objetivas_.pdf' => 'edital_outro',
+    'semef125_relatorio_alteracoes_gabaritos_atribuicao_questoes.pdf' => 'outro', 'edital_dos_gabaritos_prova_objetiva.pdf' => 'gabarito_preliminar',
+    'tjba_lista_de_result_preliminar_objetiva.pdf' => 'edital_outro', 'semef125_estatistica_geral.pdf' => 'edital_outro',
+    'caderno_prova_objetiva_tipo_001.pdf' => 'prova_objetiva'], 'FCC: tipo de cada arquivo (rótulo e nome do arquivo)');
+igual([$cFcc[1]['url'], $cFcc[1]['rotulo']], ['https://www.concursosfcc.com.br/concursos/semef125/edital_n0_02_retificacao.pdf', 'Edital nº 02/2026 - De Retificação'],
+    'FCC: endereço do PDF tirado do leitor de acessibilidade e rótulo do link');
+igual([RegrasAcervo::tipoFcc('Edital nº 01/2023 de Abertura de Inscrições', 'edital_n0_01-2023-abertura_das_inscricoes_concurso_publico_de_provas_e_titulos.pdf'),
+    RegrasAcervo::tipoFcc('Edital nº 01/2026 de Abertura de Inscrições (Retificado) - Banestes'), RegrasAcervo::tipoFcc('Gabarito Definitivo - Prova Objetiva'),
+    RegrasAcervo::tipoFcc('Espelho Avaliação de Títulos'), RegrasAcervo::tipoFcc('Regras de Material de Consulta - Provas Discursivas'),
+    RegrasAcervo::tipoFcc('Edital nº 05/2026 - De Convocação para as Provas', 'abgfg126_edital_n0_05_concovacao_provas_objetiva_e_discursiva.pdf'),
+    RegrasAcervo::tipoFcc('Edital nº 06/2026 - Divulgação das Provas e Gabaritos', 'edital_n0_6_divulgacao_dos_gabaritos__4_.pdf')],
+    ['edital_abertura', 'edital_retificacao', 'gabarito_definitivo', 'edital_outro', 'edital_outro', 'edital_outro', 'edital_outro'], 'FCC: casos de borda do tipo');
+confere(RegrasAcervo::urlPermitida('https://www.concursosfcc.com.br/concursos/semef125/a.pdf') && !RegrasAcervo::urlPermitida('https://www.concursosfcc.com.br/concursos/semef125/index.html')
+    && !RegrasAcervo::urlPermitida('http://www.concursosfcc.com.br/concursos/semef125/a.pdf') && !RegrasAcervo::urlPermitida('https://www.concursosfcc.com.br/portal_candidato/a.pdf'),
+    'FCC: só os PDFs das páginas de concurso, em https');
+igual([RegrasAcervo::aceitaDoOficial('fcc', 2019), RegrasAcervo::aceitaDoOficial('fcc', 2020), RegrasAcervo::aceitaDoAgregador('fcc', 2024)], [false, true, true],
+    'FCC: site oficial de 2020 em diante e agregador sem corte (as provas só vêm dele)');
 // IBGP: seções da página do concurso e links de arquivo (diretos ou pelo rest/...?file=)
 $cIbgp = \DizTudo\Infra\Ibgp\ClienteIbgp::lerConcurso('<div><a href="#collapseTwo">EDITAL</a>'
     . '<div><div><span>09/10/2024 EDITAL CONCURSO PBH ATIVOS</span><a href="rest/concurso/download/edital/15369/?file=site/anexos/495/00 - EDITAL CONCURSO PBH ATIVOS.pdf"></a></div></div>'

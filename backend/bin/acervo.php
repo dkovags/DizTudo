@@ -9,7 +9,8 @@ declare(strict_types=1);
 //                                          várias separadas por vírgula, como vunesp,funrio,consulplan), só elas, com
 //                                          trava própria: uma tarefa agendada por banca (ou grupo) roda em paralelo
 //   Bancas: cebraspe pelo site oficial (2015 em diante) e pelo Estude Grátis (até 2014); fgv e quadrix pelos sites oficiais;
-//   iades, ibgp, aocp e fundatec pelos sites oficiais (2020 em diante) e pelo Estude Grátis (até 2019); fcc, vunesp,
+//   iades, ibgp, aocp e fundatec pelos sites oficiais (2020 em diante) e pelo Estude Grátis (até 2019); fcc pelo site
+//   oficial (concursos de 2020 em diante, sem os cadernos) e pelo Estude Grátis (as provas, sem corte de ano); vunesp,
 //   funrio, consulplan, idecan e ufg pelo Estude Grátis; cesgranrio e ibfc pelos
 //   portais oficiais (concursos de 2023 em diante) e pelo Estude Grátis (os anteriores).
 //   php bin/acervo.php backup [segundos] – copia para o Google Drive os PDFs ainda sem cópia (o Dropbox só com
@@ -44,6 +45,7 @@ use DizTudo\Infra\Cesgranrio\ClienteCesgranrio;
 use DizTudo\Infra\Fgv\ClienteFgv;
 use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
 use DizTudo\Infra\Ibfc\ClienteIbfc;
+use DizTudo\Infra\Fcc\ClienteFcc;
 use DizTudo\Infra\Iades\ClienteIades;
 use DizTudo\Infra\Ibgp\ClienteIbgp;
 use DizTudo\Infra\Aocp\ClienteAocp;
@@ -276,7 +278,7 @@ $estruturaEditais = fn() => new \DizTudo\Application\EstruturaEditaisService(new
     (int)$config->get('ia.editais_diaria', 60), fn() => (new QuestoesRepository($db, $basesQ))->contarPedido());
 $separacao = fn() => new \DizTudo\Application\SeparacaoService(new \DizTudo\Repository\SeparacaoRepository($db), $repo, new ItensRepository($db, $basesQ));
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
-    cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc(), oficiais: ['iades' => new ClienteIades(), 'ibgp' => new ClienteIbgp(), 'aocp' => new ClienteAocp(), 'fundatec' => new ClienteFundatec()]);
+    cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc(), oficiais: ['fcc' => new ClienteFcc(), 'iades' => new ClienteIades(), 'ibgp' => new ClienteIbgp(), 'aocp' => new ClienteAocp(), 'fundatec' => new ClienteFundatec()]);
 $marca = __DIR__ . '/../acervo_catalogo.txt';
 @file_put_contents(__DIR__ . '/../acervo_backup_ativo.txt', (BackupService::dropbox($config, __DIR__ . '/../config') !== null
     || BackupService::gdrive($config, __DIR__ . '/../config') !== null) && (int)$config->get('backup_dropbox.segundos_processo', 540) > 0 ? '1' : '0');
@@ -363,6 +365,8 @@ switch ($cmd) {
         $log('catálogo fgv: ' . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas'])]));
         $r = $servico->sincronizarAgregador('fcc', $log, 3000, false);
         $log('catálogo fcc: ' . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas'])]));
+        $r = $servico->sincronizarOficial('fcc', $log, 3000, false);
+        $log('catálogo fcc (site oficial): ' . json_encode(['eventos' => $r['eventos'], 'arquivos' => $r['arquivos'], 'falhas' => count($r['falhas'])]));
         file_put_contents($marca, 'catalogo-v4 ' . date('c'));
         break;
     case 'extrair':
@@ -492,7 +496,9 @@ switch ($cmd) {
             $retomar = str_contains($atual, $versao) || str_contains($atual, 'parcial');
             $r1 = $servico->sincronizarCatalogo($log, 200, $retomar);
             $r2 = $servico->sincronizarFgv($log, 200, $retomar);
-            $r3 = $servico->sincronizarAgregador('fcc', $log, 200, $retomar);
+            $r3 = $servico->sincronizarAgregador('fcc', $log, 150, $retomar);
+            $o3 = $servico->sincronizarOficial('fcc', $log, 50, $retomar);
+            $r3 = ['eventos' => $r3['eventos'] + $o3['eventos'], 'arquivos' => $r3['arquivos'] + $o3['arquivos'], 'falhas' => array_merge($r3['falhas'], $o3['falhas'])];
             $completo = !in_array('tempo esgotado', array_merge($r1['falhas'], $r2['falhas'], $r3['falhas']), true);
             file_put_contents($marca, ($completo ? $versao : 'parcial') . ' ' . date('c'));
             $log('catálogo: ' . json_encode(['cebraspe' => [$r1['eventos'], $r1['arquivos'], count($r1['falhas'])], 'fgv' => [$r2['eventos'], $r2['arquivos'], count($r2['falhas'])], 'fcc' => [$r3['eventos'], $r3['arquivos'], count($r3['falhas'])], 'completo' => $completo]));

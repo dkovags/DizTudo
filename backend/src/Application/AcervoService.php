@@ -250,11 +250,15 @@ final class AcervoService
             $r['falhas'][] = 'lista: ' . $e->getMessage();
             return $r;
         }
-        foreach ($lista as $id => ['nome' => $nome, 'fase' => $fase]) {
+        foreach ($lista as $id => $item) {
+            ['nome' => $nome, 'fase' => $fase] = $item;
+            $anoLista = $item['ano'] ?? null;   // sites em que o código do concurso traz o ano (FCC)
             if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
             $codigo = 'portal-' . $id;
             if (isset($recentes[$codigo]) || isset($vistos[(string)$id])) continue;
             if (count($fora) >= 50) { $this->acervo->marcarOficialVistos($banca, $fora); $fora = []; }
+            // ano já conhecido pela lista e fora do período: nem abre a página do concurso
+            if ($anoLista !== null && !RegrasAcervo::aceitaDoOficial($banca, (int)$anoLista)) { $fora[(string)$id] = 'anterior'; continue; }
             try {
                 $dados = $cliente instanceof ComDadosDoConcurso ? $cliente->concurso((string)$id) : null;
                 if ($cliente instanceof ComDadosDoConcurso && $dados === null) { $fora[(string)$id] = 'inexistente'; continue; }   // número sem concurso
@@ -264,7 +268,7 @@ final class AcervoService
                 $fase = ($dados['fase'] ?? '') ?: $fase;
                 $anos = array_map(fn($a) => (int)substr((string)$a['data'], 0, 4), array_filter($arquivos, fn($a) => !empty($a['data'])));
                 $anos = array_filter($anos, fn($a) => $a >= 1990 && $a <= (int)date('Y') + 1);
-                $ano = $dados['ano'] ?? ($anos ? min($anos) : null);
+                $ano = $dados['ano'] ?? $anoLista ?? ($anos ? min($anos) : null);
                 if (!RegrasAcervo::aceitaDoOficial($banca, $ano)) {
                     $fora[(string)$id] = 'anterior';
                     // lista por número (do mais novo ao mais antigo): muitos seguidos fora do período = acabaram os recentes

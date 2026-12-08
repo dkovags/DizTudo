@@ -9,7 +9,7 @@ namespace DizTudo\Infra\Oficial;
  */
 interface ClienteOficial
 {
-    /** @return array<string, array{nome:string, fase:string}> id do concurso no site => nome e fase */
+    /** @return array<string, array{nome:string, fase:string, ano?:?int}> id do concurso no site => nome, fase e, quando o site informa, o ano */
     public function listar(): array;
 
     /** @return list<array{nome_arquivo:string, tipo:string, url:string, rotulo:string, data:?string}> */

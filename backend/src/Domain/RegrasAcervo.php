@@ -24,7 +24,9 @@ final class RegrasAcervo
      */
     public const AGREGADOR_ATE_ANO = ['cebraspe' => 2014, 'iades' => 2019, 'ibgp' => 2019, 'aocp' => 2019, 'fundatec' => 2019];
     /** Primeiro ano lido no site oficial das bancas que também vêm do agregador (o agregador cobre até o ano anterior). */
-    public const OFICIAL_DESDE_ANO = ['iades' => 2020, 'ibgp' => 2020, 'aocp' => 2020, 'fundatec' => 2020];
+    public const OFICIAL_DESDE_ANO = ['iades' => 2020, 'ibgp' => 2020, 'aocp' => 2020, 'fundatec' => 2020, 'fcc' => 2020];
+    // FCC: o site oficial não publica os cadernos, então o agregador segue sem corte (é a única fonte das provas); o site entra
+    // com os concursos de 2020 em diante (editais, resultados e os "editais dos gabaritos"), sem provas para repetir.
 
     /** @return list<string> */
     public static function tagsAgregador(string $banca): array
@@ -107,6 +109,7 @@ final class RegrasAcervo
             || (($u['host'] ?? '') === 'www.estudegratis.com.br' && str_starts_with($u['path'] ?? '', '/images/provas/'))
             || (in_array($u['host'] ?? '', ['anexos-r2.selecao.net.br', 'anexos.cdn.selecao.net.br'], true) && str_starts_with($u['path'] ?? '', '/uploads/'))
             || (in_array($u['host'] ?? '', ['www.iades.com.br', 'iades.com.br'], true) && str_starts_with($u['path'] ?? '', '/inscricao/upload/'))
+            || (in_array($u['host'] ?? '', ['www.concursosfcc.com.br', 'concursosfcc.com.br'], true) && preg_match('#^/concursos/[a-z0-9]+/[^?\#]+\.pdf$#i', $u['path'] ?? ''))
             || ((bool)preg_match('/^arquivos\d*\.ibgpconcursos\.com\.br$/', $u['host'] ?? '') && str_starts_with($u['path'] ?? '', '/site/anexos/'))
             || (($u['host'] ?? '') === 'arquivos-site.institutoaocp.org.br' && preg_match('/\.pdf$/i', $u['path'] ?? ''))
             || (($u['host'] ?? '') === 'concursos-publicacoes.s3.amazonaws.com' && preg_match('#^/\d+/publico/[^?]+\.pdf$#i', $u['path'] ?? ''))
@@ -225,6 +228,33 @@ final class RegrasAcervo
         if (str_contains($r, 'GABARITO')) return preg_match('/DEFINITIV|FINAL|AP[ÓO]S RECURSO/u', $r) ? 'gabarito_definitivo' : 'gabarito_preliminar';
         if (preg_match('/\bPROVAS?\b|CADERNO/u', $r)) return preg_match('/DISCURSIVA|REDA[ÇC][ÃA]O/u', $r) ? 'discursiva' : 'prova_objetiva';
         if (preg_match('/RETIFICA/u', $r) && str_contains($r, 'EDITAL')) return 'edital_retificacao';
+        return 'edital_outro';
+    }
+
+    /**
+     * Tipo de um arquivo do site da FCC pelo rótulo do link e pelo nome do arquivo ("semef125_edital_de_abertura_atualizado...",
+     * "edital_n0_02_retificacao", "edital_dos_gabaritos_prova_objetiva", "abgfg126_edital_n0_05_concovacao_provas..."). O
+     * relatório de alterações de gabarito fica como "outro" (o PDF é guardado, sem extração); resultados, convocações, listas
+     * de candidatos e afins ficam só no catálogo.
+     */
+    public static function tipoFcc(string $rotulo, string $nomeArquivo = ''): string
+    {
+        $t = mb_strtoupper($rotulo . ' ' . str_replace(['_', '-'], ' ', (string)preg_replace('/\.pdf$/i', '', $nomeArquivo)));
+        $t = strtr($t, ['Ç' => 'C', 'Ã' => 'A', 'Á' => 'A', 'Â' => 'A', 'É' => 'E', 'Ê' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Õ' => 'O', 'Ô' => 'O', 'Ú' => 'U']);
+        if (preg_match('/RELATORIO|ALTERA[CO]\w* (DE |DOS? )?GABARIT|ATRIBUI\w* (DE |DOS? )?(QUEST|GABARIT)/', $t)) return 'outro';
+        $resto = '/RESULT|CONVOCA|CONCOVA|CLASSIFICA|HOMOLOGA|APROVADOS|LOCA(L|IS) D|CONDIC|VAGAS RESERV|DEFICI|ISENC|ESTATISTICA|SORTEIO|AUDICAO'
+            . '|RECURSO|JUSTIFICATIVA|SUB JUDICE|CRONOGRAMA|EXAMINADORA|NOTAS|DESEMPATE|COMUNICADO|PERICIA|HETEROIDENT|NOMEA|VISTA|LISTA|HABILITAD|REGRAS|MATERIA(L|IS) DE CONSULTA|TITULOS/';
+        if (preg_match('/PADRAO (DE |DAS? )?RESPOSTA|ESPELHO (DE |DA |DAS )?(RESPOSTA|CORRECAO|PROVA)/', $t) && !preg_match($resto, $t)) return 'padrao_resposta';
+        // "Divulgação das Provas e Gabaritos" só avisa quando o caderno e o gabarito entram no site (durante o prazo de recurso)
+        if (preg_match('/DIVULGA\w* (DAS |DOS )?PROVAS E (DOS )?GABARITOS/', $t)) return 'edital_outro';
+        if (str_contains($t, 'GABARIT') && !preg_match($resto, $t)) return preg_match('/DEFINITIV|FINAL|APOS (OS )?RECURSO/', $t) ? 'gabarito_definitivo' : 'gabarito_preliminar';
+        if (preg_match('/\bCADERNOS?\b|\bPROVAS? (OBJETIVAS?|APLICADAS?|DISCURSIVAS?)\b/', $t) && !preg_match('/^\S*\s*EDITAL\b/', $t) && !preg_match($resto, $t)) {
+            return preg_match('/DISCURSIVA|REDACAO/', $t) ? 'discursiva' : 'prova_objetiva';
+        }
+        if (preg_match('/\bABERTURA\b/', $t) && !preg_match('/REABERTURA|RESULTADO|CONVOCA|COMUNICADO|ISENC|LOCA(L|IS) D/', $t)) {
+            return preg_match('/RETIFICA/', $t) ? 'edital_retificacao' : 'edital_abertura';
+        }
+        if (preg_match('/RETIFICA/', $t) && !preg_match($resto, $t)) return 'edital_retificacao';
         return 'edital_outro';
     }
 
