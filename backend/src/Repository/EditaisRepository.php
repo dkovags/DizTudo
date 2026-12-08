@@ -141,6 +141,30 @@ final class EditaisRepository
                  order by p.criado_em limit ?", [$n]));
     }
 
+    /** Lotes de estruturas no armazenamento (migração 050) ainda não lidos. @return list<array{objeto:string, banca:string, deposito:int, sha256:string, fonte:string}> */
+    public function lotesPendentes(int $n): array
+    {
+        if (!$this->db->one("select to_regclass('diztudo.edital_estruturas_lotes')::text as t")['t']) return [];
+        return array_map(fn($l) => ['objeto' => (string)$l['objeto'], 'banca' => (string)$l['banca'], 'deposito' => (int)$l['deposito'],
+                'sha256' => (string)$l['sha256'], 'fonte' => (string)$l['fonte']],
+            $this->db->query('select objeto, banca, deposito, sha256, fonte from diztudo.edital_estruturas_lotes where aplicado_em is null and erro is null order by criado_em limit ?', [$n]));
+    }
+
+    public function marcarLote(string $objeto, ?string $erro, int $editais = 0): void
+    {
+        $this->db->execute('update diztudo.edital_estruturas_lotes set aplicado_em = case when ?::text is null then now() end, erro = ?, editais = ? where objeto = ?',
+            [$erro, $erro !== null ? mb_substr($erro, 0, 500) : null, $editais, $objeto]);
+    }
+
+    /** Grava (ou troca) a estrutura pronta de um edital; só se o arquivo existir no acervo. Devolve se gravou. */
+    public function gravarPronta(string $arquivoId, string $estruturaJson, string $fonte): bool
+    {
+        return (bool)$this->db->one("insert into diztudo.edital_estruturas_prontas (arquivo_id, estrutura, fonte)
+            select a.id, ?::jsonb, ? from diztudo.acervo_arquivos a where a.id = ?
+            on conflict (arquivo_id) do update set estrutura = excluded.estrutura, fonte = excluded.fonte, criado_em = now(), aplicada_em = null, erro = null
+            returning arquivo_id", [$estruturaJson, $fonte, $arquivoId]);
+    }
+
     public function marcarPronta(string $arquivoId, ?string $erro): void
     {
         $this->db->execute('update diztudo.edital_estruturas_prontas set aplicada_em = case when ?::text is null then now() end, erro = ? where arquivo_id = ?',

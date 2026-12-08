@@ -29,6 +29,7 @@ final class EstruturaEditaisService
         private readonly array $disciplinas,
         private readonly int $limiteDiario = 60,
         private readonly ?\Closure $contarPedido = null,
+        private readonly ?\Closure $lerObjeto = null,   // fn(string $banca, int $deposito, string $objeto): string (lotes da migração 050)
     ) {
     }
 
@@ -37,6 +38,32 @@ final class EstruturaEditaisService
     {
         $r = ['editais' => 0, 'cargos' => 0, 'sem_estrutura' => 0, 'falhas' => 0, 'motivo' => 'fila vazia', 'prontas' => 0];
         $inicio = time();
+        // lotes no armazenamento (migração 050): cada estrutura do arquivo vira uma pronta, depois de conferido o SHA-256
+        if ($this->lerObjeto !== null) {
+            foreach ($this->editais->lotesPendentes(20) as $l) {
+                try {
+                    $corpo = ($this->lerObjeto)($l['banca'], $l['deposito'], $l['objeto']);
+                    if (!hash_equals($l['sha256'], hash('sha256', $corpo))) throw new \RuntimeException('SHA-256 diferente do registrado');
+                    $json = str_ends_with($l['objeto'], '.gz') ? @gzdecode($corpo) : $corpo;
+                    $dados = is_string($json) ? json_decode($json, true) : null;
+                    if (!is_array($dados)) throw new \RuntimeException('conteúdo não é JSON');
+                    $n = 0;
+                    foreach ($dados as $id => $estrutura) {
+                        if (!ctype_digit((string)$id) || !is_array($estrutura)) continue;
+                        if ($this->editais->gravarPronta((string)$id, json_encode($estrutura, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $l['fonte'])) $n++;
+                    }
+                    $this->editais->marcarLote($l['objeto'], null, $n);
+                    $log("editais: lote {$l['objeto']}: $n estrutura(s) recebida(s)");
+                } catch (ErroBanco $e) {
+                    $r['motivo'] = 'banco indisponível';
+                    $log("editais: lote {$l['objeto']}: " . $e->getMessage());
+                    return $r;
+                } catch (\Throwable $e) {
+                    try { $this->editais->marcarLote($l['objeto'], $e->getMessage()); } catch (\Throwable) {}
+                    $log("editais: lote {$l['objeto']}: " . $e->getMessage());
+                }
+            }
+        }
         // estruturas prontas (migração 048, feitas por subagentes do Claude): aplicadas sem IA, antes de tudo
         foreach ($this->editais->prontas(200) as $p) {
             if (time() - $inicio > $limiteSegundos) { $r['motivo'] = 'tempo'; return $r; }

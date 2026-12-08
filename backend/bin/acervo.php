@@ -275,7 +275,11 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
 };
 $estruturaEditais = fn() => new \DizTudo\Application\EstruturaEditaisService(new \DizTudo\Repository\EditaisRepository($db), $repo,
     App::modelo($config, (int)$config->get('ia.editais_max_tokens', 32000)), (new \DizTudo\Repository\TaxonomiaRepository($db))->paraReconhecer(),
-    (int)$config->get('ia.editais_diaria', 60), fn() => (new QuestoesRepository($db, $basesQ))->contarPedido());
+    (int)$config->get('ia.editais_diaria', 60), fn() => (new QuestoesRepository($db, $basesQ))->contarPedido(),
+    function (string $banca, int $deposito, string $objeto) use (&$armazenamentos): string {
+        if (!isset($armazenamentos[$banca][$deposito])) throw new \RuntimeException("depósito $banca/$deposito não configurado");
+        return $armazenamentos[$banca][$deposito]->ler($objeto);
+    });
 $datasProva = fn() => new \DizTudo\Application\DatasProvaService(new \DizTudo\Repository\EditaisRepository($db), $repo);
 $separacao = fn() => new \DizTudo\Application\SeparacaoService(new \DizTudo\Repository\SeparacaoRepository($db), $repo, new ItensRepository($db, $basesQ));
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),

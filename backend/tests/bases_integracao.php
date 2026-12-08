@@ -578,6 +578,20 @@ igual2([$rp['prontas'], $rp['cargos'], $lig, (bool)$central->one("select aplicad
     'estrutura pronta: aplicada sem IA, código da disciplina e ligação só com assunto válido');
 igual2($svcP->processar(fn() => null, 60)['prontas'], 0, 'estrutura pronta: não reaplica');
 
+// lotes de estruturas no armazenamento (migração 050): SHA-256 conferido, cada estrutura vira pronta e é aplicada
+$aplicar($central, '050_estruturas_lotes.sql');
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status, descricao, nome_arquivo) values (801, 'cebraspe', 'E23', 'edital_abertura', 'edital', 'extraido', 'Edital 2', 'edital2.pdf')");
+$loteGz = gzencode(json_encode(['801' => ['cargos' => [['cargo' => 'Técnico', 'disciplinas' => [['nome' => 'Língua Portuguesa', 'disciplina' => 'por', 'bloco' => 'basicos', 'topicos' => ['Ortografia oficial']]]]]],
+    '999999' => ['cargos' => []], 'x' => 1], JSON_UNESCAPED_UNICODE));
+$central->execute("insert into diztudo.edital_estruturas_lotes (objeto, banca, deposito, sha256, fonte) values ('_estruturas/bom.json.gz', 'cebraspe', 1, ?, 'claude:regras'), ('_estruturas/ruim.json.gz', 'cebraspe', 1, 'abc', 'claude:regras')", [hash('sha256', $loteGz)]);
+$svcL = new \DizTudo\Application\EstruturaEditaisService($er, new \DizTudo\Repository\AcervoRepository($central), null, (new \DizTudo\Repository\TaxonomiaRepository($central))->paraReconhecer(), 60, null,
+    fn(string $b, int $d, string $o) => $loteGz);
+$rl = $svcL->processar(fn($m) => print("  $m\n"), 60);
+igual2([$rl['prontas'], (int)$central->one("select count(*) as n from diztudo.edital_cargos where arquivo_id = 801")['n'],
+    (int)$central->one("select editais from diztudo.edital_estruturas_lotes where objeto = '_estruturas/bom.json.gz' and aplicado_em is not null")['editais'],
+    (bool)$central->one("select erro is not null as e from diztudo.edital_estruturas_lotes where objeto = '_estruturas/ruim.json.gz'")['e']],
+    [1, 1, 1, true], 'lote de estruturas: lido do armazenamento, conferido e aplicado; SHA errado fica com erro');
+
 // logs do servidor no banco (migração 047): fim do arquivo, com conexão mascarada
 $aplicar($central, '047_servidor_logs.sql');
 $dirLogs = sys_get_temp_dir() . '/diztudo_logs_teste';
