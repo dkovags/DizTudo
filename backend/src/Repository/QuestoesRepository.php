@@ -82,7 +82,10 @@ final class QuestoesRepository
                join diztudo.concursos k on k.id = e.concurso_id
                join diztudo.fila_questoes q on q.arquivo_id = a.id
              where a.banca = any(?::text[]) and q.situacao = 'carregado'
-               and exists (select 1 from diztudo.classificacoes_prontas p where p.arquivo_id = a.id and p.criado_em > coalesce(q.atualizado_em, '-infinity'))
+               and exists (select 1 from diztudo.acervo_arquivos o
+                             join diztudo.classificacoes_prontas p on p.arquivo_id = o.id
+                            where o.banca = a.banca and o.evento = a.evento
+                              and p.criado_em > coalesce(q.atualizado_em, '-infinity'))
              order by a.id limit ?", ['{' . implode(',', $bancas) . '}', $n]);
     }
 

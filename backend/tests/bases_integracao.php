@@ -422,6 +422,14 @@ igual2([$rPr['cadernos'], $rPr['completos'], $central->one("select situacao from
 igual2(array_map('intval', $a->one("select count(k.disciplina) as d, count(*) filter (where q.numero = 2 and k.assunto = 'p03') as nova from diztudo.questoes q left join diztudo.classificacoes k on k.questao_id = q.id where q.arquivo_id = 500")),
     ['d' => 2, 'nova' => 1], 'prontas novas: questão 2 classificada na base');
 igual2($svcCarga->aplicarProntas(fn() => null, 60)['cadernos'], 0, 'prontas novas: não reaplica');
+// pronta gravada a partir de outro caderno do mesmo concurso (questão comum entre cargos) também chega ao 500
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status, descricao, nome_arquivo)
+    values (501, 'cebraspe', 'E24', 'prova_objetiva', 'prova', 'extraido', 'Outro cargo', 'outro.pdf')");
+$hash3 = \DizTudo\Domain\RegrasQuestoes::hash(\DizTudo\Domain\RegrasQuestoes::separar('cebraspe', $textoCarga, $fmtCarga)[2]['texto']);
+$central->execute("insert into diztudo.classificacoes_prontas (hash, disciplina, assunto, fonte, arquivo_id, n, criado_em) values (?, 'por', 'p03', 'claude:haiku', 501, 7, now())", [$hash3]);
+igual2($svcCarga->aplicarProntas(fn($m) => print("  $m\n"), 60)['cadernos'], 1, 'prontas de outro caderno do concurso: aplicadas');
+igual2((int)$a->one("select count(k.disciplina) as d from diztudo.questoes q join diztudo.classificacoes k on k.questao_id = q.id where q.arquivo_id = 500")['d'], 3, 'prontas de outro caderno: questão 3 classificada');
+igual2($svcCarga->aplicarProntas(fn() => null, 60)['cadernos'], 0, 'prontas de outro caderno: não reaplica');
 $idsAntes = array_column($a->query('select id from diztudo.questoes where arquivo_id = 500 order by numero'), 'id');
 $iaCarga = new class implements \DizTudo\Infra\Ia\Modelo {
     public int $pedidos = 0;
@@ -443,7 +451,7 @@ igual2([$central->one("select situacao from diztudo.fila_questoes where arquivo_
     ['classificado', 'teste:modelo'], 'classificação de caderno carregado: classificado e com o modelo');
 
 igual2(array_column($a->query("select q.numero, k.fonte from diztudo.classificacoes k join diztudo.questoes q on q.id = k.questao_id where q.arquivo_id = 500 and q.numero in (1, 2, 3) order by q.numero"), 'fonte'),
-    ['claude:teste', 'claude:agendado', 'teste:modelo'], 'classificação em tabela própria, com a fonte de cada questão (pronta, agendada, IA)');
+    ['claude:teste', 'claude:agendado', 'claude:haiku'], 'classificação em tabela própria, com a fonte de cada questão (pronta, agendada, pronta de outro caderno)');
 try { $a->execute("insert into diztudo.classificacoes (questao_id, disciplina, fonte) select id, 'Português!', 'x' from diztudo.questoes where arquivo_id = 500 and numero = 4 on conflict do nothing"); ok(false, 'código de disciplina fora do formato'); }
 catch (\Throwable) { ok(true, 'código de disciplina fora do formato'); }
 
