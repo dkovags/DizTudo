@@ -31,6 +31,14 @@ def secao(texto):
         if FIM.match(linhas[i].strip()) and not re.match(r'^\d+\s+DOS\s+OBJETOS', linhas[i].strip()):
             fim = i
             break
+    # assinatura no fim do edital (nome em maiúsculas e o cargo de quem assina na linha seguinte) também encerra a seção
+    for i in range(ini + 1, fim - 1):
+        l = linhas[i].strip()
+        if re.fullmatch(r'[%s][%s .]{8,60}' % (MAI, MAI), l) and len(l.split()) >= 2:
+            seg = next((x.strip() for x in linhas[i + 1:i + 3] if x.strip()), '')
+            if re.match(r'(Presidente|Secret[áa]ri|Diretor|Reitor|Prefeit|Ministr|Procurador|Defensor|Comandante|Superintendente|Coordenador|Desembargador|Governador|Delegad)', seg):
+                fim = i
+                break
     return linhas[ini + 1:fim]
 
 
@@ -85,6 +93,14 @@ def juntar(linhas):
                 j += 1
                 l += ' ' + linhas[j].strip()
             i = j
+        elif (i + 1 < len(linhas) and (i == 0 or not linhas[i - 1].strip() or BLOCO.match(linhas[i - 1].strip()) or CARGO.match(linhas[i - 1].strip()))
+              and re.fullmatch(r'[%s][%s0-9 ,/\-–&]{10,120}' % (MAI, MAI), l) and not BLOCO.match(l) and not CARGO.match(l) and not GRUPO.match(l)
+              and (len(l) >= 60 or re.search(r'(?: (?:E|DE|DA|DO|DAS|DOS|EM|PARA|COM|NO|NA|À|A)|[,–-])$', l))
+              and re.match(r'[%s][%s ,/\-–&]{1,90}:(?:\s|$)' % (MAI, MAI), linhas[i + 1].strip())
+              and not CARGO.match(linhas[i + 1].strip())):
+            prox = linhas[i + 1].strip()
+            l = (l[:-1] + prox) if re.search(r'[%s]-$' % MAI, l) else (l + ' ' + prox)
+            i += 1
         r.append(l)
         i += 1
     return r
@@ -259,6 +275,11 @@ def ler(texto, dica=None):
         disc = None
 
     vazia = True
+    for k, x in enumerate(sec):
+        ma = re.search(r'\s([%s]{3,}(?: (?:[%s]{2,}|D[AEO]S?))+ [%s]{3,}) (Presidente|Secret[áa]ri[oa]|Diretor[a]?|Reitor[a]?|Prefeit[oa]|Superintendente|Coordenador[a]?) ' % (MAI, MAI, MAI), x)
+        if ma:
+            sec = sec[:k] + [x[:ma.start()]]
+            break
     for bruta in juntar(sec):
         l = bruta.strip()
         apos_vazia, vazia = vazia, not l
@@ -331,9 +352,12 @@ def ler(texto, dica=None):
             for n in cargo_aberto:      # "ESPECIALIDADE: CIÊNCIAS CONTÁBEIS" na linha seguinte ao cargo: é parte do nome
                 cargos[n] = (cargos[n] + ' ' + l).strip(' :')
             continue
-        if cd and disc is not None and not disc.get('fora') and re.match(r'[IVX]{1,4}\s+[%s]' % MAI, cd[0]) and disc['txt'].strip():
-            disc['txt'] = disc['txt'].rstrip(' .;') + '. ' + l
+        rom = bool(cd) and bool(re.match(r'[IVX]{1,4}\s+[%s]{2}' % MAI, cd[0]))
+        if rom and disc is not None and not disc.get('fora') and not disc.get('romano') and disc['txt'].strip():
+            disc['txt'] = disc['txt'].rstrip(' .;') + '. ' + l      # subtítulo da disciplina corrente
             continue
+        if rom:
+            cd = (re.sub(r'^[IVX]{1,4}\s+', '', cd[0]), cd[1])
         m = None
         esc = None
         if cd:
@@ -347,6 +371,8 @@ def ler(texto, dica=None):
             novo_bloco(None)   # disciplinas sem título de bloco (edital sem "conhecimentos básicos/específicos")
         if m and atual is not None and not re.match(r'^(OBS|NOTA|ATEN[ÇC][ÃA]O)', l):
             disc = {'nome': m[0], 'txt': m[1]}
+            if rom:
+                disc['romano'] = True
             if esc == 'aviso':
                 avisos.append('escopo da disciplina não resolvido: ' + cd[0][:90])
                 disc['nome'] = cd[0]

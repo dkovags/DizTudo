@@ -20,6 +20,8 @@ def suspeitos(j):
         if re.search(r'\b(EXCETO|SOMENTE|APENAS)\b',n): m('escopo_no_nome',n)
         for t in ts:
             if len(re.findall(r'[.;] \d{1,2}(?:\.\d{1,2})* [A-ZÀ-Þ]',t))>=2: m('numeracao_colada',n+' => '+t[:60]); break
+    hif=sum(len(re.findall(r'[a-zà-ÿ]- [a-zà-ÿ]',t)) for d in j.get('comuns',[])+[x for c in j['cargos'] for x in c.get('disciplinas',[])] for t in d['topicos'])
+    if hif>=8: k['hifenizado']+=1
     for d in j.get('comuns',[]): chk(d)
     for c in j['cargos']:
         if len(c['cargo'])>300 or len(c['cargo'])<3: k['cargo_nome']+=1
