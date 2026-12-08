@@ -67,6 +67,21 @@ final class ClassificacaoService
                 $lista[$k] += $conhecidas[$lista[$k]['hash']] ?? ['disciplina' => null, 'assunto' => null];
                 if ($lista[$k]['disciplina'] === null) $faltam[] = $k;
             }
+            // classificações prontas (feitas fora da IA da API, migração 040): essas questões não vão para a IA
+            $fontesProntas = [];
+            if ($faltam) {
+                $prontas = $this->questoes->prontas(array_map(fn($k) => $lista[$k]['hash'], $faltam));
+                foreach ($faltam as $i => $k) {
+                    $p = $prontas[$lista[$k]['hash']] ?? null;
+                    if (!$p || !isset(RegrasQuestoes::disciplinas()[$p['disciplina']])) continue;
+                    $lista[$k]['disciplina'] = $p['disciplina'];
+                    $lista[$k]['assunto'] = $p['assunto'] !== null && isset(RegrasQuestoes::assuntos()[$p['disciplina']][$p['assunto']]) ? $p['assunto'] : null;
+                    $fontesProntas[$p['fonte']] = true;
+                    unset($faltam[$i]);
+                }
+                $faltam = array_values($faltam);
+                if (!$faltam && count($fontesProntas) === 1) $c['modelo_ia'] = (string)array_key_first($fontesProntas);
+            }
             try {
                 $provaveis = $this->questoes->disciplinasProvaveis((int)$c['concurso_id'], $c['cargo_id']);
                 foreach (array_chunk($faltam, RegrasQuestoes::POR_PEDIDO) as $grupo) {

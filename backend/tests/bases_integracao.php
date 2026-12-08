@@ -341,6 +341,14 @@ igual2(array_map('strval', array_column($qr->cadernos(1, '3'), 'id')), ['3'],
     'seleção por arquivo encontra somente o caderno pedido mesmo quando há outro mais recente');
 igual2($qr->cadernos(1, '123456789'), [], 'arquivo ausente não aciona outro caderno da fila');
 
+$aplicar($central, '040_classificacoes_prontas.sql');
+// classificações prontas (migração 040): devolvidas por hash; hash inválido é ignorado
+$central->execute("insert into diztudo.classificacoes_prontas (hash, disciplina, assunto, fonte, arquivo_id, n) values
+    ('00112233aabbccdd', 'por', 'p01', 'claude:teste', 3, 1), ('00112233aabbccde', 'con', null, 'claude:teste', 3, 2)");
+igual2($qr->prontas(['00112233aabbccdd', '00112233aabbccde', 'nao-e-hash', 'ffffffffffffffff']), [
+    '00112233aabbccdd' => ['disciplina' => 'por', 'assunto' => 'p01', 'fonte' => 'claude:teste'],
+    '00112233aabbccde' => ['disciplina' => 'con', 'assunto' => null, 'fonte' => 'claude:teste']], 'classificações prontas por hash');
+
 // limite da IA: repete com a espera pedida (por minuto/sobrecarga) e não repete a cota diária
 $iaLimite = new class implements \DizTudo\Infra\Ia\Modelo {
     public int $n = 0; public bool $diaria = false;

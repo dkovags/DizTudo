@@ -6,6 +6,7 @@ namespace DizTudo\Repository;
 use DizTudo\Domain\RegrasQuestoes;
 use DizTudo\Infra\Db\BasesQuestoes;
 use DizTudo\Infra\Db\Database;
+use DizTudo\Infra\Db\ErroBanco;
 
 /**
  * Questões separadas dos cadernos e classificadas por disciplina e assunto. A classificação fica na base da banca
@@ -57,6 +58,27 @@ final class QuestoesRepository
         foreach ($base->query('select hash, disciplina, assunto from diztudo.questoes where concurso_id = ? and disciplina is not null', [$concursoId]) as $l) {
             $r[$l['hash']] = ['disciplina' => $l['disciplina'], 'assunto' => $l['assunto']];
         }
+        return $r;
+    }
+
+    /**
+     * Classificações prontas do banco central (migração 040) para estes hashes. Sem a tabela, nenhuma.
+     * @param list<string> $hashes
+     * @return array<string, array{disciplina:string, assunto:?string, fonte:string}>
+     */
+    public function prontas(array $hashes): array
+    {
+        $hashes = array_values(array_filter($hashes, fn($h) => is_string($h) && preg_match('/^[0-9a-f]{16}$/D', $h)));
+        if (!$hashes) return [];
+        try {
+            $linhas = $this->db->query('select hash, disciplina, assunto, fonte from diztudo.classificacoes_prontas where hash = any(?::text[])',
+                ['{' . implode(',', $hashes) . '}']);
+        } catch (ErroBanco $e) {
+            if ($e->sqlstate === '42P01') return [];   // tabela ainda não criada
+            throw $e;
+        }
+        $r = [];
+        foreach ($linhas as $l) $r[(string)$l['hash']] = ['disciplina' => (string)$l['disciplina'], 'assunto' => $l['assunto'] !== null ? (string)$l['assunto'] : null, 'fonte' => (string)$l['fonte']];
         return $r;
     }
 
