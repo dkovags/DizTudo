@@ -32,3 +32,24 @@ deployment:
       if [ "$codigo" -eq 0 ]; then /bin/mkdir -p "$base-concluido"; fi;
       } >> /home/kovagsco/piloto-fgv-74687.log 2>&1;
       /bin/rmdir "$base-trava"'
+    # Avaliação da IA da classificação (PD0021) contra os 3 cadernos classificados pelo Claude, quando o config tiver o bloco
+    # ia.classificacao. Roda a cada deploy até dar certo (no máximo 3 vezes); resultado no log privado. Retirar depois.
+    - >-
+      /bin/sh -c '
+      cd /home/kovagsco/public_html/api/diztudo || exit 1;
+      php_cli=$(command -v php) || exit 1;
+      umask 077;
+      base=/home/kovagsco/avaliar-ia;
+      if [ -d "$base-concluido" ]; then exit 0; fi;
+      n=$(cat "$base-tentativas" 2>/dev/null || echo 0);
+      case "$n" in ""|*[!0-9]*) n=0;; esac;
+      if [ "$n" -ge 3 ]; then exit 0; fi;
+      /bin/mkdir "$base-trava" 2>/dev/null || exit 0;
+      { echo "--- avaliação em $(date "+%F %T")";
+      "$php_cli" bin/acervo.php avaliar-ia 74687 72988 73429;
+      codigo=$?;
+      echo "Código de saída: $codigo";
+      if [ "$codigo" -eq 0 ]; then /bin/mkdir -p "$base-concluido"; fi;
+      if [ "$codigo" -ne 2 ]; then echo $((n + 1)) > "$base-tentativas"; fi;
+      } >> /home/kovagsco/avaliar-ia.log 2>&1;
+      /bin/rmdir "$base-trava"'

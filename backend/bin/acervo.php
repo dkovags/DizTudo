@@ -24,6 +24,7 @@ declare(strict_types=1);
 //   php bin/acervo.php bases | rotacionar – tamanho das bases de questões | passa para a base auxiliar os concursos que
 //                                          saíram da janela da principal (Cebraspe: 10 anos); mensal com questoes.rotacao_mensal
 //   php bin/acervo.php piloto-fgv <arquivo_id> – classifica um único caderno com a base FGV pausada
+//   php bin/acervo.php avaliar-ia <arquivo_id>... – mede a IA da classificação contra as classificações prontas
 //   php bin/acervo.php resumo
 require __DIR__ . '/../src/bootstrap.php';
 
@@ -402,9 +403,8 @@ switch ($cmd) {
             if ($filaVazia) {
                 $travaQ = fopen(sys_get_temp_dir() . '/diztudo_questoes.lock', 'c');
                 if ($travaQ && flock($travaQ, LOCK_EX | LOCK_NB)) {
-                    $modeloIa = (string)$config->get('ia.provedor', 'gemini') . ':' . (string)$config->get('ia.modelo',
-                        $config->get('ia.provedor', 'gemini') === 'anthropic' ? 'claude-sonnet-5-5' : 'gemini-3.5-flash');
-                    $cls = new ClassificacaoService(new QuestoesRepository($db, $basesQ), $repo, App::modelo($config), (int)$config->get('ia.classificacao_diaria', 400),
+                    [$modeloCls, $modeloIa] = App::modeloClassificacao($config);
+                    $cls = new ClassificacaoService(new QuestoesRepository($db, $basesQ), $repo, $modeloCls, (int)$config->get('ia.classificacao_diaria', 400),
                         new ItensRepository($db, $basesQ), $basesQ, $modeloIa);
                     $log('questões: ' . json_encode($cls->processar($log, 420), JSON_UNESCAPED_UNICODE));
                     $g = $cls->completarGabaritos(20);
@@ -537,14 +537,37 @@ switch ($cmd) {
         // Liberação só na memória deste processo. O agendador continua lendo o registro original.
         $registroPiloto['situacao'] = 'ativa';
         $basesPiloto = new BasesQuestoes(fn() => [$registroPiloto], fn(string $id) => $basesQ->db($id));
-        $provedor = (string)$config->get('ia.provedor', 'gemini');
-        $modelo = $provedor . ':' . (string)$config->get('ia.modelo',
-            $provedor === 'anthropic' ? 'claude-sonnet-5-5' : 'gemini-3.5-flash');
-        $servicoPiloto = new ClassificacaoService(new QuestoesRepository($db, $basesPiloto), $repo, App::modelo($config),
+        [$modeloPiloto, $modelo] = App::modeloClassificacao($config);
+        $servicoPiloto = new ClassificacaoService(new QuestoesRepository($db, $basesPiloto), $repo, $modeloPiloto,
             (int)$config->get('ia.classificacao_diaria', 400), new ItensRepository($db, $basesPiloto), $basesPiloto, $modelo);
         $resultadoPiloto = $servicoPiloto->processar($log, 420, 1, $arquivoId);
         $log("piloto FGV $arquivoId: " . json_encode($resultadoPiloto, JSON_UNESCAPED_UNICODE));
         exit($resultadoPiloto['cadernos'] === 1 ? 0 : 1);
+    case 'avaliar-ia':   // php bin/acervo.php avaliar-ia <arquivo_id>... – compara a IA da classificação com as classificações prontas
+        if (!is_array($config->get('ia.classificacao')) || empty($config->get('ia.classificacao.chave'))) {
+            $log('avaliar-ia: falta o bloco ia.classificacao (provedor, modelo, chave) no config.php');
+            exit(2);
+        }
+        [$modeloAval, $rotuloAval] = App::modeloClassificacao($config);
+        $servAval = new ClassificacaoService(new QuestoesRepository($db, $basesQ), $repo, $modeloAval, 100000);
+        $somaAval = ['questoes' => 0, 'disciplina' => 0, 'assunto' => 0, 'pedidos' => 0, 'tokens_entrada' => 0, 'tokens_saida' => 0];
+        foreach (array_slice($argv, 2) as $idAval) {
+            if (!preg_match('/^[1-9][0-9]{0,17}$/D', $idAval)) continue;
+            $bancaAval = (string)($db->one('select banca from diztudo.acervo_arquivos where id = ?', [$idAval])['banca'] ?? '');
+            try {
+                $ra = $servAval->avaliar($idAval, $bancaAval, $log);
+            } catch (\Throwable $e) {
+                $log("avaliar-ia $idAval: " . $e->getMessage());
+                continue;
+            }
+            $log("avaliar-ia $idAval ($bancaAval, $rotuloAval): " . json_encode(array_diff_key($ra, ['divergencias' => 1]), JSON_UNESCAPED_UNICODE));
+            foreach ($ra['divergencias'] as $dv) $log("  diverge $dv");
+            foreach ($somaAval as $k => $_) $somaAval[$k] += $ra[$k];
+        }
+        $pct = fn($a) => $somaAval['questoes'] ? round(100 * $a / $somaAval['questoes']) . '%' : '-';
+        $log("avaliar-ia total ($rotuloAval): {$somaAval['questoes']} questões, disciplina {$pct($somaAval['disciplina'])}, assunto {$pct($somaAval['assunto'])}, "
+            . "{$somaAval['pedidos']} pedidos, {$somaAval['tokens_entrada']} tokens de entrada e {$somaAval['tokens_saida']} de saída");
+        exit($somaAval['questoes'] > 0 ? 0 : 1);
     case 'editais':   // php bin/acervo.php editais [n] – extrai na hora a estrutura de até n editais (padrão 3)
         $log('editais: ' . json_encode($estruturaEditais()->processar($log, 900, max(1, (int)($argv[2] ?? 3))), JSON_UNESCAPED_UNICODE));
         $log('editais (total): ' . json_encode((new \DizTudo\Repository\EditaisRepository($db))->resumo()));

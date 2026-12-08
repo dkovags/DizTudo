@@ -739,5 +739,18 @@ $idxT = CL::indice([['disciplina' => 'por', 'codigo' => 'p09', 'nome' => 'Crase'
 $rT = CL::classificarCaderno([['n' => 1, 'texto' => 'Assinale a frase com crase correta.'], ['n' => 2, 'texto' => 'Indique a voz passiva.']], $idxT, [], [], [1 => 'por', 2 => 'por']);
 igual([$rT[1]['assunto'], $rT[2]['assunto']], ['p09s01', 'p12s03'], 'classificação local: folha mais provável dentro da disciplina da seção');
 
+// Anthropic: erros com tipo e mensagem; créditos esgotados param a rodada
+$eA = \DizTudo\Infra\Anthropic\ClienteAnthropic::erro(400, ['error' => ['type' => 'invalid_request_error', 'message' => 'Your credit balance is too low to access the Anthropic API.']]);
+confere($eA->sobrecarga && $eA->diaria && str_contains($eA->getMessage(), 'créditos da API acabaram'), 'Anthropic: créditos esgotados param a rodada', $eA->getMessage());
+$eA = \DizTudo\Infra\Anthropic\ClienteAnthropic::erro(429, ['error' => ['type' => 'rate_limit_error', 'message' => 'Number of requests has exceeded your rate limit']], 12);
+confere($eA->sobrecarga && !$eA->diaria && $eA->esperarSegundos === 12 && str_contains($eA->getMessage(), 'rate_limit_error'), 'Anthropic: limite de pedidos com espera', $eA->getMessage());
+$eA = \DizTudo\Infra\Anthropic\ClienteAnthropic::erro(400, ['error' => ['type' => 'invalid_request_error', 'message' => 'model: not found']]);
+confere(!$eA->sobrecarga && str_contains($eA->getMessage(), 'model: not found'), 'Anthropic: erro comum não é sobrecarga', $eA->getMessage());
+// modelo da classificação: bloco próprio ou o modelo geral
+[$mC, $rC] = \DizTudo\App::modeloClassificacao(new \DizTudo\Application\Config(['ia' => ['provedor' => 'gemini', 'chave' => 'g', 'classificacao' => ['provedor' => 'anthropic', 'modelo' => 'claude-haiku-5-5', 'chave' => 'a']]]));
+igual([get_class($mC), $rC], [\DizTudo\Infra\Anthropic\ClienteAnthropic::class, 'anthropic:claude-haiku-5-5'], 'classificação com bloco próprio usa o Haiku');
+[$mC, $rC] = \DizTudo\App::modeloClassificacao(new \DizTudo\Application\Config(['ia' => ['provedor' => 'gemini', 'chave' => 'g', 'modelo' => 'gemini-3.5-flash']]));
+igual([get_class($mC), $rC], [\DizTudo\Infra\Gemini\ClienteGemini::class, 'gemini:gemini-3.5-flash'], 'sem bloco, a classificação usa o modelo geral');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

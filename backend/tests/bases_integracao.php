@@ -349,6 +349,10 @@ igual2($qr->prontas(['00112233aabbccdd', '00112233aabbccde', 'nao-e-hash', 'ffff
     '00112233aabbccdd' => ['disciplina' => 'por', 'assunto' => 'p01', 'fonte' => 'claude:teste'],
     '00112233aabbccde' => ['disciplina' => 'con', 'assunto' => null, 'fonte' => 'claude:teste']], 'classificações prontas por hash');
 
+$aplicar($central, '041_uso_ia_tokens.sql');
+$qr->contarTokens(1000, 50); $qr->contarTokens(500, 25);
+igual2(array_map('intval', $central->one('select tokens_entrada as e, tokens_saida as s from diztudo.acervo_uso_ia where dia = current_date')), ['e' => 1500, 's' => 75], 'tokens da classificação somados por dia');
+
 // limite da IA: repete com a espera pedida (por minuto/sobrecarga) e não repete a cota diária
 $iaLimite = new class implements \DizTudo\Infra\Ia\Modelo {
     public int $n = 0; public bool $diaria = false;

@@ -224,6 +224,18 @@ final class QuestoesRepository
         return (int)($this->db->one('select pedidos from diztudo.acervo_uso_ia where dia = current_date')['pedidos'] ?? 0);
     }
 
+    /** Soma os tokens de um pedido ao dia (migração 041); sem as colunas, não conta. */
+    public function contarTokens(int $entrada, int $saida): void
+    {
+        try {
+            $this->db->execute('insert into diztudo.acervo_uso_ia (dia, pedidos, tokens_entrada, tokens_saida) values (current_date, 0, ?, ?)
+                on conflict (dia) do update set tokens_entrada = diztudo.acervo_uso_ia.tokens_entrada + excluded.tokens_entrada,
+                tokens_saida = diztudo.acervo_uso_ia.tokens_saida + excluded.tokens_saida', [$entrada, $saida]);
+        } catch (ErroBanco $e) {
+            if ($e->sqlstate !== '42703') throw $e;
+        }
+    }
+
     public function contarPedido(): void
     {
         $this->db->execute('insert into diztudo.acervo_uso_ia (dia, pedidos) values (current_date, 1)

@@ -25,6 +25,9 @@ return [
         'modelo'        => 'gemini-3.5-flash',            // com 'anthropic': 'claude-sonnet-5-5'
         'max_tokens'    => 8000,
         'limite_diario' => 300,                           // pedidos por usuário por dia (controle de custo e da cota gratuita)
+        // opcional: IA só da classificação de questões (o resto continua com o provedor acima)
+        // 'classificacao' => ['provedor' => 'anthropic', 'modelo' => 'claude-haiku-5-5', 'chave' => 'sk-ant-...', 'max_tokens' => 8000],
+        // 'classificacao_diaria' => 400,                 // pedidos de classificação por dia
     ],
     'armazenamento' => [                                  // PDFs do acervo (Neon Object Storage, S3); sem endpoint, não guarda PDFs
         'endpoint' => 'https://br-icy-leaf-bcqt10z2.storage.c-16.us-east-1.aws.neon.tech',
