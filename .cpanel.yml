@@ -9,3 +9,17 @@ deployment:
     - /bin/cp backend/.htaccess $DEPLOYPATH
     - /bin/cp backend/config/config.example.php ${DEPLOYPATH}config/
     - /bin/sh -c "echo $(git rev-parse --short HEAD) $(date '+%F %T') > ${DEPLOYPATH}versao.txt"
+    # Piloto autorizado do caderno 74687. A pasta privada impede repetição em outros deploys.
+    - >-
+      /bin/sh -c '
+      cd /home/kovagsco/public_html/api/diztudo || exit 1;
+      php_cli=$(command -v php) || { echo "Piloto FGV: PHP CLI indisponível" >&2; exit 1; };
+      "$php_cli" -r "exit(PHP_SAPI === \"cli\" ? 0 : 1);" || exit 1;
+      umask 077;
+      marcador=/home/kovagsco/piloto-fgv-74687-executado;
+      if [ -d "$marcador" ]; then exit 0; fi;
+      /bin/mkdir "$marcador" || { [ -d "$marcador" ] && exit 0; exit 1; };
+      { "$php_cli" bin/acervo.php piloto-fgv 74687;
+      codigo=$?;
+      echo "Código de saída do piloto: $codigo";
+      } > /home/kovagsco/piloto-fgv-74687.log 2>&1'
