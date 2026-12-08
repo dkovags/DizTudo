@@ -47,9 +47,10 @@ final class QuestoesRepository
      * base registrada. Primeiro os concursos-alvo do Diego (Câmara dos Deputados, secretarias de saúde do DF e de Alagoas,
      * Secretaria de Educação do DF), depois dos mais recentes para os mais antigos.
      */
-    public function paraCarregar(int $n): array
+    public function paraCarregar(int $n, ?array $soBancas = null): array
     {
         $bancas = $this->bases?->bancasConfiguradas() ?? [];
+        if ($soBancas !== null) $bancas = array_values(array_intersect($bancas, $soBancas));
         if (!$bancas) return [];
         return $this->db->query(
             "select a.id, a.banca, a.evento, e.id as evento_id, e.concurso_id, k.data_prova, a.descricao, a.nome_arquivo, e.ano, q.formato, q.nivel, q.situacao
@@ -69,9 +70,10 @@ final class QuestoesRepository
      * Cadernos já carregados com classificações prontas gravadas depois da última atualização deles (as que o Claude grava
      * de hora em hora em classificacoes_prontas), para aplicá-las sem IA.
      */
-    public function carregadosComProntas(int $n): array
+    public function carregadosComProntas(int $n, ?array $soBancas = null): array
     {
         $bancas = $this->bases?->bancasConfiguradas() ?? [];
+        if ($soBancas !== null) $bancas = array_values(array_intersect($bancas, $soBancas));
         if (!$bancas || !$this->db->one("select to_regclass('diztudo.classificacoes_prontas')::text as t")['t']) return [];
         return $this->db->query(
             "select a.id, a.banca, a.evento, e.id as evento_id, e.concurso_id, k.data_prova, a.descricao, a.nome_arquivo, e.ano, q.formato, q.nivel, q.situacao
@@ -132,7 +134,7 @@ final class QuestoesRepository
      * classificado no banco central. Se o central falhar depois da base, o caderno volta para a fila e a regravação
      * na base substitui a anterior.
      */
-    public function gravar(array $caderno, array $questoes, string $baseId, Database $base, string $situacao = 'classificado'): void
+    public function gravar(array $caderno, array $questoes, string $baseId, Database $base, string $situacao = 'classificado', bool $resumo = true): void
     {
         $concursoId = (int)$caderno['concurso_id'];
         $base->transaction(function () use ($base, $caderno, $questoes, $concursoId) {
@@ -145,7 +147,7 @@ final class QuestoesRepository
                  $caderno['data_prova'] ?? null, RegrasQuestoes::versaoTaxonomia(), $caderno['formato'] ?? null, $caderno['nivel'] ?? null,
                  $caderno['modelo_ia'] ?? null]);
             $base->execute('delete from diztudo.questoes where arquivo_id = ?', [$caderno['id']]);
-            foreach (array_chunk($questoes, 50) as $lote) {
+            foreach (array_chunk($questoes, 200) as $lote) {
                 $valores = [];
                 $params = [];
                 foreach ($lote as $q) {
@@ -157,12 +159,16 @@ final class QuestoesRepository
             // classificação em tabela própria (bancas/009): só as que já têm disciplina
             $this->inserirClassificacoes($base, $caderno, $questoes);
         });
-        $resumo = $this->resumoDoConcurso($base, $concursoId);
-        $porCargo = $this->resumoPorCargo($base, $concursoId);   // leituras antes da transação (neon_http)
+        // o resumo de incidência só conta questões classificadas: caderno carregado sem nenhuma não muda o resumo
+        $refazer = $resumo;
+        $resumo = $refazer ? $this->resumoDoConcurso($base, $concursoId) : [];
+        $porCargo = $refazer ? $this->resumoPorCargo($base, $concursoId) : [];   // leituras antes da transação (neon_http)
         $db = $this->db;
-        $db->transaction(function () use ($db, $caderno, $questoes, $baseId, $resumo, $porCargo, $concursoId, $situacao) {
-            $this->gravarResumo($db, (string)$caderno['banca'], $concursoId, $caderno['ano'] ?? null, $resumo);
-            $this->gravarResumoCargo($db, (string)$caderno['banca'], $concursoId, $caderno['ano'] ?? null, $porCargo);
+        $db->transaction(function () use ($db, $caderno, $questoes, $baseId, $resumo, $porCargo, $concursoId, $situacao, $refazer) {
+            if ($refazer) {
+                $this->gravarResumo($db, (string)$caderno['banca'], $concursoId, $caderno['ano'] ?? null, $resumo);
+                $this->gravarResumoCargo($db, (string)$caderno['banca'], $concursoId, $caderno['ano'] ?? null, $porCargo);
+            }
             $db->execute("insert into diztudo.fila_questoes (arquivo_id, situacao, questoes, base) values (?, ?, ?, ?)
                 on conflict (arquivo_id) do update set situacao = excluded.situacao, questoes = excluded.questoes, base = excluded.base, atualizado_em = now()",
                 [$caderno['id'], $situacao, count($questoes), $baseId]);

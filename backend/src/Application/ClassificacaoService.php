@@ -167,11 +167,11 @@ final class ClassificacaoService
      * questões classificadas já sai "classificado"; os demais, "carregado".
      * @return array{cadernos:int, questoes:int, classificadas:int, completos:int, motivo:string}
      */
-    public function carregar(callable $log, int $limiteSegundos = 480, int $maxCadernos = 400): array
+    public function carregar(callable $log, int $limiteSegundos = 480, int $maxCadernos = 400, ?array $bancas = null): array
     {
         $r = ['cadernos' => 0, 'questoes' => 0, 'classificadas' => 0, 'completos' => 0, 'motivo' => 'fila vazia'];
         $inicio = time();
-        foreach ($this->questoes->paraCarregar($maxCadernos) as $c) {
+        foreach ($this->questoes->paraCarregar($maxCadernos, $bancas) as $c) {
             if (time() - $inicio > $limiteSegundos) { $r['motivo'] = 'tempo'; break; }
             $id = (string)$c['id'];
             $destino = $this->bases?->paraGravar((string)$c['banca'], $c['ano'] !== null ? (int)$c['ano'] : null);
@@ -184,7 +184,8 @@ final class ClassificacaoService
                 ['c' => $c, 'lista' => $lista, 'faltam' => $faltam] = $prep;
                 $situacao = $faltam ? 'carregado' : 'classificado';
                 $this->questoes->gravar($c, array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'], 'assunto' => $q['assunto'],
-                    'fonte' => $q['fonte'] ?? null, 'bloco' => $q['bloco'] ?? null, 'tipo' => $q['tipo'] ?? null], $lista), $baseId, $base, $situacao);
+                    'fonte' => $q['fonte'] ?? null, 'bloco' => $q['bloco'] ?? null, 'tipo' => $q['tipo'] ?? null], $lista), $baseId, $base, $situacao,
+                    count($faltam) < count($lista));
                 if ($this->itens) {
                     $resp = $this->gabarito($c, array_column($lista, 'n'));
                     foreach ($lista as $k => $q) $lista[$k] += $resp[$q['n']] ?? ['gabarito' => null, 'gabarito_fonte' => null, 'gabarito_preliminar' => null];
@@ -216,11 +217,11 @@ final class ClassificacaoService
      * agrupa as famílias das que ganharam disciplina e marca o caderno como classificado quando não falta nenhuma.
      * @return array{cadernos:int, completos:int, motivo:string}
      */
-    public function aplicarProntas(callable $log, int $limiteSegundos = 120, int $maxCadernos = 200): array
+    public function aplicarProntas(callable $log, int $limiteSegundos = 120, int $maxCadernos = 200, ?array $bancas = null): array
     {
         $r = ['cadernos' => 0, 'completos' => 0, 'motivo' => 'fila vazia'];
         $inicio = time();
-        foreach ($this->questoes->carregadosComProntas($maxCadernos) as $c) {
+        foreach ($this->questoes->carregadosComProntas($maxCadernos, $bancas) as $c) {
             if (time() - $inicio > $limiteSegundos) { $r['motivo'] = 'tempo'; break; }
             $id = (string)$c['id'];
             $destino = $this->bases?->paraGravar((string)$c['banca'], $c['ano'] !== null ? (int)$c['ano'] : null);

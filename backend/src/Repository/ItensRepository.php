@@ -51,11 +51,12 @@ final class ItensRepository
         foreach ($itens as $q) {
             if (($q['base'] ?? '') === '' || isset($ids[$q['base']])) continue;
             $h = substr(sha1($q['base']), 0, 20);
-            $base->execute('insert into diztudo.textos_base (hash, texto) values (?, ?) on conflict (hash) do nothing', [$h, $q['base']]);
-            $ids[$q['base']] = (string)$base->one('select id from diztudo.textos_base where hash = ?', [$h])['id'];
+            // numa ida só: grava se for novo e devolve o id (novo ou já existente)
+            $ids[$q['base']] = (string)$base->one('with i as (insert into diztudo.textos_base (hash, texto) values (?, ?) on conflict (hash) do nothing returning id)
+                select id from i union all select id from diztudo.textos_base where hash = ? limit 1', [$h, $q['base'], $h])['id'];
         }
         $novos = 0;
-        foreach (array_chunk($itens, 25) as $lote) {
+        foreach (array_chunk($itens, 50) as $lote) {
             $json = Json::codificar(array_map(fn($q) => [
                 'n' => (int)$q['n'], 'e' => $this->enunciadoArmazenado($q['enunciado']), 'a' => array_values($q['alternativas']),
                 'c' => mb_substr($q['contexto'] ?? '', 0, 300) ?: null, 'b' => ($q['base'] ?? '') !== '' ? (int)$ids[$q['base']] : null,

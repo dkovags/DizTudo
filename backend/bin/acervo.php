@@ -120,17 +120,21 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
         if (!in_array($b, RegrasAcervo::BANCAS, true) || in_array($b, $listaBancas, true)) continue;
         $disparar('trabalhar ' . escapeshellarg($b), __DIR__ . "/../acervo_$b.log");
     }
-    // carga das questões separadas nas bases (sem IA), por último: se o servidor recusar um disparo, que seja este. Quando
-    // uma rodada acha tudo vazio (carga e classificações prontas), grava acervo_carga_vazia.txt e a carga só volta a ser
-    // disparada uma hora depois.
-    $marcaCargaVazia = __DIR__ . '/../acervo_carga_vazia.txt';
-    if (!is_file($marcaCargaVazia) || filemtime($marcaCargaVazia) < time() - 3600) $disparar('carregar', __DIR__ . '/../acervo_carga.log');
+    // carga das questões nas bases (sem IA), por último: se o servidor recusar um disparo, que seja este. Três processos em
+    // paralelo, um por grupo de bases (cada base é um servidor próprio no Neon): Cebraspe (principal e antigas), FCC e as
+    // demais; cada um separa também os pendentes das suas bancas. Quando uma rodada acha tudo vazio (separação, carga e
+    // classificações prontas), grava acervo_carga_vazia_<grupo>.txt e o grupo só volta a ser disparado uma hora depois.
+    foreach (['cebraspe', 'fcc', 'outras'] as $grupoCarga) {
+        $marcaCargaVazia = __DIR__ . "/../acervo_carga_vazia_$grupoCarga.txt";
+        if (!is_file($marcaCargaVazia) || filemtime($marcaCargaVazia) < time() - 3600) $disparar("carregar $grupoCarga", __DIR__ . "/../acervo_carga_$grupoCarga.log");
+    }
 }
 // backup: a trava tem "geração" (acervo_backup_geracao.txt). Se o dono da trava parou e não dá para encerrá-lo (sem ps
 // ou sem permissão, como no CageFS do cPanel), passada a janela e mais 30 minutos da hora gravada nela a geração avança e a rodada segue
 // numa trava nova; o processo parado fica sem efeito.
 $geracaoBackup = __DIR__ . '/../acervo_backup_geracao.txt';
-$nomeTrava = fn() => sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'carga-drive', 'manutencao', 'carregar', 'reabrir-revisao', 'reabrir-pacotes'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : ''))
+$grupoTrava = $cmd === 'carregar' ? '_' . preg_replace('/[^a-z]/', '', (string)($argv[2] ?? 'todas')) : '';
+$nomeTrava = fn() => sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'carga-drive', 'manutencao', 'carregar', 'reabrir-revisao', 'reabrir-pacotes'], true) ? "_$cmd$grupoTrava" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : ''))
     . ($cmd === 'backup' ? '_g' . (int)@file_get_contents($geracaoBackup) : '') . '.lock';
 $trava = fopen($nomeTrava(), 'c+');
 if (!flock($trava, LOCK_EX | LOCK_NB) && $cmd === 'backup') {
@@ -513,7 +517,7 @@ switch ($cmd) {
         // primeira etapa da carga das questões (sem IA): separar os cadernos, conferir e marcar separado/revisar
         if ((bool)$config->get('acervo.separar', true)) {
             try {
-                $sep = $separacao()->processar($log, (int)$config->get('acervo.separacao_segundos', 180));
+                $sep = $separacao()->processar($log, (int)$config->get('acervo.separacao_segundos', 300));
                 if ($sep['cadernos'] || $sep['falhas']) $log('separação: ' . json_encode($sep, JSON_UNESCAPED_UNICODE));
             } catch (\Throwable $e) {
                 $log('separação: ' . $e->getMessage());
@@ -561,20 +565,31 @@ switch ($cmd) {
         $resultadoPiloto = $servicoPiloto->processar($log, 420, 1, $arquivoId);
         $log("piloto FGV $arquivoId: " . json_encode($resultadoPiloto, JSON_UNESCAPED_UNICODE));
         exit($resultadoPiloto['cadernos'] === 1 ? 0 : 1);
-    case 'carregar':   // php bin/acervo.php carregar [segundos] [max] – grava nas bases os cadernos separados, sem IA (disparado a cada rodada)
-        $segCarga = max(30, min(3000, (int)($argv[2] ?? 480)));
-        $maxCarga = max(1, min(5000, (int)($argv[3] ?? 400)));
+    case 'carregar':   // php bin/acervo.php carregar [cebraspe|fcc|outras|todas] [segundos] [max] – separa e grava nas bases, sem IA
+        $grupoCarga = (string)($argv[2] ?? 'todas');
+        $segCarga = max(30, min(3000, (int)($argv[3] ?? 480)));
+        $maxCarga = max(1, min(5000, (int)($argv[4] ?? 400)));
         // as bases pausadas (somente_leitura, PD0021) recebem a carga só neste processo; a classificação automática segue pausada
         $basesCarga = $basesQ->liberadaParaCarga();
+        $todasBancas = $basesCarga->bancasConfiguradas();
+        $bancasCarga = match ($grupoCarga) {
+            'cebraspe' => ['cebraspe'],
+            'fcc' => ['fcc'],
+            'outras' => array_values(array_diff($todasBancas, ['cebraspe', 'fcc'])),
+            default => null,
+        };
         $servCarga = new ClassificacaoService(new QuestoesRepository($db, $basesCarga), $repo, null, 0, new ItensRepository($db, $basesCarga), $basesCarga);
         $inicioCarga = time();
-        $rCarga = $servCarga->carregar($log, $segCarga, $maxCarga);
-        $log('carga: ' . json_encode($rCarga, JSON_UNESCAPED_UNICODE));
+        // primeiro a separação dos pendentes das bancas do grupo (até 35% do tempo); o que ela separa já entra na carga
+        $rSep = $separacao()->processar($log, max(30, intdiv($segCarga * 35, 100)), 400, $bancasCarga ?: null);
+        if ($rSep['cadernos'] || $rSep['falhas']) $log("separação ($grupoCarga): " . json_encode($rSep, JSON_UNESCAPED_UNICODE));
+        $rCarga = $servCarga->carregar($log, max(30, $segCarga - (time() - $inicioCarga)), $maxCarga, $bancasCarga);
+        $log("carga ($grupoCarga): " . json_encode($rCarga, JSON_UNESCAPED_UNICODE));
         // classificações prontas novas (do Claude, de hora em hora) nos cadernos já carregados, no tempo que sobrar (mínimo 60 s)
-        $rProntas = $servCarga->aplicarProntas($log, max(60, $segCarga - (time() - $inicioCarga)));
-        if ($rProntas['cadernos'] || $rProntas['motivo'] !== 'fila vazia') $log('prontas: ' . json_encode($rProntas, JSON_UNESCAPED_UNICODE));
-        $marcaVazia = __DIR__ . '/../acervo_carga_vazia.txt';
-        if ($rCarga['motivo'] === 'fila vazia' && $rCarga['cadernos'] === 0 && $rProntas['cadernos'] === 0) @file_put_contents($marcaVazia, date('c'));
+        $rProntas = $servCarga->aplicarProntas($log, max(60, $segCarga - (time() - $inicioCarga)), 200, $bancasCarga);
+        if ($rProntas['cadernos'] || $rProntas['motivo'] !== 'fila vazia') $log("prontas ($grupoCarga): " . json_encode($rProntas, JSON_UNESCAPED_UNICODE));
+        $marcaVazia = __DIR__ . "/../acervo_carga_vazia_$grupoCarga.txt";
+        if ($rCarga['motivo'] === 'fila vazia' && $rCarga['cadernos'] === 0 && $rProntas['cadernos'] === 0 && $rSep['cadernos'] === 0) @file_put_contents($marcaVazia, date('c'));
         elseif (is_file($marcaVazia)) @unlink($marcaVazia);
         break;
     case 'reabrir-revisao':   // php bin/acervo.php reabrir-revisao – cadernos em revisão ou sem questões voltam para a separação (regras novas)
