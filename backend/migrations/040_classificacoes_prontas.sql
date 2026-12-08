@@ -16,6 +16,6 @@ create table if not exists diztudo.classificacoes_prontas (
 );
 create index if not exists classificacoes_prontas_arquivo on diztudo.classificacoes_prontas (arquivo_id);
 
-grant select on diztudo.classificacoes_prontas to diztudo_api;
+grant select, insert on diztudo.classificacoes_prontas to diztudo_api;   -- insert: a recarga (045) guarda a classificação com o hash novo
 
 commit;
