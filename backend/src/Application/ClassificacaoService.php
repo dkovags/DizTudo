@@ -31,12 +31,12 @@ final class ClassificacaoService
     }
 
     /** @return array{cadernos:int, questoes:int, pedidos:int, motivo:string} */
-    public function processar(callable $log, int $limiteSegundos = 400, int $maxCadernos = 8): array
+    public function processar(callable $log, int $limiteSegundos = 400, int $maxCadernos = 8, ?string $arquivoId = null): array
     {
         $r = ['cadernos' => 0, 'questoes' => 0, 'pedidos' => 0, 'motivo' => 'fila vazia'];
         if (!$this->ia) { $r['motivo'] = 'IA desligada'; return $r; }
         $inicio = time();
-        foreach ($this->questoes->cadernos($maxCadernos) as $c) {
+        foreach ($this->questoes->cadernos($maxCadernos, $arquivoId) as $c) {
             if (time() - $inicio > $limiteSegundos) { $r['motivo'] = 'tempo'; break; }
             $id = (string)$c['id'];
             // base da banca para o ano do concurso (Cebraspe: últimos 10 anos ou antigas)

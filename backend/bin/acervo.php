@@ -23,6 +23,7 @@ declare(strict_types=1);
 //   php bin/acervo.php editais [n] – extrai na hora a estrutura de até n editais com a IA (a manutenção faz aos poucos)
 //   php bin/acervo.php bases | rotacionar – tamanho das bases de questões | passa para a base auxiliar os concursos que
 //                                          saíram da janela da principal (Cebraspe: 10 anos); mensal com questoes.rotacao_mensal
+//   php bin/acervo.php piloto-fgv <arquivo_id> – classifica um único caderno com a base FGV pausada
 //   php bin/acervo.php resumo
 require __DIR__ . '/../src/bootstrap.php';
 
@@ -516,6 +517,34 @@ switch ($cmd) {
             }
         }
         break;
+    case 'piloto-fgv':
+        $arquivoId = $argv[2] ?? '';
+        if (PHP_SAPI !== 'cli' || count($argv) !== 3 || !preg_match('/^[1-9][0-9]{0,17}$/D', $arquivoId)) {
+            $log('uso: php bin/acervo.php piloto-fgv <arquivo_id>');
+            exit(1);
+        }
+        $travaPiloto = fopen(sys_get_temp_dir() . '/diztudo_questoes.lock', 'c');
+        if (!$travaPiloto || !flock($travaPiloto, LOCK_EX | LOCK_NB)) {
+            $log('piloto FGV: trava de questões ocupada ou indisponível');
+            exit(75);
+        }
+        $registroPiloto = $db->one("select id, bancas, papel, janela_anos, ano_inicio, ano_fim, situacao
+            from diztudo.questoes_bases where id = 'fgv' and situacao = 'somente_leitura'");
+        if (!$registroPiloto || !$basesQ->db('fgv')) {
+            $log('piloto FGV: base pausada e configurada é obrigatória');
+            exit(1);
+        }
+        // Liberação só na memória deste processo. O agendador continua lendo o registro original.
+        $registroPiloto['situacao'] = 'ativa';
+        $basesPiloto = new BasesQuestoes(fn() => [$registroPiloto], fn(string $id) => $basesQ->db($id));
+        $provedor = (string)$config->get('ia.provedor', 'gemini');
+        $modelo = $provedor . ':' . (string)$config->get('ia.modelo',
+            $provedor === 'anthropic' ? 'claude-sonnet-5-5' : 'gemini-3.5-flash');
+        $servicoPiloto = new ClassificacaoService(new QuestoesRepository($db, $basesPiloto), $repo, App::modelo($config),
+            (int)$config->get('ia.classificacao_diaria', 400), new ItensRepository($db, $basesPiloto), $basesPiloto, $modelo);
+        $resultadoPiloto = $servicoPiloto->processar($log, 420, 1, $arquivoId);
+        $log("piloto FGV $arquivoId: " . json_encode($resultadoPiloto, JSON_UNESCAPED_UNICODE));
+        exit($resultadoPiloto['cadernos'] === 1 ? 0 : 1);
     case 'editais':   // php bin/acervo.php editais [n] – extrai na hora a estrutura de até n editais (padrão 3)
         $log('editais: ' . json_encode($estruturaEditais()->processar($log, 900, max(1, (int)($argv[2] ?? 3))), JSON_UNESCAPED_UNICODE));
         $log('editais (total): ' . json_encode((new \DizTudo\Repository\EditaisRepository($db))->resumo()));

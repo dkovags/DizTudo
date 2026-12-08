@@ -20,11 +20,12 @@ final class QuestoesRepository
     }
 
     /** Cadernos a separar e classificar: provas objetivas com texto, das bancas do piloto com base configurada. */
-    public function cadernos(int $n): array
+    public function cadernos(int $n, ?string $arquivoId = null): array
     {
         $bancas = array_values(array_intersect(RegrasQuestoes::BANCAS_PILOTO, $this->bases?->bancasConfiguradas() ?? []));
         if (!$bancas) return [];
         $lista = implode(', ', array_map(fn($b) => "'$b'", $bancas));
+        $porArquivo = $arquivoId !== null ? 'and a.id = ?' : '';
         return $this->db->query(
             "select a.id, a.banca, a.evento, e.id as evento_id, e.concurso_id, k.data_prova, a.descricao, a.nome_arquivo, e.ano, q.formato, q.nivel
                from diztudo.acervo_arquivos a
@@ -34,7 +35,8 @@ final class QuestoesRepository
                join diztudo.fila_questoes q on q.arquivo_id = a.id
              where a.banca in ($lista) and a.tipo = 'prova_objetiva'
                and q.situacao = 'separado' and q.tentativas < 3   -- só depois da etapa de separação (SeparacaoService)
-             order by e.ano desc nulls last, a.id desc limit ?", [$n]);
+               $porArquivo
+             order by e.ano desc nulls last, a.id desc limit ?", $arquivoId === null ? [$n] : [$arquivoId, $n]);
     }
 
     /** Disciplinas predominantes dos tópicos do edital do cargo ou concurso. */

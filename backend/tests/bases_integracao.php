@@ -333,5 +333,13 @@ $central->execute("update diztudo.edital_topico_assuntos set ativo=false where d
 $qr->atualizarResumos();
 igual2($rs->editais('cebraspe', 'lin')['linhas'], [], 'atualização dos resumos exclui vínculos inativos');
 
+$central->execute("insert into diztudo.fila_texto(arquivo_id,situacao) values (3,'extraido'),(4,'extraido')
+    on conflict (arquivo_id) do update set situacao=excluded.situacao");
+$central->execute("insert into diztudo.fila_questoes(arquivo_id,situacao) values (3,'separado'),(4,'separado')
+    on conflict (arquivo_id) do update set situacao=excluded.situacao");
+igual2(array_map('strval', array_column($qr->cadernos(1, '3'), 'id')), ['3'],
+    'seleção por arquivo encontra somente o caderno pedido mesmo quando há outro mais recente');
+igual2($qr->cadernos(1, '123456789'), [], 'arquivo ausente não aciona outro caderno da fila');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de integração passaram\n";
 exit($falhas ? 1 : 0);
