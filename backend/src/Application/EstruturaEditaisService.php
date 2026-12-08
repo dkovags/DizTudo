@@ -76,8 +76,12 @@ final class EstruturaEditaisService
                 $r['prontas']++;
                 $r['cargos'] += count($lido['cargos']);
             } catch (ErroBanco $e) {
-                $r['motivo'] = 'banco indisponível';
                 $log("editais: pronta {$p['id']}: " . $e->getMessage());
+                if ($e->violouRestricao()) {   // dado recusado pelo banco não é banco fora do ar: registra o erro e segue para a próxima
+                    try { $this->editais->marcarPronta($p['id'], $e->getMessage()); } catch (\Throwable) {}
+                    continue;
+                }
+                $r['motivo'] = 'banco indisponível';
                 return $r;
             } catch (\Throwable $e) {
                 try { $this->editais->marcarPronta($p['id'], $e->getMessage()); } catch (\Throwable) {}

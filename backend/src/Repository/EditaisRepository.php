@@ -79,7 +79,9 @@ final class EditaisRepository
                 foreach (array_values($c['topicos']) as $k => $t) {
                     $as = $c['disciplina'] !== null && isset($assuntos[$c['disciplina']]) ? RegrasEdital::assuntoDoTopico($t, $assuntos[$c['disciplina']]) : null;
                     $valores[] = '(?, ?, ?, ?, ?)';
-                    $principal = $pares[$t][0] ?? ['disciplina' => $as !== null ? $c['disciplina'] : null, 'assunto' => $as];
+                    // o assunto achado pelo nome pode ser um alias (assunto de outra disciplina): grava o canônico, que é o que existe em diztudo.assuntos
+                    [$dAs, $as] = $as !== null ? (RegrasQuestoes::aliases((string)$c['disciplina'])[$as] ?? [$c['disciplina'], $as]) : [null, null];
+                    $principal = $pares[$t][0] ?? ['disciplina' => $dAs, 'assunto' => $as];
                     array_push($params, $cid, $k + 1, $t, $principal['disciplina'], $principal['assunto']);
                 }
                 $db->execute('insert into diztudo.edital_topicos (conteudo_id, ordem, texto, disciplina, assunto) values ' . implode(', ', $valores), $params);
@@ -137,8 +139,7 @@ final class EditaisRepository
         return array_map(fn($l) => ['id' => (string)$l['arquivo_id'], 'estrutura' => (string)$l['estrutura'], 'fonte' => (string)$l['fonte']],
             $this->db->query("select p.arquivo_id, p.estrutura::text as estrutura, p.fonte from diztudo.edital_estruturas_prontas p
                  where p.aplicada_em is null and p.erro is null
-                   and not exists (select 1 from diztudo.edital_cargos c where c.arquivo_id = p.arquivo_id)
-                 order by p.criado_em limit ?", [$n]));
+                 order by p.criado_em limit ?", [$n]));   // sem pular edital que já tem cargos: a aplicação interrompida no meio é retomada
     }
 
     /** Lotes de estruturas no armazenamento (migração 050) ainda não lidos. @return list<array{objeto:string, banca:string, deposito:int, sha256:string, fonte:string}> */

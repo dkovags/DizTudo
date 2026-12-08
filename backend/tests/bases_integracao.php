@@ -577,6 +577,20 @@ igual2([$rp['prontas'], $rp['cargos'], $lig, (bool)$central->one("select aplicad
     [1, 1, [['texto' => 'Emprego do sinal indicativo de crase', 'disciplina' => 'por', 'assunto' => 'p09s1']], true, 'adm'],
     'estrutura pronta: aplicada sem IA, código da disciplina e ligação só com assunto válido');
 igual2($svcP->processar(fn() => null, 60)['prontas'], 0, 'estrutura pronta: não reaplica');
+// alias de assunto (migração 038): o assunto reconhecido pelo nome pode ser um alias, que não existe em diztudo.assuntos – grava o canônico;
+// e uma pronta interrompida no meio (edital já com cargos) é retomada
+$central->execute("insert into diztudo.assunto_alias (alias_disciplina, alias_codigo, pai, nome, canonico_disciplina, canonico_codigo) values ('adm', 'zalias1', null, 'Zebras alienígenas quânticas', 'por', 'p09s1') on conflict do nothing");
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status, descricao, nome_arquivo) values (811, 'cebraspe', 'E23', 'edital_abertura', 'edital', 'extraido', 'Edital de abertura', 'edital_alias.pdf')");
+$central->execute("insert into diztudo.edital_cargos (arquivo_id, cargo, cargo_chave) values (811, 'Analista Alias', ?)", [\DizTudo\Domain\RegrasEdital::chaveCargo('Analista Alias')]);
+$central->execute("insert into diztudo.edital_estruturas_prontas (arquivo_id, estrutura, fonte) values (811, ?::jsonb, 'claude:regras')", [json_encode([
+    'dataProva' => '', 'comuns' => [], 'cargos' => [['cargo' => 'Analista Alias', 'disciplinas' => [['nome' => 'Direito Administrativo', 'bloco' => 'especificos',
+        'topicos' => ['Zebras alienígenas quânticas', 'Tópico sem assunto nenhum xyzw']]]]]], JSON_UNESCAPED_UNICODE)]);
+\DizTudo\Domain\RegrasQuestoes::usarTaxonomia(fn() => (new \DizTudo\Repository\TaxonomiaRepository($central))->carregar());
+$rAl = $svcP->processar(fn($m) => print("  $m\n"), 60);
+igual2([$rAl['prontas'], $central->query("select t.disciplina, t.assunto from diztudo.edital_topicos t join diztudo.edital_conteudos c on c.id = t.conteudo_id
+    join diztudo.edital_blocos b on b.id = c.bloco_id join diztudo.edital_cargos g on g.id = b.cargo_id where g.arquivo_id = 811 order by t.ordem")],
+    [1, [['disciplina' => 'por', 'assunto' => 'p09s1'], ['disciplina' => null, 'assunto' => null]]],
+    'estrutura pronta: assunto alias vira o canônico e a pronta de edital já com cargos é retomada');
 
 // lotes de estruturas no armazenamento (migração 050): SHA-256 conferido, cada estrutura vira pronta e é aplicada
 $aplicar($central, '050_estruturas_lotes.sql');
