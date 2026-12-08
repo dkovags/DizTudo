@@ -7,7 +7,8 @@ uso: python3 fluxo.py preparar [tamanho]   -> cria os lotes que já podem ser cr
 """
 import json,os,glob,collections,sys,re,unicodedata
 B='/home/claude/editais/map/'
-PD,PB='d1','b1'   # pastas dos lotes D e B
+PD,PB=os.environ.get('PD','d1'),os.environ.get('PB','b1')   # pastas dos lotes D e B
+LISTA=os.environ.get('LISTA','/home/claude/editais/limpos5.txt'); SAIDA=os.environ.get('SAIDA','/home/claude/editais/regras_out4'); FINAL=os.environ.get('FINAL','final')
 D=json.load(open('/home/claude/classif/disciplinas.json'))
 A=json.load(open('/home/claude/classif/assuntos.json'))
 VAL=collections.defaultdict(set)
@@ -23,8 +24,8 @@ EXATO={}
 for c,v in D.items():
     EXATO.setdefault(chave_nome(v['nome']),c)   # só o nome da disciplina; apelido vai para a passagem D
 def disc_exata(rotulo): return EXATO.get(chave_nome(rotulo))
-def editais(): return open('/home/claude/editais/limpos5.txt').read().split()
-def estrutura(i): return json.load(open(f'/home/claude/editais/regras_out4/{i}.json'))
+def editais(): return open(LISTA).read().split()
+def estrutura(i): return json.load(open(f'{SAIDA}/{i}.json'))
 def conteudos(s): return s['comuns']+[x for c in s['cargos'] for x in c['disciplinas']]
 
 def ler_out(arq, itens, modo, ds=None):
@@ -130,7 +131,7 @@ def preparar(T):
     print(f'respostas: D {len(rd)}, B {len(rb)} | lotes novos: D {nd} ({len(paraD)} itens), B {nb} ({ib} itens)')
 
 def montar():
-    rd,rb,emd,emb=estado(); os.makedirs(B+'final',exist_ok=True)
+    rd,rb,emd,emb=estado(); os.makedirs(B+FINAL,exist_ok=True)
     tot=collections.Counter(); prontos=[]
     for i in editais():
         s=estrutura(i); falta=0
@@ -161,7 +162,7 @@ def montar():
             d['disciplina']=ex or (mais[0][0] if mais and mais[0][1]>=0.5*max(1,len(novo)) else '')
         tot['faltando']+=falta
         if falta==0:
-            json.dump(s,open(B+f'final/{i}.json','w'),ensure_ascii=False,separators=(',',':')); prontos.append(i)
+            json.dump(s,open(B+FINAL+f'/{i}.json','w'),ensure_ascii=False,separators=(',',':')); prontos.append(i)
     open(B+'prontos.txt','w').write('\n'.join(prontos))
     print('editais completos',len(prontos),'de',len(editais()),dict(tot))
 

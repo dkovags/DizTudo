@@ -3,13 +3,13 @@
 Entrada: texto do edital. Saída: (estrutura no formato de RegrasEdital::promptTodos, avisos).
 Se a lista de avisos não estiver vazia, o edital não deve ser aceito sem conferência (vai para a IA).
 """
-import re, json, sys
+import re, json, sys, collections
 
 MAI = 'A-ZÀ-ÖØ-Þ'
 NIVEIS = 9   # até que nível da numeração o tópico é dividido (1 = só "1", "2"...; 9 = todos os subitens)
 LONGO = 300  # tamanho máximo de um tópico
 BLOCO = re.compile(r'^(?:\d+(?:\.\d+)*\s+)?CONHECIMENTOS\s+(GERAIS|B[ÁA]SICOS|ESPEC[ÍI]FICOS|COMPLEMENTARES|ESPECIALIZADOS)\b([^:]*)$')
-CARGO = re.compile(r'^(?:\d+(?:\.\d+)*\s+)?(CARGOS?|EMPREGOS?|FUN[ÇC][ÃA]O|FUN[ÇC][ÕO]ES|ESPECIALIDADES?|[ÁA]REAS?|DISCIPLINAS?|PROGRAMAS?|CURSOS?|ATIVIDADES?|PERFIL|PERFIS|POSTOS?)\s+(\d+(?:\s*(?:,|E|A|AO|/)\s*\d+)*)\s*[:–-]\s*(.*)$')
+CARGO = re.compile(r'^(?:\d+(?:\.\d+)*\s+)?(CARGOS?|EMPREGOS?|FUN[ÇC][ÃA]O|FUN[ÇC][ÕO]ES|ESPECIALIDADES?|[ÁA]REAS?|DISCIPLINAS?|PROGRAMAS?|CURSOS?|ATIVIDADES?|PERFIL|PERFIS|POSTOS?|[ÊE]NFASES?)\s+(\d+(?:\s*(?:,|E|A|AO|/)\s*\d+)*)\s*[:–-]\s*(.*)$')
 DISC = re.compile(r'^([%s][%s0-9 ,/\-–()ºª.&]{2,140}?):\s*(.*)$' % (MAI, MAI))
 GRUPO = re.compile(r'^(GRUPO|BLOCO|M[ÓO]DULO|PARTE|EIXO)\s+([IVX]{1,4}|\d{1,2})\b[^:]{0,80}$')
 FIM = re.compile(r'^(ANEXO\b|\d+\s+D[AOE]S?\s+[%s]{3,})' % MAI)
@@ -25,10 +25,16 @@ def secao(texto):
         if re.match(r'^\s*\d+\s+DOS\s+OBJETOS\s+DE\s+AVALIA', l):
             ini = i
     if ini is None:
+        for i, l in enumerate(linhas):
+            if re.match(r'^\s*ANEXO\s+[IVX\d]+\s*[–-]?\s*(D[OA]S?\s+)?(OBJETOS DE AVALIA|CONTE[ÚU]DO PROGRAM)', l.strip()):
+                ini = i
+            elif re.match(r'^\s*\d+(\.\d+)*\s+CONHECIMENTOS\s*$', l) and any(re.search(r'Nas provas,? ser[ãa]o avaliad', x) for x in linhas[i + 1:i + 4]):
+                ini = i - 1
+    if ini is None:
         return None
     fim = len(linhas)
     for i in range(ini + 1, len(linhas)):
-        if FIM.match(linhas[i].strip()) and not re.match(r'^\d+\s+DOS\s+OBJETOS', linhas[i].strip()):
+        if FIM.match(linhas[i].strip()) and not re.match(r'^\d+\s+(DOS\s+OBJETOS|CONHECIMENTOS\s*$|HABILIDADES)', linhas[i].strip()):
             fim = i
             break
     # assinatura no fim do edital (nome em maiúsculas e o cargo de quem assina na linha seguinte) também encerra a seção
@@ -93,6 +99,15 @@ def juntar(linhas):
                 j += 1
                 l += ' ' + linhas[j].strip()
             i = j
+        elif (re.fullmatch(r'[%s][%s0-9 ,/\-–&()ºª]{3,140}' % (MAI, MAI), l) and (i == 0 or not linhas[i - 1].strip())
+              and not BLOCO.match(l) and not CARGO.match(l) and not GRUPO.match(l) and not FIM.match(l)
+              and not re.match(r'^(CONHECIMENTOS|HABILIDADES|ANEXO)\b', l)
+              and (lambda prox: bool(prox) and re.match(r'1\.?\s+[%s]' % MAI, prox) is not None)(next((x.strip() for x in linhas[i + 1:i + 3] if x.strip()), ''))):
+            j = i + 1
+            while not linhas[j].strip():
+                j += 1
+            l = l + ': ' + linhas[j].strip()
+            i = j
         elif (i + 1 < len(linhas) and (i == 0 or not linhas[i - 1].strip() or BLOCO.match(linhas[i - 1].strip()) or CARGO.match(linhas[i - 1].strip()))
               and re.fullmatch(r'[%s][%s0-9 ,/\-–&]{10,120}' % (MAI, MAI), l) and not BLOCO.match(l) and not CARGO.match(l) and not GRUPO.match(l)
               and (len(l) >= 60 or re.search(r'(?: (?:E|DE|DA|DO|DAS|DOS|EM|PARA|COM|NO|NA|À|A)|[,–-])$', l))
@@ -119,7 +134,7 @@ def cab_disc(l):
             fora = re.sub(r'\([^()]*\)', '', nome)
             if not (2 < len(fora) <= 140) or not re.fullmatch(r'[%s][%s0-9 ,/\-–ºª.&]*' % (MAI, MAI), fora.strip()):
                 return None
-            if re.search(r'[a-zà-ÿ]', re.sub(r'\(a\)|\(as\)|\(o\)|\(os\)', '', nome)):
+            if re.search(r'[a-zà-ÿ]', fora):   # minúsculas só entre parênteses ("(Primeira e Segunda Fases)")
                 return None
             if resto and not re.match(r'[%s0-9“"(\[]' % MAI, resto):   # "TBJ: coeficiente..." é texto corrido
                 return None
@@ -435,6 +450,12 @@ def ler(texto, dica=None):
     if maior > max(cargos):
         avisos.append(f'cargos no edital até {maior}, na seção até {max(cargos)}')
 
+    # cargos com o mesmo nome (a seção corta o complemento): busca o nome completo na descrição dos cargos,
+    # com a linha seguinte entre parênteses; se não achar, acrescenta o número do cargo
+    vistos = collections.Counter(re.sub(r'\s+', ' ', v) for v in cargos.values())
+    for n in [n for n in cargos if vistos[re.sub(r'\s+', ' ', cargos[n])] > 1]:
+        mm = re.search(r'^\s*(?:\d+(?:\.\d+)*\s+)?(?:CARGO|EMPREGO)\s+%d\s*:\s*([^\n]+)\n\s*(\([^)\n]{3,120}\))' % n, texto, re.M)
+        cargos[n] = (cargos[n].strip() + ' ' + mm.group(2)) if mm else '%s (cargo %d)' % (cargos[n].strip(), n)
     niveis = niveis_dos_cargos(texto)
     for b in blocos:
         if isinstance(b[2], str):
