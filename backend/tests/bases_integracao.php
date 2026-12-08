@@ -552,5 +552,15 @@ $expQ->atualizarSeparacao();
 igual2([$sep['situacao'] ?? null, $sep['p'] ?? null, $central->one("select situacao from diztudo.questoes_expurgo where etapa = 'separacao' and arquivo_id = 600")['situacao']],
     ['pendente', 'numeracao_duplicada:2', 'tratado'], 'expurgo: caderno em revisar entra e sai como tratado quando separa');
 
+// logs do servidor no banco (migração 047): fim do arquivo, com conexão mascarada
+$aplicar($central, '047_servidor_logs.sql');
+$dirLogs = sys_get_temp_dir() . '/diztudo_logs_teste';
+@mkdir($dirLogs);
+file_put_contents("$dirLogs/acervo_carga_cebraspe.log", "inicio\nconectando postgresql://u:segredo@host/db\nfim\n");
+\DizTudo\Infra\ServidorLogs::publicar($central, $dirLogs);
+$lg = $central->one("select conteudo from diztudo.servidor_logs where nome = 'acervo_carga_cebraspe.log'");
+igual2([str_contains($lg['conteudo'] ?? '', 'fim'), str_contains($lg['conteudo'] ?? '', 'segredo'),
+    (bool)$central->one("select 1 as x from diztudo.servidor_logs where nome = '_marcas_e_travas'")], [true, false, true], 'logs do servidor: gravados no banco e mascarados');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de integração passaram\n";
 exit($falhas ? 1 : 0);

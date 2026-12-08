@@ -401,6 +401,8 @@ switch ($cmd) {
         if (($saida = getenv('GITHUB_OUTPUT')) !== false && $saida !== '') @file_put_contents($saida, 'continuar=' . ($vazia || $proc === null ? '0' : '1') . "\n", FILE_APPEND);
         break;
     case 'trabalhar':
+        // cópia dos logs, travas e processos no banco (migração 047), para consulta sem acesso ao servidor
+        if ($soBanca === null && getenv('DIZTUDO_FILHO') !== '1') \DizTudo\Infra\ServidorLogs::publicar($db, __DIR__ . '/..');
         if ($soBanca !== null) {
             // Só estas bancas: catálogo de cada uma uma vez por dia (retomando de onde parou) e a fila só delas.
             $tempo = intdiv(240, count($listaBancas));
