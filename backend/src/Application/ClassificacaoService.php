@@ -19,6 +19,9 @@ use DizTudo\Repository\QuestoesRepository;
  */
 final class ClassificacaoService
 {
+    /** @var array<string, array<string, list<array>>> seções de gabarito já lidas, por banca:evento (só nesta rodada) */
+    private array $gabaritosLidos = [];
+
     public function __construct(
         private readonly QuestoesRepository $questoes,
         private readonly AcervoRepository $acervo,
@@ -349,13 +352,21 @@ final class ClassificacaoService
     private function gabarito(array $caderno, array $numeros): array
     {
         if (!$this->itens) return [];
-        $secoes = ['definitivo' => [], 'gabarito' => [], 'preliminar' => []];
-        foreach ($this->itens->gabaritos((string)$caderno['banca'], (string)$caderno['evento']) as $g) {
-            $t = $this->acervo->texto((string)$g['id']);
-            if ($t === null) continue;
-            $fonte = RegrasQuestoes::fonteDoGabarito((string)($g['tipo'] ?? ''));
-            foreach (RegrasQuestoes::lerGabarito($t) as $s) $secoes[$fonte][] = $s + ['rotulo' => (string)$g['descricao']];
+        // os mesmos arquivos de gabarito servem a todos os cadernos do concurso: lidos uma vez por rodada (a Câmara 2023
+        // da FGV tem 18 arquivos de gabarito; sem isso, cada caderno relia todos do armazenamento)
+        $chave = $caderno['banca'] . ':' . $caderno['evento'];
+        if (!isset($this->gabaritosLidos[$chave])) {
+            $secoesLidas = ['definitivo' => [], 'gabarito' => [], 'preliminar' => []];
+            foreach ($this->itens->gabaritos((string)$caderno['banca'], (string)$caderno['evento']) as $g) {
+                $t = $this->acervo->texto((string)$g['id']);
+                if ($t === null) continue;
+                $fonte = RegrasQuestoes::fonteDoGabarito((string)($g['tipo'] ?? ''));
+                foreach (RegrasQuestoes::lerGabarito($t) as $s) $secoesLidas[$fonte][] = $s + ['rotulo' => (string)$g['descricao']];
+            }
+            if (count($this->gabaritosLidos) >= 50) array_shift($this->gabaritosLidos);
+            $this->gabaritosLidos[$chave] = $secoesLidas;
         }
+        $secoes = $this->gabaritosLidos[$chave];
         $pares = [];
         foreach ($secoes as $fonte => $lista) {
             // certo/errado pelo formato detectado no caderno (antes, pela banca: errava a Cebraspe de múltipla escolha e a Quadrix de certo/errado)
