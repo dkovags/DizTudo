@@ -163,6 +163,61 @@ final class RegrasEdital
      * maior vence (empate: o nome mais longo). Número de lei presente nos dois ("8.112/1990") vale nota cheia.
      * @param array<string,string> $assuntos código => nome (da disciplina do tópico)
      */
+    private const MESES = ['JANEIRO' => 1, 'FEVEREIRO' => 2, 'MARÇO' => 3, 'MARCO' => 3, 'ABRIL' => 4, 'MAIO' => 5, 'JUNHO' => 6,
+        'JULHO' => 7, 'AGOSTO' => 8, 'SETEMBRO' => 9, 'OUTUBRO' => 10, 'NOVEMBRO' => 11, 'DEZEMBRO' => 12];
+
+    /**
+     * Data de aplicação das provas objetivas lida no texto do edital, sem IA: a linha do cronograma ("Aplicação das provas
+     * objetivas 12/9/2021", "13 e 14/7/2021") ou a frase ("as provas objetivas serão aplicadas na data provável de 12 de
+     * setembro de 2021"). Vale a última menção do texto (o cronograma fica no fim do edital de abertura; numa retificação, o
+     * "leia-se" vem depois do "onde se lê"). Numa mudança de data ("de 12 de setembro para 19 de setembro"), vale a nova.
+     * Menções que tratam de outra etapa (prática, oral, TAF, títulos, curso de formação) são ignoradas, e o ano tem de estar
+     * perto do ano do concurso, quando informado.
+     */
+    public static function dataProvaCronograma(string $texto, ?int $anoConcurso = null): ?string
+    {
+        $t = (string)preg_replace('/\s+/u', ' ', mb_strtoupper($texto));
+        $mes = implode('|', array_keys(self::MESES));
+        $data = '(?:(\d{1,2})[º°]?(?:\s*(?:,|E|A)\s*\d{1,2}[º°]?)*\s*\/\s*(\d{1,2})\s*\/\s*(\d{4}|\d{2})(?!\d)'
+            . "|(\d{1,2})[º°]?\s+DE\s+($mes)(?:\s+DE\s+(\d{4}))?)";
+        if (!preg_match_all('/(?:APLICA[ÇC][ÃA]O|REALIZA[ÇC][ÃA]O) D[AO]S? PROVAS?|PROVAS? OBJETIVAS?[^.;]{0,80}?SER[ÃA]O (?:RE)?(?:APLICADAS?|REALIZADAS?)/u',
+            $t, $ancoras, PREG_OFFSET_CAPTURE)) return null;
+        $achada = null;
+        foreach ($ancoras[0] as [$ancora, $pos]) {
+            $janela = substr($t, $pos + strlen($ancora), 400);
+            if (!preg_match_all("/$data/u", $janela, $ds, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) continue;
+            $antes = substr($janela, 0, $ds[0][0][1]);
+            if (mb_strlen($antes) > 160) continue;
+            $objetiva = str_contains($ancora . $antes, 'OBJETIV');
+            if (!$objetiva && preg_match('/PR[ÁA]TICA|ORAL|DISCURSIVA|APTID|\bTAF\b|T[ÍI]TULOS|FORMA[ÇC][ÃA]O|ETAPA|F[ÍI]SIC|PER[ÍI]CIA/u', $antes)) continue;
+            $escolhida = $ds[0];
+            if (isset($ds[1])) {
+                $entre = substr($janela, $ds[0][0][1] + strlen($ds[0][0][0]), $ds[1][0][1] - $ds[0][0][1] - strlen($ds[0][0][0]));
+                if (mb_strlen($entre) < 60 && preg_match('/\bPARA\b|LEIA-SE/u', $entre)) $escolhida = $ds[1];
+            }
+            $d = self::dataDoTrecho($escolhida, $ds[1] ?? null, $anoConcurso);
+            if ($d !== null) $achada = $d;
+        }
+        return $achada;
+    }
+
+    /** @param array<int, array{0:string,1:int}> $m grupos de uma data (numérica: 1-3; por extenso: 4-6) */
+    private static function dataDoTrecho(array $m, ?array $seguinte, ?int $anoConcurso): ?string
+    {
+        if (($m[1][0] ?? '') !== '') {
+            [$dia, $mes, $ano] = [(int)$m[1][0], (int)$m[2][0], (int)$m[3][0]];
+        } else {
+            [$dia, $mes] = [(int)$m[4][0], self::MESES[$m[5][0]] ?? 0];
+            $ano = (int)($m[6][0] ?? 0);
+            if (!$ano && $seguinte !== null) $ano = (int)($seguinte[6][0] ?? ($seguinte[3][0] ?? 0));
+            if (!$ano && $anoConcurso !== null) $ano = $anoConcurso;
+        }
+        if ($ano > 0 && $ano < 100) $ano += 2000;
+        if (!$ano || !checkdate($mes, $dia, $ano) || $ano < 1990) return null;
+        if ($anoConcurso !== null && ($ano < $anoConcurso - 1 || $ano > $anoConcurso + 2)) return null;
+        return sprintf('%04d-%02d-%02d', $ano, $mes, $dia);
+    }
+
     public static function assuntoDoTopico(string $topico, array $assuntos): ?string
     {
         $t = self::radicais($topico);

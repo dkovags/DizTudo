@@ -219,6 +219,28 @@ igual2([count($tec['blocos'] ?? []), $tec['blocos'][0]['conteudos'][0]['discipli
 igual2($central->one("select data_prova::text as d, cargos::text as cargos from diztudo.edital_extracoes where arquivo_id = 91"), ['d' => '2025-03-16', 'cargos' => '2'], 'extração registrada com a data da prova');
 igual2((int)$central->one("select count(*) as n from diztudo.edital_topicos where assunto in ('p07', 'p09', 'a04', 'a05', 'c13')")['n'], 8, 'tópicos ligados aos assuntos (comuns em cada cargo; 1 do edital anterior)');
 igual2($svc->processar(fn() => null)['motivo'], 'fila vazia', 'extração em massa: não repete');
+
+// migração 046: mudança de data e retificação do edital normativo saem do catálogo; data da prova lida sem IA
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, descricao, nome_arquivo, data_arquivo, status, pdf_status) values
+    (93, 'cebraspe', 'E24', 'edital_outro', 'edital', 'Comunicado - Alteração de data', 'c.pdf', '2025-02-20', 'ignorado', 'ignorado'),
+    (94, 'cebraspe', 'E24', 'edital_outro', 'edital', 'Edital nº 7 - Retificação do resultado final nas provas objetivas', 'r.pdf', '2025-05-01', 'ignorado', 'ignorado')");
+$aplicar($central, '046_retificacoes_e_datas_da_prova.sql');
+igual2($central->query("select a.id, a.tipo, p.situacao as pdf, t.situacao as texto from diztudo.acervo_arquivos a
+        left join diztudo.fila_pdf p on p.arquivo_id = a.id left join diztudo.fila_texto t on t.arquivo_id = a.id where a.id in (93, 94) order by a.id"),
+    [['id' => '93', 'tipo' => 'edital_retificacao', 'pdf' => 'pendente', 'texto' => 'pendente'], ['id' => '94', 'tipo' => 'edital_outro', 'pdf' => null, 'texto' => null]],
+    'migração 046: mudança de data vira retificação e entra nas filas; retificação de resultado fica no catálogo');
+$central->execute("update diztudo.acervo_arquivos set data_arquivo = '2025-01-10', texto = ? where id = 91",
+    [str_repeat('Conteúdo programático. ', 300) . "\nANEXO I – CRONOGRAMA\nAplicação das provas objetivas 16/3/2025\nDivulgação do gabarito 18/3/2025"]);
+$central->execute("update diztudo.acervo_arquivos set texto = 'torna pública a alteração da data de aplicação das provas objetivas, de 16 de março para 30 de março de 2025.' where id = 93");
+$central->execute("update diztudo.fila_texto set situacao = 'extraido' where arquivo_id = 93");
+$dps = new \DizTudo\Application\DatasProvaService($er, new \DizTudo\Repository\AcervoRepository($central));
+$rDp = $dps->processar(fn() => null);
+igual2([$rDp['lidos'], $rDp['com_data'], $rDp['falhas']], [4, 2, 0], 'datas da prova: abertura e retificações lidas, duas com data');
+igual2($central->query('select arquivo_id, data_prova::text as d from diztudo.edital_datas where data_prova is not null order by arquivo_id'),
+    [['arquivo_id' => '91', 'd' => '2025-03-16'], ['arquivo_id' => '93', 'd' => '2025-03-30']], 'datas da prova: cronograma do edital e nova data da retificação');
+igual2($central->one('select data_prova::text as d from diztudo.concursos where id = ?', [$ev['E24']])['d'] ?? null, '2025-03-30',
+    'datas da prova: o concurso fica com a data do documento publicado por último');
+igual2($dps->processar(fn() => null)['motivo'], 'fila vazia', 'datas da prova: cada edital é lido uma vez');
 $qr->atualizarResumos();
 igual2($central->one("select editais, cargos from diztudo.mv_edital_disciplinas where disciplina = 'por'"), ['editais' => '2', 'cargos' => '3'], 'view do que os editais pedem por disciplina');
 igual2((int)$central->one("select topicos from diztudo.mv_edital_assuntos where disciplina = 'por' and assunto = 'p09'")['topicos'], 3, 'view dos tópicos dos editais por assunto');

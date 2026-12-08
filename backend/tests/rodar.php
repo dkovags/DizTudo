@@ -126,7 +126,44 @@ foreach ([
     ['Edital nº 3 – Retificação do edital de abertura', 'edital_retificacao'],
     ['Comunicado – Reabertura da atualização da FIP', 'edital_outro'],
     ['Edital nº 13 - Resultado final no procedimento de confirmação', 'edital_outro'],
+    // retificações do edital normativo sem a palavra "abertura" e publicações sobre a data das provas (migração 046)
+    ['Edital nº 2 - Retificações ao Edital nº 1 – SESAU/AL, de 11 de junho de 2021', 'edital_retificacao'],
+    ['Edital nº 4 - Retificação do subitem 2.2 referente ao cargo de Técnico em Radiologia - Edital nº 1', 'edital_retificacao'],
+    ['Edital nº 3 - Retificação de conteúdo programático', 'edital_retificacao'],
+    ['Edital nº 10 – Retificação do Cronograma Previsto – Anexo I do Edital nº 001 SEAD/SEFAZ', 'edital_retificacao'],
+    ['Edital n° 2 - Retificações ', 'edital_retificacao'],
+    ['Comunicado - Alteração de data', 'edital_retificacao'],
+    ['Edital nº 5 – Informações das provas objetivas e data da disponibilização do link de consulta individual aos locais de realização das provas', 'edital_retificacao'],
+    ['Edital nº 78 -  Adiamento da aplicação das provas objetivas', 'edital_retificacao'],
+    ['Edital nº 8 – Nova data de aplicação da prova objetiva (P2) e da prova discursiva (P3) e retificação do Anexo I – Cronograma Previsto do Edital nº 1', 'edital_retificacao'],
+    ['Edital nº 7 - Retificação do resultado final nas provas objetivas', 'edital_outro'],
+    ['Edital nº 12 - Retificação referente ao nome de candidata', 'edital_outro'],
+    ['Edital nº 7 – Retificação do subitem 4.2 do Edital nº 6', 'edital_outro'],
+    ['Edital nº 20 –  Retificação da data de agendamento para assistir à prova oral', 'edital_outro'],
+    ['Comunicado – Alteração da data divulgada no item 4.1 do Edital nº 8', 'edital_outro'],
+    ['Edital nº 18 – Resultado final TAF, convocações e retificação', 'edital_outro'],
 ] as [$d, $t]) igual(RegrasAcervo::tipoEdital($d), $t, "tipo do edital: $d");
+foreach ([
+    ['Comunicado - Alteração do cronograma', true],
+    ['Retficação do Edital nº 93 - Retificação de Data e Local de aplicação do Teste de Aptidão Física - TAF - Fulano de Tal', false],
+    ['Comunicado – Remarcação das provas objetivas', true],
+    ['Comunicado – Adiamento da divulgação do resultado', false],
+    ['Comunicado – Nova data para pagamento da taxa de inscrição', false],
+] as [$d, $t]) igual(RegrasAcervo::complementoDoEdital($d), $t, "complemento do edital: $d");
+igual(RegrasAcervo::tipoIades('Comunicado - Alteração do cronograma'), 'edital_retificacao', 'IADES: alteração do cronograma vale como retificação');
+igual(RegrasAcervo::tipoQuadrix('Comunicado (adiamento das provas objetivas) 03/08/2026'), 'edital_retificacao', 'Quadrix: adiamento das provas vale como retificação');
+igual(RegrasAcervo::tipoIades('Prova objetiva aplicada em 17/05'), 'prova_objetiva', 'IADES: prova aplicada continua prova');
+foreach ([
+    ["ANEXO I – CRONOGRAMA\nData limite para pagamento 26/7/2021\nAplicação das provas objetivas 12/9/2021\nDivulgação do gabarito 14/9/2021", 2021, '2021-09-12'],
+    ['8.1 As provas objetivas terão a duração de 3 horas e serão aplicadas na data provável de 12 de setembro de 2021, no turno da manhã.', 2021, '2021-09-12'],
+    ['torna pública a alteração da data de aplicação das provas objetivas, de 12 de setembro para 19 de setembro de 2021.', 2021, '2021-09-19'],
+    ['Onde se lê: Aplicação das provas objetivas 12/9/2021 Leia-se: Aplicação das provas objetivas 26/9/2021', 2021, '2021-09-26'],
+    ['Aplicação das provas 13 e 14/11/2021', 2021, '2021-11-13'],
+    ['Data provável de aplicação das provas: 5/12/21', 2021, '2021-12-05'],
+    ['Aplicação da prova prática 3/10/2021', 2021, null],
+    ['Aplicação das provas objetivas 12/9/2015', 2021, null],
+    ['8.1 As provas objetivas serão aplicadas na data provável estabelecida no cronograma constante do Anexo I.', 2021, null],
+] as [$txt, $ano, $esp]) igual(\DizTudo\Domain\RegrasEdital::dataProvaCronograma($txt, $ano), $esp, 'data da prova no edital: ' . mb_substr(str_replace("\n", ' ', $txt), 0, 60));
 igual(RegrasAcervo::statusInicial('edital_outro'), ['status' => 'ignorado', 'pdf_status' => 'ignorado'], 'resultados e convocações ficam só no catálogo');
 igual(RegrasAcervo::statusInicial('edital_abertura'), ['status' => 'pendente', 'pdf_status' => 'pendente'], 'edital de abertura: PDF e texto');
 igual(RegrasAcervo::statusInicial('prova_objetiva', 'video.mp4'), ['status' => 'ignorado', 'pdf_status' => 'ignorado'], 'arquivo que não é PDF fica só no catálogo');

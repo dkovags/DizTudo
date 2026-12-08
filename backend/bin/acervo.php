@@ -276,6 +276,7 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
 $estruturaEditais = fn() => new \DizTudo\Application\EstruturaEditaisService(new \DizTudo\Repository\EditaisRepository($db), $repo,
     App::modelo($config, (int)$config->get('ia.editais_max_tokens', 32000)), (new \DizTudo\Repository\TaxonomiaRepository($db))->paraReconhecer(),
     (int)$config->get('ia.editais_diaria', 60), fn() => (new QuestoesRepository($db, $basesQ))->contarPedido());
+$datasProva = fn() => new \DizTudo\Application\DatasProvaService(new \DizTudo\Repository\EditaisRepository($db), $repo);
 $separacao = fn() => new \DizTudo\Application\SeparacaoService(new \DizTudo\Repository\SeparacaoRepository($db), $repo, new ItensRepository($db, $basesQ));
 $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos, new ClienteFgv(), new ClienteEstudeGratis(), new ClienteQuadrix(),
     cesgranrio: new ClienteCesgranrio(), ibfc: new ClienteIbfc(), oficiais: ['fcc' => new ClienteFcc(), 'iades' => new ClienteIades(), 'ibgp' => new ClienteIbgp(), 'aocp' => new ClienteAocp(), 'fundatec' => new ClienteFundatec()]);
@@ -557,6 +558,15 @@ switch ($cmd) {
         } catch (\Throwable $e) {
             $log('expurgo: ' . $e->getMessage());
         }
+        // data da prova lida sem IA no cronograma dos editais de abertura e nas retificações e remarcações (migração 046)
+        if ((bool)$config->get('acervo.datas_prova', true)) {
+            try {
+                $dp = $datasProva()->processar($log, (int)$config->get('acervo.datas_segundos', 90));
+                if ($dp['lidos'] || $dp['falhas']) $log('datas da prova: ' . json_encode($dp, JSON_UNESCAPED_UNICODE));
+            } catch (\Throwable $e) {
+                $log('datas da prova: ' . $e->getMessage());
+            }
+        }
         // estrutura dos editais de abertura com a IA (todos os cargos de uma vez), os concursos mais recentes primeiro
         if ((bool)$config->get('ia.editais_em_massa', true)) {
             try {
@@ -675,6 +685,9 @@ switch ($cmd) {
     case 'editais':   // php bin/acervo.php editais [n] – extrai na hora a estrutura de até n editais (padrão 3)
         $log('editais: ' . json_encode($estruturaEditais()->processar($log, 900, max(1, (int)($argv[2] ?? 3))), JSON_UNESCAPED_UNICODE));
         $log('editais (total): ' . json_encode((new \DizTudo\Repository\EditaisRepository($db))->resumo()));
+        break;
+    case 'datas-prova':   // php bin/acervo.php datas-prova [segundos] – lê na hora a data da prova nos editais de abertura e retificações
+        $log('datas da prova: ' . json_encode($datasProva()->processar($log, max(10, (int)($argv[2] ?? 600)), 5000), JSON_UNESCAPED_UNICODE));
         break;
     case 'textos':   // php bin/acervo.php textos [bancas] [segundos] – leva os textos antigos para o armazenamento na hora
         $log('textos para o armazenamento: ' . json_encode($repo->migrarTextos(($argv[2] ?? '') ?: null, (int)($argv[3] ?? 600), $log)));

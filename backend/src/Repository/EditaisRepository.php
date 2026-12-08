@@ -138,4 +138,41 @@ final class EditaisRepository
         foreach ($this->db->query('select situacao, count(*) as n from diztudo.edital_extracoes group by situacao') as $l) $r[(string)$l['situacao']] = (int)$l['n'];
         return $r;
     }
+
+    /**
+     * Editais de abertura e retificações (inclui as mudanças de data) com texto e ainda sem leitura da data da prova
+     * (migração 046), dos concursos mais recentes para os mais antigos. As leituras que falharam voltam depois de um dia.
+     * @return list<array{id:string, ano:?int}>
+     */
+    public function pendentesData(int $n): array
+    {
+        return array_map(fn($l) => ['id' => (string)$l['id'], 'ano' => $l['ano'] !== null ? (int)$l['ano'] : null],
+            $this->db->query("select a.id, e.ano from diztudo.acervo_arquivos a
+                join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
+                join diztudo.fila_texto t on t.arquivo_id = a.id and t.situacao = 'extraido'
+                left join diztudo.edital_datas x on x.arquivo_id = a.id
+               where a.tipo in ('edital_abertura', 'edital_retificacao') and e.concurso_id is not null
+                 and (x.arquivo_id is null or (x.erro is not null and x.lido_em < now() - interval '1 day'))
+               order by e.ano desc nulls last, a.data_arquivo desc nulls last, a.id desc limit ?", [$n]));
+    }
+
+    /**
+     * Grava a data lida no edital e atualiza a do concurso: vale a do documento publicado por último (data do arquivo,
+     * depois o id) entre os que trazem data, para a retificação ou remarcação prevalecer sobre o edital de abertura.
+     */
+    public function registrarData(string $arquivoId, ?string $dataProva, ?string $erro = null): void
+    {
+        $this->db->execute('insert into diztudo.edital_datas (arquivo_id, data_prova, erro) values (?, ?::date, ?)
+            on conflict (arquivo_id) do update set data_prova = excluded.data_prova, erro = excluded.erro, lido_em = now()',
+            [$arquivoId, $dataProva, $erro !== null ? mb_substr($erro, 0, 500) : null]);
+        if ($dataProva === null) return;
+        $this->db->execute('update diztudo.concursos k set data_prova = (
+                select x.data_prova from diztudo.edital_datas x
+                  join diztudo.acervo_arquivos a2 on a2.id = x.arquivo_id
+                  join diztudo.acervo_eventos e2 on e2.banca = a2.banca and e2.codigo = a2.evento
+                 where e2.concurso_id = k.id and x.data_prova is not null
+                 order by a2.data_arquivo desc nulls last, a2.id desc limit 1)
+              from diztudo.acervo_arquivos a join diztudo.acervo_eventos e on e.banca = a.banca and e.codigo = a.evento
+             where a.id = ? and k.id = e.concurso_id', [$arquivoId]);
+    }
 }

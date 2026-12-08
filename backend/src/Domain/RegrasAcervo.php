@@ -68,12 +68,43 @@ final class RegrasAcervo
         return 'outro';
     }
 
-    /** Tipo de um arquivo da lista de editais do concurso. */
+    /**
+     * Tipo de um arquivo da lista de editais do Cebraspe. Além do edital de abertura, valem como retificação (PDF e texto
+     * guardados) as publicações que completam ou alteram o edital de abertura: retificações do Edital nº 1 ou do seu
+     * cronograma e conteúdo (a descrição do Cebraspe quase nunca diz "abertura") e as que mudam ou informam a data das provas
+     * (complementoDoEdital). Retificações de resultados, convocações e listas continuam só no catálogo.
+     */
     public static function tipoEdital(string $descricao): string
     {
         $d = mb_strtoupper($descricao);
-        if (preg_match('/REABERTURA|COMUNICADO/u', $d) || !preg_match('/\bABERTURA\b/u', $d)) return 'edital_outro';
-        return preg_match('/RETIFICA/u', $d) ? 'edital_retificacao' : 'edital_abertura';
+        if (preg_match('/\bABERTURA\b/u', $d) && !preg_match('/REABERTURA|COMUNICADO/u', $d)) {
+            return preg_match('/RETIFICA/u', $d) ? 'edital_retificacao' : 'edital_abertura';
+        }
+        if (self::complementoDoEdital($d)) return 'edital_retificacao';
+        if (preg_match('/RETIFICA|ERRATA/u', $d) && !preg_match(self::NAO_NORMATIVO, $d)
+            && (preg_match('/EDITAL N[ºO°.]*\s*0?1\b|EDITAL DE ABERTURA|EDITAL NORMATIVO|CRONOGRAMA|CONTE[ÚU]DO|DISCIPLINA/u', $d)
+                || preg_match('/^[^–-]*[–-]\s*(RETIFICA[ÇC](ÃO|ÕES)|ERRATA)\s*([–-]\s*(TXT|EM VLIBRAS|VLIBRAS))?\s*$/u', $d))) return 'edital_retificacao';
+        return 'edital_outro';
+    }
+
+    /** Publicações sobre resultados, candidatos e etapas posteriores: dados pessoais e nada do edital normativo. */
+    private const NAO_NORMATIVO = '/RESULTADO|CONVOCA|RELA[ÇC][ÃA]O D|LISTA|GABARITO|NOME|CANDIDAT|SUB JUDICE|RECURSO|DEFERID|EXCLUS|CHAMADA|MATR[ÍI]CULA|COMISS/u';
+
+    /**
+     * Publicação que muda ou informa a data das provas (alteração de data, remarcação, adiamento, nova data, alteração do
+     * cronograma, "Informações sobre as provas"): completa o edital de abertura e vale como retificação, para a data da
+     * prova ser lida sem consulta externa. Datas de outras etapas (TAF, oral, títulos, perícia, inscrição) ficam de fora.
+     * Vale para todas as bancas; a mesma regra está na migração 046.
+     */
+    public static function complementoDoEdital(string $descricao): bool
+    {
+        $d = mb_strtoupper($descricao);
+        if (preg_match(self::NAO_NORMATIVO, $d)) return false;
+        if (preg_match('/INFORMA[ÇC][ÕO]ES (SOBRE |D[AO]S? )?(A )?(APLICA[ÇC][ÃA]O D[AO]S? |REALIZA[ÇC][ÃA]O D[AO]S? )?PROVAS?\b/u', $d)) return true;
+        if (!preg_match('/(ALTERA[ÇC][ÃA]O|RETIFICA[ÇC][ÃA]O|NOVAS?) D[AEO]S? DATAS?|REMARCA|ADIAMENTO|NOVAS? DATAS?|ALTERA[ÇC][ÃA]O DO CRONOGRAMA/u', $d)) return false;
+        if (preg_match('/INSCRI|ISEN[ÇC]|PAGAMENTO|TAXA|\bTAF\b|APTID|ORAL|PR[ÁA]TICA|T[ÍI]TULOS|HETEROIDENT|PER[ÍI]CIA|LINK|AGENDAMENTO/u', $d)) return false;
+        return (bool)preg_match('/PROVAS? OBJETIVA|APLICA[ÇC][ÃA]O D[AO]S? PROVAS?|PROVAS? DISCURSIVA|CRONOGRAMA|EDITAL N[ºO°.]*\s*0?1\b|EDITAL DE ABERTURA|DO CONCURSO/u', $d)
+            || preg_match('/^[^–-]*[–-]\s*(ALTERA[ÇC][ÃA]O|RETIFICA[ÇC][ÃA]O) D[AE]S? DATAS?\s*$/u', $d);
     }
 
     public static function statusInicial(string $tipo, string $nomeArquivo = 'a.pdf'): array
@@ -125,6 +156,7 @@ final class RegrasAcervo
     public static function tipoQuadrix(string $rotulo): string
     {
         $r = mb_strtoupper($rotulo);
+        if (self::complementoDoEdital($r)) return 'edital_retificacao';
         if (preg_match('/RESULTADO|RELA[ÇC][ÃA]O|CONVOCA|AN[ÁA]LISE DE RECURSO|HOMOLOGA|CLASSIFICA|COMUNICADO|CURR[ÍI]CULO|CRIT[ÉE]RIOS|LOCA(L|IS) DE PROVA|INSCRI/u', $r)) return 'edital_outro';
         if (str_starts_with($r, 'PROVAS APLICADAS') || preg_match('/^(PROVA|CADERNO)S? (OBJETIVA|APLICADA)/u', $r)) return 'prova_objetiva';
         if (str_contains($r, 'PADR') && str_contains($r, 'RESPOSTA')) return 'padrao_resposta';
@@ -145,6 +177,7 @@ final class RegrasAcervo
     {
         $t = mb_strtoupper($titulo);
         $r = mb_strtoupper($rotulo);
+        if (self::complementoDoEdital($t . ' – ' . $r)) return 'edital_retificacao';
         if (preg_match('/RESULTADO|LISTAGEM|LISTA |CONVOCA|CONSULTA|INSCRITOS|HETEROIDENT|COMISS[ÃA]O|CRONOGRAMA|RECURSO|ISEN[ÇC][ÃA]O|SORTEIO|DOU\b|DOE\b|TAC\b|APOSTILA|COMUNICADO/u', $t)
             && !preg_match('/^GABARITOS? (AP[ÓO]S|P[ÓO]S)/u', $t)) return 'edital_outro';
         if (str_contains($t . ' ' . $r, 'PADR') && str_contains($t . ' ' . $r, 'RESPOSTA')) return 'padrao_resposta';
@@ -166,6 +199,7 @@ final class RegrasAcervo
     public static function tipoIbfc(string $rotulo): string
     {
         $r = mb_strtoupper($rotulo);
+        if (self::complementoDoEdital($r)) return 'edital_retificacao';
         if (str_contains($r, 'GABARITO')) {
             if (preg_match('/RESULTADO D(O|OS) RECURSO|RECURSO CONTRA/u', $r)) return 'edital_outro';
             return preg_match('/P[ÓO]S.RECURSO|AP[ÓO]S RECURSO|DEFINITIV|OFICIAL|FINAL/u', $r) ? 'gabarito_definitivo' : 'gabarito_preliminar';
@@ -188,6 +222,7 @@ final class RegrasAcervo
             if (str_contains($c, 'DISCURSIVA')) return 'discursiva';
             return (int)$m[1] === 1 ? 'prova_objetiva' : 'prova_outro_tipo';
         }
+        if (self::complementoDoEdital($r)) return 'edital_retificacao';
         if (str_contains($tudo, 'GABARITO')) return str_contains($tudo, 'DEFINITIV') ? 'gabarito_definitivo' : 'gabarito_preliminar';
         if (preg_match('/ESPELHO|PADR[ÃA]O DE RESPOSTA/u', $tudo)) return 'padrao_resposta';
         if (preg_match('/RESULTADO|LISTAGEM|CONVOCA|RELA[ÇC][ÃA]O|HOMOLOGA|CLASSIFICA|APROVADOS|INSCRI|LOCAL DE PROVA/u', $tudo)) return 'edital_outro';
@@ -223,6 +258,7 @@ final class RegrasAcervo
     public static function tipoIades(string $rotulo): string
     {
         $r = mb_strtoupper($rotulo);
+        if (self::complementoDoEdital($r)) return 'edital_retificacao';
         if (preg_match('/RESULTADO|RELA[ÇC][ÃA]O|CONVOCA|COMUNICADO|HOMOLOGA|CLASSIFICA|FORMUL[ÁA]RIO|LOCA(L|IS) D|GRADE|REGULAMENTO|INSTRU[ÇC]|DISCIPLINAS|AULA|INSCRI|ISEN[ÇC]|ATENDIMENTO|CRONOGRAMA|EXTRATO|DI[ÁA]RIO OFICIAL|RECURSO/u', $r)) return 'edital_outro';
         if (str_contains($r, 'PADR') && str_contains($r, 'RESPOSTA')) return 'padrao_resposta';
         if (str_contains($r, 'GABARITO')) return preg_match('/DEFINITIV|FINAL|AP[ÓO]S RECURSO/u', $r) ? 'gabarito_definitivo' : 'gabarito_preliminar';
@@ -241,6 +277,7 @@ final class RegrasAcervo
     {
         $t = mb_strtoupper($rotulo . ' ' . str_replace(['_', '-'], ' ', (string)preg_replace('/\.pdf$/i', '', $nomeArquivo)));
         $t = strtr($t, ['Ç' => 'C', 'Ã' => 'A', 'Á' => 'A', 'Â' => 'A', 'É' => 'E', 'Ê' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Õ' => 'O', 'Ô' => 'O', 'Ú' => 'U']);
+        if (self::complementoDoEdital($t)) return 'edital_retificacao';
         if (preg_match('/RELATORIO|ALTERA[CO]\w* (DE |DOS? )?GABARIT|ATRIBUI\w* (DE |DOS? )?(QUEST|GABARIT)/', $t)) return 'outro';
         $resto = '/RESULT|CONVOCA|CONCOVA|CLASSIFICA|HOMOLOGA|APROVADOS|LOCA(L|IS) D|CONDIC|VAGAS RESERV|DEFICI|ISENC|ESTATISTICA|SORTEIO|AUDICAO'
             . '|RECURSO|JUSTIFICATIVA|SUB JUDICE|CRONOGRAMA|EXAMINADORA|NOTAS|DESEMPATE|COMUNICADO|PERICIA|HETEROIDENT|NOMEA|VISTA|LISTA|HABILITAD|REGRAS|MATERIA(L|IS) DE CONSULTA|TITULOS/';
@@ -285,6 +322,7 @@ final class RegrasAcervo
             if (preg_match('/CHAVE DE CORRE|RESPOSTA|PADR[ÃA]O/u', $r)) return 'padrao_resposta';
             return preg_match('/DEFINITIV|AP[ÓO]S RECURSO|FINAL/u', $r) ? 'gabarito_definitivo' : 'gabarito_preliminar';
         }
+        if (self::complementoDoEdital($r)) return 'edital_retificacao';
         if ($s === 'EDITAL') {
             if (preg_match('/RETIFICA/u', $r) && !preg_match('/^\S*\s*ANEXO/u', $r)) return 'edital_retificacao';
             if (preg_match('/EDITAL/u', $r) && !preg_match('/ANEXO|RESULTADO|CONVOCA/u', $r)) return 'edital_abertura';
@@ -300,6 +338,7 @@ final class RegrasAcervo
     public static function tipoAocp(string $rotulo): string
     {
         $r = mb_strtoupper($rotulo);
+        if (self::complementoDoEdital($r)) return 'edital_retificacao';
         if (str_contains($r, 'GABARITO') && !preg_match('/RESULTADO|RECURSO CONTRA|RESPOSTA AOS? RECURSO/u', $r)) {
             return preg_match('/DEFINITIV|FINAL|AP[ÓO]S RECURSO|P[ÓO]S.RECURSO|OFICIAL/u', $r) ? 'gabarito_definitivo' : 'gabarito_preliminar';
         }
@@ -322,6 +361,7 @@ final class RegrasAcervo
     public static function tipoFundatec(string $rotulo): string
     {
         $r = mb_strtoupper($rotulo);
+        if (self::complementoDoEdital($r)) return 'edital_retificacao';
         if (preg_match('/FORMUL[ÁA]RIO|CONSULTA|DENSIDADE|NOMINATA|AVISO/u', $r)) return 'edital_outro';
         if (str_contains($r, 'GABARITO') && !preg_match('/RECURSO CONTRA/u', $r)) return preg_match('/DEFINITIV|FINAL|AP[ÓO]S RECURSO/u', $r) ? 'gabarito_definitivo' : 'gabarito_preliminar';
         if (str_contains($r, 'PADR') && str_contains($r, 'RESPOSTA')) return 'padrao_resposta';
