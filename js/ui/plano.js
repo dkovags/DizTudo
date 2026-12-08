@@ -92,7 +92,7 @@ export function montar(ctx) {
   $('imprimir').addEventListener('click', () => {
     const S = ctx.S, vis = semana(planoAtual(ctx), semIdx);
     const f = d => d.dia.toLocaleDateString('pt-BR');
-    $('printTit').innerHTML = `<h2>Sistema DizTudo – plano de estudos</h2><p>${esc(S.cargo || '')} · ${esc(BANCAS[S.banca].nome)}${S.prova ? ' · prova em ' + isoParaBR(S.prova) : ''}</p><p>Semana de ${f(vis[0])} a ${f(vis[vis.length - 1])} · gerado em ${new Date().toLocaleDateString('pt-BR')} · ${esc(FORMULAS[S.foco || 'fraco'].split(':')[0])}</p>`;
+    $('printTit').innerHTML = `<h2>Plataforma DizTudo – plano de estudos</h2><p>${esc(S.cargo || '')} · ${esc(BANCAS[S.banca].nome)}${S.prova ? ' · prova em ' + isoParaBR(S.prova) : ''}</p><p>Semana de ${f(vis[0])} a ${f(vis[vis.length - 1])} · gerado em ${new Date().toLocaleDateString('pt-BR')} · ${esc(FORMULAS[S.foco || 'fraco'].split(':')[0])}</p>`;
     if (ctx.modo === 'prototipo') { $('impMsg').textContent = 'Aqui no Claude a impressão é bloqueada. Abra o DizTudo no portal (pessoal.kovags.com/diztudo) e use este botão lá.'; return; }
     try { window.print(); } catch (e) { $('impMsg').textContent = 'O navegador não permitiu abrir a impressão. Use Ctrl+P (ou Compartilhar > Imprimir no celular).'; }
   });

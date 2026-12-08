@@ -1,7 +1,7 @@
 /* VOICE: ferramenta de trabalho, direta, calma, como um painel de estudo
    IDEA: mapa de metrô – cada disciplina é uma linha, cada tópico uma estação
    PICTURE: a linha do edital no topo, estações coloridas pelo domínio medido
-   COLOUR and TYPE: marca Sistema DizTudo – roxo #4B2A7B e laranja #F2A12E; Nunito (marca e títulos) + Figtree
+   COLOUR and TYPE: marca Plataforma DizTudo – roxo #4B2A7B e laranja #F2A12E; Nunito (marca e títulos) + Figtree
    LAYOUT: abas em trilho, conteúdo em uma coluna larga, tabelas bem riscadas */
 :root{color-scheme:light dark;--roxo:light-dark(#4B2A7B,#D9C6F5);--roxo2:light-dark(#6B3FA0,#B08AEB);--laranja:#F2A12E;--laranja2:#E57F1F;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#eef1f5);--mute:light-dark(#5b636e,#9aa3ad);--line:light-dark(#e3e6ea,#262c35);--card:light-dark(#f5f6f8,#161b22);--red:#e6261f;--blue:#0a5cff;--amber:#ffb400;--green:#00a05a}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}

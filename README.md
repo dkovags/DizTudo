@@ -1,4 +1,4 @@
-# Sistema DizTudo
+# Plataforma DizTudo
 
 Planejador de estudos para concursos: monta o plano a partir do edital e da banca, considerando o tempo disponível,
 o material e o que o candidato sabe menos; traz questões no padrão da banca e aponta as lacunas pelas respostas.
