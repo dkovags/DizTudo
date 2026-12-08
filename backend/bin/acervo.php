@@ -280,15 +280,37 @@ $servico = new AcervoService(new ClienteCebraspe(), $repo, $pdf, $armazenamentos
 $marca = __DIR__ . '/../acervo_catalogo.txt';
 @file_put_contents(__DIR__ . '/../acervo_backup_ativo.txt', (BackupService::dropbox($config, __DIR__ . '/../config') !== null
     || BackupService::gdrive($config, __DIR__ . '/../config') !== null) && (int)$config->get('backup_dropbox.segundos_processo', 540) > 0 ? '1' : '0');
+// Trava interna do envio dos PDFs (a mesma para as janelas e a carga inicial do Drive), com a hora em que foi tomada
+// gravada dentro. Se está ocupada há mais de BACKUP_SEGUNDOS + 30 minutos, o dono parou (em 07/12 às 22h07 um processo
+// travou depois da conferência e segurou a carga inicial a noite toda): a geração avança e segue numa trava nova.
+// Devolve [recurso, null] com a trava tomada ou [null, motivo].
+$travaEnvio = function () use ($log): array {
+    $geracao = __DIR__ . '/../acervo_backup_geracao.txt';
+    $abrir = fn() => fopen(sys_get_temp_dir() . '/diztudo_backup_g' . (int)@file_get_contents($geracao) . '.lock', 'c+');
+    $t = $abrir();
+    if ($t && flock($t, LOCK_EX | LOCK_NB)) { ftruncate($t, 0); fwrite($t, (string)time()); fflush($t); return [$t, null]; }
+    if (!$t) return [null, 'trava do envio não abriu'];
+    // hora da trava interna; nas travas de antes desta versão (vazias), a hora gravada pela tarefa 'backup' da mesma geração
+    $desde = (int)stream_get_contents($t, 20, 0);
+    if ($desde <= 0) $desde = (int)@file_get_contents(sys_get_temp_dir() . '/diztudo_acervo_backup_g' . (int)@file_get_contents($geracao) . '.lock');
+    if ($desde <= 0) $desde = (int)@filemtime(stream_get_meta_data($t)['uri']);
+    if ($desde <= 0 || time() - $desde <= BACKUP_SEGUNDOS + 1800) return [null, 'envio em andamento desde ' . ($desde > 0 ? date('d/m H:i', $desde) : '?')];
+    $g = (int)@file_get_contents($geracao) + 1;
+    @file_put_contents($geracao, (string)$g);
+    $log('trava do envio presa desde ' . date('d/m H:i', $desde) . "; segue na geração $g");
+    $t = $abrir();
+    if ($t && flock($t, LOCK_EX | LOCK_NB)) { ftruncate($t, 0); fwrite($t, (string)time()); fflush($t); return [$t, null]; }
+    return [null, "trava da geração $g também ocupada"];
+};
 // Backup no Dropbox: só com o app configurado e autorizado; uma execução por vez (trava própria), com limite de tempo.
-$backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): array {
+$backup = function (int $segundos) use ($config, $db, $armazenamentos, $log, $travaEnvio): array {
     // desde 08/12/2026 o backup dos PDFs é só no Google Drive; o Dropbox volta apenas com backup_dropbox.ativo = true
     $dropbox = $config->get('backup_dropbox.ativo', false) === true ? BackupService::dropbox($config, __DIR__ . '/../config') : null;
     $gdrive = BackupService::gdrive($config, __DIR__ . '/../config');
     $res = ['gdrive' => $gdrive === null ? 'não configurado ou sem autorização' : null, 'dropbox' => $dropbox === null ? 'não configurado ou sem autorização' : null];
     if (($dropbox === null && $gdrive === null) || $segundos <= 0) return $res;
-    $travaB = fopen(sys_get_temp_dir() . '/diztudo_backup_g' . (int)@file_get_contents(__DIR__ . '/../acervo_backup_geracao.txt') . '.lock', 'c');
-    if (!$travaB || !flock($travaB, LOCK_EX | LOCK_NB)) return $res + ['trava' => 'ocupada'];
+    [$travaB, $motivo] = $travaEnvio();
+    if (!$travaB) return $res + ['trava' => $motivo];
     $servicoB = new BackupService(new BackupRepository($db));
     $inicio = time();
     // com os dois destinos, metade do tempo para cada um (o Drive é o backup oficial; o Dropbox, o provisório)
@@ -661,10 +683,22 @@ switch ($cmd) {
         break;
     case 'carga-drive':   // carga inicial do Google Drive, uma rodada de até CARGA_SEGUNDOS (o 'trabalhar' dispara a seguinte)
         if (is_file($marcaCargaDrive)) { $log('carga do Drive: já concluída em ' . trim((string)file_get_contents($marcaCargaDrive))); break; }
+        // rodada que sai sem copiar nada também vai para o histórico (no máximo uma linha por hora): sem isso, uma carga
+        // bloqueada não deixava rastro no banco
+        $pulada = function (string $motivo) use ($db, $log): void {
+            $log("carga do Drive: $motivo; fica para a próxima");
+            try {
+                $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe)
+                              select 'carga_gdrive', 'falhou', ?::jsonb
+                               where not exists (select 1 from diztudo.backup_execucoes
+                                                  where tarefa = 'carga_gdrive' and em > now() - interval '60 minutes')",
+                    [json_encode(['pulada' => $motivo], JSON_UNESCAPED_UNICODE)]);
+            } catch (\Throwable $e) { $log('carga do Drive: histórico não gravado: ' . $e->getMessage()); }
+        };
         $gdrive = BackupService::gdrive($config, __DIR__ . '/../config');
-        if ($gdrive === null) { $log('carga do Drive: Drive não configurado ou sem autorização'); break; }
-        $travaB = fopen(sys_get_temp_dir() . '/diztudo_backup_g' . (int)@file_get_contents(__DIR__ . '/../acervo_backup_geracao.txt') . '.lock', 'c');
-        if (!$travaB || !flock($travaB, LOCK_EX | LOCK_NB)) { $log('carga do Drive: backup de janela em andamento; fica para a próxima'); break; }
+        if ($gdrive === null) { $pulada('Drive não configurado ou sem autorização'); break; }
+        [$travaB, $motivo] = $travaEnvio();
+        if (!$travaB) { $pulada((string)$motivo); break; }
         $repoB = new BackupRepository($db);
         $rg = (new BackupService($repoB))->executar($gdrive->comTrava(), $armazenamentos, (string)$config->get('backup_gdrive.pasta', 'DizTudo'),
             (int)($argv[2] ?? CARGA_SEGUNDOS), $log, max(1, (int)$config->get('backup_gdrive.paralelo', 6)));
@@ -674,7 +708,8 @@ switch ($cmd) {
         foreach ($resumoG as $l) foreach ($total as $k => $_) $total[$k] += $k === 'gb_copiados' ? (float)$l[$k] : (int)$l[$k];
         $concluida = !$rg['pendentes'] && $rg['parou'] === null;
         if ($concluida) @file_put_contents($marcaCargaDrive, date('c'));
-        $situacao = $rg['parou'] !== null ? 'falhou' : ($concluida ? 'concluida' : 'parcial');
+        // 'ok' = carga concluída (a tabela só aceita ok, parcial e falhou; 'concluida' era recusado e a linha se perdia)
+        $situacao = $rg['parou'] !== null ? 'falhou' : ($concluida ? 'ok' : 'parcial');
         $log("carga do Drive ($situacao): " . json_encode($rg + ['total' => $total], JSON_UNESCAPED_UNICODE));
         try { $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values ('carga_gdrive', ?, ?::jsonb)",
             [$situacao, json_encode($rg + ['total' => $total], JSON_UNESCAPED_UNICODE)]); }
