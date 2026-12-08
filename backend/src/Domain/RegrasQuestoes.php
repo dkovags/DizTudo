@@ -463,6 +463,11 @@ final class RegrasQuestoes
             $fim = $inicios[$i + 1][1] ?? strlen($t);
             $bloco = substr($t, $pos, $fim - $pos);
             $partes = preg_split("/\n\s*\n/", $bloco, 2);
+            // Provas antigas sem linha em branco: o comando do próximo grupo vem colado no item ("... aguda. No que se
+            // refere a X, julgue os itens a seguir."); separa o item do comando, que passa a valer para os próximos.
+            if (($corte = self::comandoColado($partes[0], $bloco)) !== null) {
+                $partes = [substr($partes[0], 0, $corte), substr($partes[0], $corte) . (isset($partes[1]) ? "\n\n" . $partes[1] : '')];
+            }
             $item = self::uma_linha((string)preg_replace('/^\d{1,3}\s+/', '', $partes[0]));
             $itens[] = ['n' => $n, 'texto' => $item, 'enunciado' => $item, 'alternativas' => [], 'contexto' => $contexto, 'base' => $base, 'pos' => $pos,
                 'tipo' => 'certo_errado'];
@@ -746,6 +751,37 @@ final class RegrasQuestoes
         // "cargo 2" e "tipo 1" viram uma palavra só, para não casar o cargo 2 com o 12
         if (preg_match_all('/(cargo|tipo)s?\s*(\d+)/', $t, $m)) foreach ($m[2] as $k => $n) $r[] = $m[1][$k] . $n;
         return array_values(array_unique($r));
+    }
+
+    /**
+     * Posição, no primeiro parágrafo $p de um item, onde começa o que já pertence ao grupo seguinte, ou null. Exige um
+     * "julgue os itens" no bloco do item ($bloco começa por $p) e um fim de frase antes dele, dentro de $p. Vale cortar
+     * numa frase de abertura de comando ("No que se refere", "A respeito", "Considerando"...) ou no início de um caso
+     * ("Um indivíduo de cinquenta anos...", "Uma paciente...") com ao menos 120 caracteres até o fim do parágrafo.
+     */
+    private static function comandoColado(string $p, string $bloco): ?int
+    {
+        if (!preg_match('/julgue\s+(os|o|as|a)\s+(itens|item|pr[óo]xim|seguint|subsequent)/iu', $bloco, $j, PREG_OFFSET_CAPTURE)) return null;
+        $limite = min($j[0][1] + 1, strlen($p));   // + 1: o fim de frase logo antes de "Julgue" precisa ver a maiúscula
+        preg_match_all('/[\.\?!]["”»)]?\s+(?=\p{Lu})/u', substr($p, 0, $limite), $f, PREG_OFFSET_CAPTURE);
+        $cortes = array_map(fn($x) => $x[1] + strlen($x[0]), $f[0]);
+        $abertura = '/^(no que se refere|no que concerne|no que diz respeito|no tocante|a respeito|a prop[óo]sito|acerca|com rela[çc][ãa]o|em rela[çc][ãa]o|com refer[êe]ncia|considerando|tendo em vista|julgue|com base n|de acordo com|segundo|sobre|quanto|[àa] luz|nesse contexto|em se tratando)/iu';
+        $caso = '/^(um|uma|determinad[oa]|certo|certa|paciente|homem|mulher|crian[çc]a|gestante|rec[ée]m|em um|em uma|durante)\b/iu';
+        $fim = strlen($p);
+        foreach (array_reverse($cortes) as $k => $c) {
+            if (preg_match($abertura, mb_strcut($p, $c, 40))) {
+                $fim = $c;
+                // "A propósito desse assunto, julgue": a frase anterior apresenta o assunto e vai junto
+                $ant = array_values(array_filter($cortes, fn($x) => $x < $c));
+                if ($ant && preg_match('/\b(d|n)?(ess|est)[ea]s? (assunto|tema|contexto|cen[áa]rio|situa[çc][ãa]o)/iu', substr($p, $c, $j[0][1] - $c))) $fim = end($ant);
+                break;
+            }
+        }
+        // um caso descrito antes do comando ("Um indivíduo... Considerando esse quadro, julgue") vai junto com ele
+        foreach ($cortes as $c) {
+            if ($c < $fim && preg_match($caso, mb_strcut($p, $c, 40)) && $fim - $c >= 120) return $c;
+        }
+        return $fim < strlen($p) ? $fim : null;
     }
 
     /** Último parágrafo que parece um comando da Cebraspe. */

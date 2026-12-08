@@ -755,5 +755,19 @@ igual([get_class($mC), $rC], [\DizTudo\Infra\Anthropic\ClienteAnthropic::class, 
 [$mC, $rC] = \DizTudo\App::modeloClassificacao(new \DizTudo\Application\Config(['ia' => ['provedor' => 'gemini', 'chave' => 'g', 'modelo' => 'gemini-3.5-flash']]));
 igual([get_class($mC), $rC], [\DizTudo\Infra\Gemini\ClienteGemini::class, 'gemini:gemini-3.5-flash'], 'sem bloco, a classificação usa o modelo geral');
 
+// Cebraspe antiga, sem linha em branco: o comando do grupo seguinte (e o caso clínico) vêm colados no item
+$cola = "Considerando o quadro, julgue os itens a seguir.\n\n1 O primeiro item afirma algo correto sobre o tema.\n\n"
+    . "2 O segundo item termina aqui (NMDA).\nAcerca das alterações do equilíbrio ácido-básico, julgue os itens que se seguem.\n\n"
+    . "3 O terceiro item fala de acidose.\nUm indivíduo de cinquenta anos de idade, previamente hígido, foi atendido na emergência com dor abdominal na fossa ilíaca esquerda havia quarenta e oito horas, sem febre.\nConsiderando esse quadro clínico, julgue os itens que se seguem.\n\n"
+    . "4 Recomenda-se dieta líquida.\n\n5 Sem colagem aqui. Outra frase do mesmo item.\n\n";
+$sepC = \DizTudo\Domain\RegrasQuestoes::separarCertoErrado($cola);
+igual(array_map(fn($q) => [$q['texto'], mb_substr($q['contexto'], 0, 14)], $sepC), [
+    ['O primeiro item afirma algo correto sobre o tema.', 'Considerando o'],
+    ['O segundo item termina aqui (NMDA).', 'Considerando o'],
+    ['O terceiro item fala de acidose.', 'Acerca das alt'],
+    ['Recomenda-se dieta líquida.', 'Um indivíduo d'],
+    ['Sem colagem aqui. Outra frase do mesmo item.', 'Um indivíduo d'],
+], 'Cebraspe: comando e caso colados no item vão para os itens seguintes');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);
