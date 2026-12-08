@@ -35,9 +35,29 @@ final class EstruturaEditaisService
     /** @return array{editais:int, cargos:int, sem_estrutura:int, falhas:int, motivo:string} */
     public function processar(callable $log, int $limiteSegundos = 240, int $max = 10): array
     {
-        $r = ['editais' => 0, 'cargos' => 0, 'sem_estrutura' => 0, 'falhas' => 0, 'motivo' => 'fila vazia'];
-        if (!$this->ia) { $r['motivo'] = 'IA desligada'; return $r; }
+        $r = ['editais' => 0, 'cargos' => 0, 'sem_estrutura' => 0, 'falhas' => 0, 'motivo' => 'fila vazia', 'prontas' => 0];
         $inicio = time();
+        // estruturas prontas (migração 048, feitas por subagentes do Claude): aplicadas sem IA, antes de tudo
+        foreach ($this->editais->prontas(200) as $p) {
+            if (time() - $inicio > $limiteSegundos) { $r['motivo'] = 'tempo'; return $r; }
+            try {
+                $lido = RegrasEdital::lerTodos(json_decode($p['estrutura'], true), $this->disciplinas);
+                if (!$lido['cargos']) { $this->editais->marcarPronta($p['id'], 'sem cargos válidos'); continue; }
+                foreach ($lido['cargos'] as $c) $this->editais->gravar($p['id'], $c);
+                $this->editais->registrar($p['id'], 'ok', count($lido['cargos']), $lido['data_prova'], null);
+                $this->editais->marcarPronta($p['id'], null);
+                $r['prontas']++;
+                $r['cargos'] += count($lido['cargos']);
+            } catch (ErroBanco $e) {
+                $r['motivo'] = 'banco indisponível';
+                $log("editais: pronta {$p['id']}: " . $e->getMessage());
+                return $r;
+            } catch (\Throwable $e) {
+                try { $this->editais->marcarPronta($p['id'], $e->getMessage()); } catch (\Throwable) {}
+                $log("editais: pronta {$p['id']}: " . $e->getMessage());
+            }
+        }
+        if (!$this->ia) { $r['motivo'] = 'IA desligada'; return $r; }
         foreach ($this->editais->pendentes($max) as $ed) {
             if (time() - $inicio > $limiteSegundos) { $r['motivo'] = 'tempo'; break; }
             if ($this->editais->tentadosHoje() >= $this->limiteDiario) { $r['motivo'] = 'limite diário'; break; }

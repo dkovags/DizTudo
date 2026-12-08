@@ -83,6 +83,22 @@ final class EditaisRepository
                     array_push($params, $cid, $k + 1, $t, $principal['disciplina'], $principal['assunto']);
                 }
                 $db->execute('insert into diztudo.edital_topicos (conteudo_id, ordem, texto, disciplina, assunto) values ' . implode(', ', $valores), $params);
+                if (!empty($c['mapa'])) {
+                    // estrutura pronta (migração 048): ligação tópico → assunto dada por quem estruturou, só com códigos ativos
+                    $lig = [];
+                    foreach ($c['mapa'] as $ordem => $pares2) foreach ($pares2 as [$dl, $al]) $lig[] = ['o' => (int)$ordem, 'd' => $dl, 'a' => $al];
+                    $db->execute("insert into diztudo.edital_topico_assuntos (topico_id, disciplina, assunto)
+                        select t.id, v.d, v.a from jsonb_to_recordset(?::jsonb) as v(o int, d text, a text)
+                          join diztudo.edital_topicos t on t.conteudo_id = ? and t.ordem = v.o
+                         where exists (select 1 from diztudo.disciplinas x where x.codigo = v.d)
+                           and (v.a is null or exists (select 1 from diztudo.assuntos y where y.disciplina = v.d and y.codigo = v.a and y.ativo))
+                        on conflict do nothing", [json_encode($lig, JSON_THROW_ON_ERROR), $cid]);
+                    $db->execute("update diztudo.edital_topicos t set disciplina = l.disciplina, assunto = l.assunto
+                          from (select distinct on (a.topico_id) a.topico_id, a.disciplina, a.assunto from diztudo.edital_topico_assuntos a
+                                  join diztudo.edital_topicos t2 on t2.id = a.topico_id and t2.conteudo_id = ?
+                                 where a.assunto is not null order by a.topico_id, a.disciplina, a.assunto) l
+                         where t.conteudo_id = ? and t.id = l.topico_id and t.assunto is null", [$cid, $cid]);
+                }
                 if ($pares) {
                     $db->execute("insert into diztudo.edital_topico_assuntos(topico_id,disciplina,assunto)
                         select t.id,k.disciplina,k.assunto from diztudo.edital_topicos t
@@ -109,6 +125,26 @@ final class EditaisRepository
                  and not exists (select 1 from diztudo.edital_cargos c where c.arquivo_id = a.id)
                  and (x.arquivo_id is null or (x.situacao = 'falhou' and x.tentativas < 3 and x.em < now() - interval '1 day'))
                order by e.ano desc nulls last, a.data_arquivo desc nulls last, a.id desc limit ?", [$n]));
+    }
+
+    /**
+     * Estruturas prontas (migração 048) ainda não aplicadas, de editais sem estrutura gravada.
+     * @return list<array{id:string, estrutura:string, fonte:string}>
+     */
+    public function prontas(int $n): array
+    {
+        if (!$this->db->one("select to_regclass('diztudo.edital_estruturas_prontas')::text as t")['t']) return [];
+        return array_map(fn($l) => ['id' => (string)$l['arquivo_id'], 'estrutura' => (string)$l['estrutura'], 'fonte' => (string)$l['fonte']],
+            $this->db->query("select p.arquivo_id, p.estrutura::text as estrutura, p.fonte from diztudo.edital_estruturas_prontas p
+                 where p.aplicada_em is null and p.erro is null
+                   and not exists (select 1 from diztudo.edital_cargos c where c.arquivo_id = p.arquivo_id)
+                 order by p.criado_em limit ?", [$n]));
+    }
+
+    public function marcarPronta(string $arquivoId, ?string $erro): void
+    {
+        $this->db->execute('update diztudo.edital_estruturas_prontas set aplicada_em = case when ?::text is null then now() end, erro = ? where arquivo_id = ?',
+            [$erro, $erro !== null ? mb_substr($erro, 0, 500) : null, $arquivoId]);
     }
 
     public function registrar(string $arquivoId, string $situacao, ?int $cargos, ?string $dataProva, ?string $erro): void

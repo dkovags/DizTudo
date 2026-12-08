@@ -560,6 +560,24 @@ $expQ->atualizarSeparacao();
 $tri = $central->one("select situacao, detalhe->>'triagem' as t from diztudo.questoes_expurgo where etapa = 'separacao' and arquivo_id = 702");
 igual2([$tri['situacao'] ?? null, $tri['t'] ?? null], ['descartado', 'nao_e_prova_objetiva'], 'expurgo: prova oral entra descartada e continua descartada');
 
+// estruturas de edital prontas (migração 048): aplicadas sem IA, com a ligação tópico → assunto dada na pronta
+$aplicar($central, '048_estruturas_prontas.sql');
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status, descricao, nome_arquivo) values (800, 'cebraspe', 'E23', 'edital_abertura', 'edital', 'extraido', 'Edital de abertura', 'edital.pdf')");
+$central->execute("insert into diztudo.edital_estruturas_prontas (arquivo_id, estrutura, fonte) values (800, ?::jsonb, 'claude:haiku-5.5')", [json_encode([
+    'dataProva' => '2026-03-01', 'comuns' => [['nome' => 'Língua Portuguesa', 'disciplina' => 'por', 'bloco' => 'basicos', 'questoes' => 10,
+        'topicos' => [['texto' => 'Emprego do sinal indicativo de crase', 'assuntos' => [['disciplina' => 'por', 'assunto' => 'p09s1'], ['disciplina' => 'por', 'assunto' => 'naoexiste']]], 'Ortografia oficial']]],
+    'cargos' => [['cargo' => 'Analista – Área: Teste', 'disciplinas' => [['nome' => 'Conhecimentos de teste', 'disciplina' => 'adm', 'bloco' => 'especificos', 'topicos' => ['Ato administrativo']]]]]], JSON_UNESCAPED_UNICODE)]);
+$svcP = new \DizTudo\Application\EstruturaEditaisService($er, new \DizTudo\Repository\AcervoRepository($central), null, (new \DizTudo\Repository\TaxonomiaRepository($central))->paraReconhecer(), 60);
+$rp = $svcP->processar(fn($m) => print("  $m\n"), 60);
+$lig = $central->query("select t.texto, l.disciplina, l.assunto from diztudo.edital_topico_assuntos l join diztudo.edital_topicos t on t.id = l.topico_id
+    join diztudo.edital_conteudos c on c.id = t.conteudo_id join diztudo.edital_blocos b on b.id = c.bloco_id join diztudo.edital_cargos g on g.id = b.cargo_id where g.arquivo_id = 800");
+$lig = array_values(array_filter($lig, fn($l) => $l['disciplina'] === 'por'));   // pares publicados da taxonomia também podem ligar
+igual2([$rp['prontas'], $rp['cargos'], $lig, (bool)$central->one("select aplicada_em is not null as ok from diztudo.edital_estruturas_prontas where arquivo_id = 800")['ok'],
+    $central->one("select c.disciplina from diztudo.edital_conteudos c join diztudo.edital_blocos b on b.id = c.bloco_id join diztudo.edital_cargos g on g.id = b.cargo_id where g.arquivo_id = 800 and c.nome_original = 'Conhecimentos de teste'")['disciplina']],
+    [1, 1, [['texto' => 'Emprego do sinal indicativo de crase', 'disciplina' => 'por', 'assunto' => 'p09s1']], true, 'adm'],
+    'estrutura pronta: aplicada sem IA, código da disciplina e ligação só com assunto válido');
+igual2($svcP->processar(fn() => null, 60)['prontas'], 0, 'estrutura pronta: não reaplica');
+
 // logs do servidor no banco (migração 047): fim do arquivo, com conexão mascarada
 $aplicar($central, '047_servidor_logs.sql');
 $dirLogs = sys_get_temp_dir() . '/diztudo_logs_teste';

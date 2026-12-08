@@ -573,7 +573,7 @@ switch ($cmd) {
         if ((bool)$config->get('ia.editais_em_massa', true)) {
             try {
                 $ee = $estruturaEditais()->processar($log, (int)$config->get('acervo.editais_segundos', 240));
-                if ($ee['editais'] || $ee['sem_estrutura'] || $ee['falhas']) $log('editais: ' . json_encode($ee, JSON_UNESCAPED_UNICODE));
+                if ($ee['editais'] || $ee['sem_estrutura'] || $ee['falhas'] || $ee['prontas']) $log('editais: ' . json_encode($ee, JSON_UNESCAPED_UNICODE));
             } catch (\Throwable $e) {
                 $log('editais: ' . $e->getMessage());
             }

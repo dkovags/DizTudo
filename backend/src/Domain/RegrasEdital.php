@@ -41,15 +41,23 @@ final class RegrasEdital
                 : (RegrasQuestoes::blocoDoNome(preg_replace('/^\s*conhecimentos\s+/iu', '', (string)($d['nomeBloco'] ?? ''))) ?? null);
             $nomeBloco = trim(mb_substr((string)($d['nomeBloco'] ?? ''), 0, self::MAX_TEXTO)) ?: null;
             $topicos = [];
+            $mapa = [];   // posição do tópico (1, 2...) => [[disciplina, assunto|null], ...] (estruturas prontas, migração 048)
             foreach (array_slice(is_array($d['topicos'] ?? null) ? $d['topicos'] : [], 0, self::MAX_TOPICOS) as $t) {
-                $t = trim(mb_substr((string)$t, 0, self::MAX_TEXTO));
-                if ($t !== '') $topicos[] = $t;
+                $ligados = is_array($t) && is_array($t['assuntos'] ?? null) ? $t['assuntos'] : [];
+                $t = trim(mb_substr((string)(is_array($t) ? ($t['texto'] ?? '') : $t), 0, self::MAX_TEXTO));
+                if ($t === '') continue;
+                $topicos[] = $t;
+                foreach (array_slice($ligados, 0, 5) as $l) {
+                    $dl = is_array($l) ? (string)($l['disciplina'] ?? '') : '';
+                    if ($dl !== '' && isset($disciplinas[$dl])) $mapa[count($topicos)][] = [$dl, is_string($l['assunto'] ?? null) && $l['assunto'] !== '' ? $l['assunto'] : null];
+                }
             }
+            $codigo = is_string($d['disciplina'] ?? null) && isset($disciplinas[$d['disciplina']]) ? $d['disciplina'] : null;
             $q = (int)($d['questoes'] ?? 0);
             $chave = ($bloco ?? '') . '|' . ($nomeBloco ?? '');
             $blocos[$chave] ??= ['bloco' => $bloco, 'nome_original' => $nomeBloco, 'questoes' => null, 'conteudos' => []];
-            $blocos[$chave]['conteudos'][] = ['disciplina' => self::reconhecer($nome, $disciplinas), 'nome_original' => $nome,
-                'questoes' => $q > 0 && $q <= 300 ? $q : null, 'topicos' => $topicos];
+            $blocos[$chave]['conteudos'][] = ['disciplina' => $codigo ?? self::reconhecer($nome, $disciplinas), 'nome_original' => $nome,
+                'questoes' => $q > 0 && $q <= 300 ? $q : null, 'topicos' => $topicos] + ($mapa ? ['mapa' => $mapa] : []);
         }
         if (!$blocos) throw new ErroValidacao('Edital sem disciplinas.');
         foreach ($blocos as &$b) {
