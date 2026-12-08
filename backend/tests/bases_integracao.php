@@ -374,5 +374,61 @@ $argsLim = ['pedido', &$rLim, fn() => null, time(), 400];
 try { $enviarLim->invokeArgs($svcLim, $argsLim); ok(false, 'cota diária deveria lançar'); }
 catch (\DizTudo\Infra\Ia\ErroIa $e) { igual2([$iaLimite->n, $rLim['pedidos'], $esperas], [1, 1, []], 'cota diária: não repete'); }
 
+// carga sem IA (migração 042): bases pausadas recebem a carga só no processo dela; questões sem classificação ficam sem
+// família; a classificação depois preenche as colunas sem trocar os ids
+$aplicar($central, '042_carga_questoes.sql');
+$central->execute("update diztudo.questoes_bases set situacao = 'somente_leitura' where id in ('cebraspe', 'cebraspe_antigas')");
+$central->execute("update diztudo.fila_questoes set situacao = 'classificado' where situacao = 'separado'");
+$textoCarga = '';
+for ($i = 1; $i <= 12; $i++) $textoCarga .= "$i A afirmação de carga número $i trata de um assunto jurídico qualquer, com texto suficiente.\n\n";
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status, descricao, nome_arquivo, texto)
+    values (500, 'cebraspe', 'E24', 'prova_objetiva', 'prova', 'extraido', 'Caderno de carga', 'carga.pdf', ?)", [$textoCarga]);
+$central->execute("insert into diztudo.fila_texto (arquivo_id, situacao) values (500, 'extraido') on conflict (arquivo_id) do update set situacao = 'extraido'");
+$central->execute("insert into diztudo.fila_questoes (arquivo_id, situacao) values (500, 'separado')");
+$fmtCarga = null;
+$hash1 = \DizTudo\Domain\RegrasQuestoes::hash(\DizTudo\Domain\RegrasQuestoes::separar('cebraspe', $textoCarga, $fmtCarga)[0]['texto']);
+$central->execute("insert into diztudo.classificacoes_prontas (hash, disciplina, assunto, fonte, arquivo_id, n) values (?, 'por', 'p01', 'claude:teste', 500, 1)", [$hash1]);
+$acervoCarga = new \DizTudo\Repository\AcervoRepository($central);
+$basesPausadas = new BasesQuestoes($registro, fn(string $id) => $conexoes[$id] ?? null, 2026);   // processo novo lê o registro pausado
+igual2(array_column((new QuestoesRepository($central, $basesPausadas))->paraCarregar(10), 'id'), [], 'carga: bases pausadas ficam de fora sem a liberação');
+$basesCarga = $basesPausadas->liberadaParaCarga();
+igual2([$basesPausadas->paraGravar('cebraspe', 2024), $basesCarga->paraGravar('cebraspe', 2024)[0] ?? null], [null, 'cebraspe'], 'carga: liberação só na cópia, o registro segue pausado');
+$qrCarga = new QuestoesRepository($central, $basesCarga);
+$svcCarga = new \DizTudo\Application\ClassificacaoService($qrCarga, $acervoCarga, null, 0, new ItensRepository($central, $basesCarga), $basesCarga);
+$rCarga = $svcCarga->carregar(fn($m) => print("  $m\n"), 60, 10);
+igual2([$rCarga['cadernos'], $rCarga['questoes'], $rCarga['classificadas'], $rCarga['completos']], [1, 12, 1, 0], 'carga: 12 questões, 1 já classificada pela pronta');
+igual2($central->one("select situacao from diztudo.fila_questoes where arquivo_id = 500")['situacao'], 'carregado', 'carga: caderno fica carregado');
+igual2(array_map('intval', $a->one("select count(*) as q, count(disciplina) as d, (select count(*) from diztudo.questoes_texto t join diztudo.questoes q2 on q2.id = t.questao_id where q2.arquivo_id = 500) as t,
+    (select count(t.familia) from diztudo.questoes_texto t join diztudo.questoes q2 on q2.id = t.questao_id where q2.arquivo_id = 500) as f
+    from diztudo.questoes where arquivo_id = 500")), ['q' => 12, 'd' => 1, 't' => 12, 'f' => 1], 'carga: texto de todas, família só da classificada');
+igual2($svcCarga->carregar(fn() => null, 60, 10)['motivo'], 'fila vazia', 'carga: não repete o caderno');
+$hash2 = \DizTudo\Domain\RegrasQuestoes::hash(\DizTudo\Domain\RegrasQuestoes::separar('cebraspe', $textoCarga, $fmtCarga)[1]['texto']);
+$central->execute("insert into diztudo.classificacoes_prontas (hash, disciplina, assunto, fonte, arquivo_id, n, criado_em) values (?, 'por', 'p03', 'claude:agendado', 500, 2, now())", [$hash2]);
+$rPr = $svcCarga->aplicarProntas(fn($m) => print("  $m\n"), 60);
+igual2([$rPr['cadernos'], $rPr['completos'], $central->one("select situacao from diztudo.fila_questoes where arquivo_id = 500")['situacao']], [1, 0, 'carregado'],
+    'prontas novas: aplicadas sem IA, caderno segue carregado');
+igual2(array_map('intval', $a->one("select count(disciplina) as d, count(*) filter (where numero = 2 and assunto = 'p03') as nova from diztudo.questoes where arquivo_id = 500")),
+    ['d' => 2, 'nova' => 1], 'prontas novas: questão 2 classificada na base');
+igual2($svcCarga->aplicarProntas(fn() => null, 60)['cadernos'], 0, 'prontas novas: não reaplica');
+$idsAntes = array_column($a->query('select id from diztudo.questoes where arquivo_id = 500 order by numero'), 'id');
+$iaCarga = new class implements \DizTudo\Infra\Ia\Modelo {
+    public int $pedidos = 0;
+    public function enviar(string $prompt): array {
+        $this->pedidos++;
+        preg_match_all('/^\s*(\d+)\s*[\.\):\-]/m', $prompt, $m);
+        $itens = array_map(fn($n) => ['n' => $n, 'd' => 'por', 'a' => 'p02'], range(1, 12));
+        return ['texto' => json_encode($itens), 'entrada' => 1, 'saida' => 1];
+    }
+};
+$svcCls = new \DizTudo\Application\ClassificacaoService($qrCarga, $acervoCarga, $iaCarga, 400, new ItensRepository($central, $basesCarga), $basesCarga, 'teste:modelo');
+$rCls = $svcCls->processar(fn($m) => print("  $m\n"), 60, 5, '500');
+igual2([$rCls['cadernos'], $iaCarga->pedidos > 0], [1, true], 'classificação de caderno carregado: usa a IA só nas que faltam');
+igual2(array_column($a->query('select id from diztudo.questoes where arquivo_id = 500 order by numero'), 'id'), $idsAntes, 'classificação de caderno carregado: ids das questões mantidos');
+igual2(array_map('intval', $a->one("select count(disciplina) as d, count(*) filter (where numero = 1 and assunto = 'p01') as pronta,
+    (select count(t.familia) from diztudo.questoes_texto t join diztudo.questoes q2 on q2.id = t.questao_id where q2.arquivo_id = 500) as f
+    from diztudo.questoes where arquivo_id = 500")), ['d' => 12, 'pronta' => 1, 'f' => 12], 'classificação de caderno carregado: todas classificadas, pronta preservada, famílias');
+igual2([$central->one("select situacao from diztudo.fila_questoes where arquivo_id = 500")['situacao'], $a->one("select modelo_ia from diztudo.cadernos where arquivo_id = 500")['modelo_ia']],
+    ['classificado', 'teste:modelo'], 'classificação de caderno carregado: classificado e com o modelo');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de integração passaram\n";
 exit($falhas ? 1 : 0);

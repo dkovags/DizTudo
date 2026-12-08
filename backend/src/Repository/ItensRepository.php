@@ -81,12 +81,13 @@ final class ItensRepository
     /**
      * Liga cada questão nova do caderno à família da questão mais parecida de outro concurso da mesma banca e
      * disciplina, procurando em todas as bases da banca; sem parecida, a questão abre uma família nova (número do
-     * central). Depois refaz o resumo das famílias tocadas no central.
+     * central). Depois refaz o resumo das famílias tocadas no central. Questão ainda sem disciplina (carregada antes da
+     * classificação) fica sem família, e por isso fora do estudo, até ser classificada.
      */
     public function agruparFamilias(array $caderno, Database $base): void
     {
         $novas = $base->query('select t.questao_id as id, q.disciplina, diztudo.busca(t.enunciado, t.alternativas) as busca from diztudo.questoes_texto t
-            join diztudo.questoes q on q.id = t.questao_id where q.arquivo_id = ? and t.familia is null', [$caderno['id']]);
+            join diztudo.questoes q on q.id = t.questao_id where q.arquivo_id = ? and t.familia is null and q.disciplina is not null', [$caderno['id']]);
         if (!$novas) return;
         $consulta = Json::codificar(array_map(fn($l) => ['i' => (int)$l['id'], 'd' => $l['disciplina'], 'b' => $l['busca']], $novas));
         $melhor = [];   // id da nova => [semelhança, família]

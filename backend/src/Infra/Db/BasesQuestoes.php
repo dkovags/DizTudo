@@ -41,6 +41,17 @@ final class BasesQuestoes
             });
     }
 
+    /**
+     * Cópia em que as bases "somente_leitura" recebem questões (só neste processo; o registro do central não muda). Usada
+     * pela carga das questões separadas, que grava sem IA enquanto a classificação automática segue pausada (PD0021).
+     */
+    public function liberadaParaCarga(): self
+    {
+        return new self(
+            fn() => array_map(fn(array $b) => ($b['situacao'] ?? '') === 'somente_leitura' ? ['situacao' => 'ativa'] + $b : $b, $this->registro()),
+            fn(string $id) => $this->db($id), $this->anoAtual);
+    }
+
     /** @return list<array> */
     public function registro(): array
     {
