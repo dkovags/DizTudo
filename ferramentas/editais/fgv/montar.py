@@ -80,7 +80,13 @@ def montar(i):
             if t.endswith(':') and t.upper() == t and len(t) < 120:
                 pend = (pend + ' ' + t).strip(); continue      # subtítulo: vai como prefixo do tópico seguinte
             out.append((pend + ' ' + t).strip() if pend else t); pend = ''
-        return out
+        res = []
+        for t in out:       # numeração que o leitor deixou colada: "... coletivos. 4 Organização ... 4.1 Estado ..."
+            if len(re.findall(r'[.;] \d{1,2}(?:\.\d{1,2})* [%s]' % R.MAI, t)) >= 2:
+                res += [p.strip() for p in re.split(r'(?<=[.;]) \d{1,2}(?:\.\d{1,2})* (?=[%s])' % R.MAI, t) if p.strip(' .;')]
+            else:
+                res.append(t)
+        return res
     comuns, por = [], {c: [] for c in cargos}
     for esc, nome, txt, implicita in discs:
         ts = topicos(txt)
