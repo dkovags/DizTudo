@@ -565,11 +565,13 @@ switch ($cmd) {
         elseif (is_file($marcaVazia)) @unlink($marcaVazia);
         break;
     case 'reabrir-revisao':   // php bin/acervo.php reabrir-revisao – cadernos em revisão ou sem questões voltam para a separação (regras novas)
-        // pacotes ZIP (Quadrix) ficam: precisam ser desmembrados antes. A separação da manutenção pega os pendentes aos poucos.
+        // pacotes ZIP com texto voltam também: a separação cria uma parte por PDF. A da manutenção pega os pendentes aos poucos.
         $reab = $db->one("with up as (
             update diztudo.fila_questoes q set situacao = 'pendente', separado_em = null, atualizado_em = now()
              where q.situacao in ('revisar', 'sem_questoes')
-               and not exists (select 1 from unnest(q.problemas) x where x like 'pacote%')
+               -- pacote ZIP sem texto (não extraído) fica; com texto, a separação cria uma parte por PDF
+               and not (exists (select 1 from unnest(q.problemas) x where x like 'pacote%')
+                        and not exists (select 1 from unnest(q.problemas) x where x like 'pdfs_no_pacote:%'))
             returning q.situacao) select count(*) as n from up");
         $log('reabrir-revisao: ' . (int)($reab['n'] ?? 0) . ' cadernos de volta para a separação');
         break;

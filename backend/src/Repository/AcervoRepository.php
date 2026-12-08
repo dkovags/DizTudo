@@ -329,11 +329,58 @@ final class AcervoRepository
     }
 
     /** Texto extraído de um arquivo: do armazenamento (pelo documento) ou, na falta, da cópia compactada no banco. */
+    /** @var array{0:string, 1:?string}|null último pacote lido (as partes de um pacote são separadas em sequência) */
+    private ?array $pacoteLido = null;
+
+    /**
+     * Cria um arquivo do acervo para cada PDF de dentro de um pacote ZIP (migração 043), com o texto já disponível pelo
+     * pacote: provas como prova_objetiva e gabaritos pelo nome. Repetir não duplica. @param list<array{ordem:int, nome:string}> $partes
+     * @return int partes criadas
+     */
+    public function criarPartes(array $pacote, array $partes): int
+    {
+        $n = 0;
+        foreach ($partes as $p) {
+            $nome = basename((string)$p['nome']);
+            $dobrado = \DizTudo\Domain\RegrasQuestoes::dobrarTexto($nome);
+            $tipo = str_contains($dobrado, 'gabarito') ? (str_contains($dobrado, 'definitiv') ? 'gabarito_definitivo' : 'gabarito_preliminar') : 'prova_objetiva';
+            $descricao = trim((string)($pacote['descricao'] ?? '')) . ' – ' . preg_replace('/\.pdf$/i', '', $nome);
+            $l = $this->db->one("insert into diztudo.acervo_arquivos (banca, evento, nome_arquivo, descricao, tipo, url, status, pdf_status, pacote_id, pacote_ordem, data_arquivo)
+                select banca, evento, nome_arquivo || '#' || lpad(?::text, 2, '0') || ' ' || ?, ?, ?, coalesce(url, '') || '#parte-' || ?::text, 'extraido', 'pacote', id, ?::smallint, data_arquivo
+                  from diztudo.acervo_arquivos where id = ?
+                on conflict do nothing returning id", [(string)$p['ordem'], mb_substr($nome, 0, 200), mb_substr($descricao, 0, 500), $tipo, (string)$p['ordem'], (int)$p['ordem'], (string)$pacote['id']]);
+            if (!$l) continue;
+            $this->db->execute("insert into diztudo.fila_texto (arquivo_id, situacao, tentativas, extraido_em) values (?, 'extraido', 1, now())
+                on conflict (arquivo_id) do update set situacao = 'extraido', erro = null, atualizado_em = now()", [(string)$l['id']]);
+            $n++;
+        }
+        return $n;
+    }
+
     public function texto(string $id): ?string
     {
-        $l = $this->db->one("select d.banca, a.banca as banca_registro, d.objeto, d.deposito, d.texto_armazenado, a.texto, encode(a.texto_gz, 'base64') as gz
-            from diztudo.acervo_arquivos a left join diztudo.documentos d on d.id = a.documento_id where a.id = ?", [$id]);
+        $sql = "select d.banca, a.banca as banca_registro, d.objeto, d.deposito, d.texto_armazenado, a.texto, encode(a.texto_gz, 'base64') as gz%s
+            from diztudo.acervo_arquivos a left join diztudo.documentos d on d.id = a.documento_id where a.id = ?";
+        try {
+            $l = $this->db->one(sprintf($sql, ', a.pacote_id, a.pacote_ordem'), [$id]);
+        } catch (\DizTudo\Infra\Db\ErroBanco $e) {
+            if ($e->sqlstate !== '42703') throw $e;
+            $l = $this->db->one(sprintf($sql, ''), [$id]);   // migração 043 ainda não aplicada
+        }
         if (!$l) return null;
+        // parte de pacote ZIP (migração 043): o texto é o trecho do pacote com a ordem da parte
+        if (($l['pacote_id'] ?? null) !== null) {
+            $pid = (string)$l['pacote_id'];
+            if (($this->pacoteLido[0] ?? null) !== $pid) $this->pacoteLido = [$pid, $this->texto($pid)];
+            if ($this->pacoteLido[1] === null) return null;
+            try {
+                foreach (\DizTudo\Domain\RegrasPacotes::desmembrar($this->pacoteLido[1]) as $p) {
+                    if ($p['ordem'] === (int)$l['pacote_ordem']) return $p['texto'] !== '' ? $p['texto'] : null;
+                }
+            } catch (\InvalidArgumentException) {
+            }
+            return null;
+        }
         if (in_array($l['texto_armazenado'], [true, 't', 'true', '1'], true) && $l['objeto'] !== null) {
             // primeiro no armazenamento do documento; textos gravados antes da correção do dono podem estar no da banca do registro
             foreach (array_unique([$this->dono((string)$l['banca'], $l['objeto']), (string)$l['banca'], (string)($l['banca_registro'] ?? $l['banca'])]) as $b) {

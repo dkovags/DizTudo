@@ -377,6 +377,7 @@ catch (\DizTudo\Infra\Ia\ErroIa $e) { igual2([$iaLimite->n, $rLim['pedidos'], $e
 // carga sem IA (migração 042): bases pausadas recebem a carga só no processo dela; questões sem classificação ficam sem
 // família; a classificação depois preenche as colunas sem trocar os ids
 $aplicar($central, '042_carga_questoes.sql');
+$aplicar($central, '043_partes_de_pacote.sql');
 $central->execute("update diztudo.questoes_bases set situacao = 'somente_leitura' where id in ('cebraspe', 'cebraspe_antigas')");
 $central->execute("update diztudo.fila_questoes set situacao = 'classificado' where situacao = 'separado'");
 $textoCarga = '';
@@ -429,6 +430,21 @@ igual2(array_map('intval', $a->one("select count(disciplina) as d, count(*) filt
     from diztudo.questoes where arquivo_id = 500")), ['d' => 12, 'pronta' => 1, 'f' => 12], 'classificação de caderno carregado: todas classificadas, pronta preservada, famílias');
 igual2([$central->one("select situacao from diztudo.fila_questoes where arquivo_id = 500")['situacao'], $a->one("select modelo_ia from diztudo.cadernos where arquivo_id = 500")['modelo_ia']],
     ['classificado', 'teste:modelo'], 'classificação de caderno carregado: classificado e com o modelo');
+
+// pacote ZIP (migração 043): cada PDF vira um arquivo do acervo com o texto tirado do pacote; repetir não duplica
+$central->execute("create sequence if not exists diztudo.teste_arquivos_seq start 100000");
+$central->execute("alter table diztudo.acervo_arquivos alter column id set default nextval('diztudo.teste_arquivos_seq')");
+$central->execute("create unique index if not exists teste_arquivos_nome on diztudo.acervo_arquivos (banca, evento, nome_arquivo)");
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status, descricao, nome_arquivo, url, texto)
+    values (600, 'cebraspe', 'E24', 'prova_objetiva', 'prova', 'extraido', 'Provas aplicadas (tipo A)', 'pacote.zip', 'https://x/pacote.zip', ?)",
+    ["=== prova_cargo1.pdf ===\n" . $textoCarga . "\n=== Gabarito definitivo.pdf ===\n1 C 2 E\n"]);
+$partesPac = \DizTudo\Domain\RegrasPacotes::desmembrar((string)$acervoCarga->texto('600'));
+igual2([$acervoCarga->criarPartes(['id' => '600', 'descricao' => 'Provas aplicadas (tipo A)'], $partesPac), $acervoCarga->criarPartes(['id' => '600', 'descricao' => 'x'], $partesPac)], [2, 0],
+    'pacote: uma parte por PDF, sem duplicar');
+$filhos = $central->query("select id, tipo, descricao, pdf_status from diztudo.acervo_arquivos where pacote_id = 600 order by pacote_ordem");
+igual2(array_map(fn($f) => [$f['tipo'], $f['pdf_status']], $filhos), [['prova_objetiva', 'pacote'], ['gabarito_definitivo', 'pacote']], 'pacote: prova e gabarito pelo nome, fora das filas de PDF');
+igual2(trim((string)(new \DizTudo\Repository\AcervoRepository($central))->texto((string)$filhos[0]['id'])), trim($textoCarga), 'pacote: texto da parte vem do pacote');
+igual2(in_array((string)$filhos[0]['id'], array_map(fn($l) => (string)$l['id'], (new \DizTudo\Repository\SeparacaoRepository($central))->pendentes(50)), true), true, 'pacote: a parte entra na fila da separação');
 
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de integração passaram\n";
 exit($falhas ? 1 : 0);

@@ -59,9 +59,9 @@ final class QuestoesRepository
                join diztudo.fila_texto t on t.arquivo_id = a.id and t.situacao = 'extraido'
                join diztudo.fila_questoes q on q.arquivo_id = a.id
              where a.banca = any(?::text[]) and a.tipo = 'prova_objetiva' and q.situacao = 'separado' and q.tentativas < 3
-             order by case when a.evento ~* '^(cd_|cdeputados)' then 1
-                           when a.evento ~* '^(ses_df|sesau_al)' then 2
-                           when a.evento ~* '^see_.*df' then 3 else 9 end,
+             order by case when a.evento ~* '^(cd_|cdeputados)' or e.nome ~* 'c[âa]mara dos deputados' then 1
+                           when a.evento ~* '^(ses_df|sesau_al)' or e.nome ~* 'sa[úu]de do distrito federal' then 2
+                           when a.evento ~* '^see_.*df|seedf' or e.nome ~* 'educa[çc][ãa]o do distrito federal' then 3 else 9 end,
                       e.ano desc nulls last, a.id desc limit ?", ['{' . implode(',', $bancas) . '}', $n]);
     }
 

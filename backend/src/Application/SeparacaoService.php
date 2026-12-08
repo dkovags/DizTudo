@@ -42,6 +42,13 @@ final class SeparacaoService
                         try {
                             $partes = RegrasPacotes::desmembrar($texto);
                             $problemas[] = 'pdfs_no_pacote:' . count($partes);
+                            // cada PDF do pacote vira um arquivo próprio (migração 043), separado nas próximas rodadas; os
+                            // pacotes "tipo B, C..." repetem as provas do tipo A em outra ordem e ficam de fora
+                            if (preg_match('/\btipo\s*[B-H]\b/iu', (string)($c['descricao'] ?? ''))) {
+                                $problemas = ['pacote_tipo_repetido', 'pdfs_no_pacote:' . count($partes)];
+                            } else {
+                                $problemas = ['pacote_desmembrado:' . $this->acervo->criarPartes($c, $partes), 'pdfs_no_pacote:' . count($partes)];
+                            }
                         } catch (\InvalidArgumentException) {
                             $problemas[] = 'pacote_sem_marcadores_validos';
                         }
