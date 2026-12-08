@@ -111,6 +111,7 @@ return [
         'pasta'       => '/DizTudo',                 // Editais/ e Provas e Gabaritos/ ficam dentro dela
         'segundos_processo' => 540,                  // tempo de cada tarefa de backup, disparada em segundo plano (0 pausa o backup)
         'paralelo'    => 6,                          // arquivos lidos e enviados ao mesmo tempo
+        'ativo'       => false,                      // desde 08/12/2026 o backup dos PDFs é só no Google Drive; true religa o Dropbox
         // depois, abrir /api/diztudo/backup/dropbox/autorizar logado como dono: o refresh token vai para config/dropbox_token.json
     ],
     'sessao' => [

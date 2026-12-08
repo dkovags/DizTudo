@@ -12,8 +12,10 @@ declare(strict_types=1);
 //   iades, ibgp, aocp e fundatec pelos sites oficiais (2020 em diante) e pelo Estude Grátis (até 2019); fcc, vunesp,
 //   funrio, consulplan, idecan e ufg pelo Estude Grátis; cesgranrio e ibfc pelos
 //   portais oficiais (concursos de 2023 em diante) e pelo Estude Grátis (os anteriores).
-//   php bin/acervo.php backup [segundos] – copia para o Dropbox os PDFs ainda sem cópia; com o backup autorizado, o
-//                                          'trabalhar' dispara esta tarefa em segundo plano (trava própria), ao lado da coleta
+//   php bin/acervo.php backup [segundos] – copia para o Google Drive os PDFs ainda sem cópia (o Dropbox só com
+//                                          backup_dropbox.ativo = true); o 'trabalhar' dispara esta tarefa nas janelas do backup
+//   php bin/acervo.php carga-drive      – carga inicial do Google Drive: uma rodada de até 50 minutos por vez, disparada pelo
+//                                          'trabalhar' a cada execução até não faltar nada; depois disso, só as janelas
 //   php bin/acervo.php textos [bancas] [segundos] – leva para o armazenamento os textos ainda guardados no banco (o
 //                                          'trabalhar' de cada banca também leva um pouco a cada execução)
 //   php bin/acervo.php manutencao – textos antigos para o armazenamento e órgãos dos eventos novos (o despachante dispara);
@@ -58,6 +60,10 @@ $cmd = $argv[1] ?? 'resumo';
 // os backups dos dados do banco seguem na manutenção (6 em 6 horas, diário, semanal)
 const BACKUP_HORAS = [9, 21];
 const BACKUP_SEGUNDOS = 4 * 3600;
+// carga inicial do Google Drive (08/12/2026): roda sem esperar as janelas, em rodadas curtas (um processo parado ou encerrado
+// pela hospedagem não segura a fila: a execução seguinte do 'trabalhar' retoma). Ao terminar grava a marca e não volta mais.
+const CARGA_SEGUNDOS = 50 * 60;
+$marcaCargaDrive = __DIR__ . '/../acervo_carga_gdrive_concluida.txt';
 $janelaBackup = date('Y-m-d') . ' ' . date('G') . 'h';
 $marcaJanela = __DIR__ . '/../acervo_backup_janela.txt';
 $log = fn(string $m) => print(date('Y-m-d H:i:s') . " $m\n");
@@ -98,8 +104,14 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
     // backup e manutenção primeiro: com processos parados ocupando a conta, os últimos disparos são os que o servidor
     // recusa, e foi assim que o backup ficou sem rodar desde 11h05 de 07/12 enquanto as bancas seguiam
     $marcaBackup = __DIR__ . '/../acervo_backup_ativo.txt';
-    $naJanela = in_array((int)date('G'), BACKUP_HORAS, true) && trim((string)@file_get_contents($marcaJanela)) !== $janelaBackup;
-    if ($naJanela && is_file($marcaBackup) && trim((string)file_get_contents($marcaBackup)) === '1') $disparar('backup', __DIR__ . '/../acervo_backup.log');
+    $backupAtivo = is_file($marcaBackup) && trim((string)file_get_contents($marcaBackup)) === '1';
+    if ($backupAtivo && !is_file($marcaCargaDrive)) {
+        // carga inicial do Drive em andamento: uma rodada por vez (trava própria); as janelas esperam ela acabar
+        $disparar('carga-drive', __DIR__ . '/../acervo_carga_gdrive.log');
+    } else {
+        $naJanela = in_array((int)date('G'), BACKUP_HORAS, true) && trim((string)@file_get_contents($marcaJanela)) !== $janelaBackup;
+        if ($naJanela && $backupAtivo) $disparar('backup', __DIR__ . '/../acervo_backup.log');
+    }
     // manutenção em processo próprio (trava própria): textos antigos para o armazenamento e órgãos/concursos do catálogo,
     // sem disputar tempo com a coleta das bancas
     $disparar('manutencao', __DIR__ . '/../acervo_manutencao.log');
@@ -118,7 +130,7 @@ if ($cmd === 'trabalhar' && function_exists('exec') && getenv('DIZTUDO_FILHO') !
 // ou sem permissão, como no CageFS do cPanel), passada a janela e mais 30 minutos da hora gravada nela a geração avança e a rodada segue
 // numa trava nova; o processo parado fica sem efeito.
 $geracaoBackup = __DIR__ . '/../acervo_backup_geracao.txt';
-$nomeTrava = fn() => sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'manutencao', 'carregar', 'reabrir-revisao', 'reabrir-pacotes'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : ''))
+$nomeTrava = fn() => sys_get_temp_dir() . '/diztudo_acervo' . (in_array($cmd, ['backup', 'carga-drive', 'manutencao', 'carregar', 'reabrir-revisao', 'reabrir-pacotes'], true) ? "_$cmd" : ($soBanca ? '_' . str_replace(',', '_', $soBanca) : ''))
     . ($cmd === 'backup' ? '_g' . (int)@file_get_contents($geracaoBackup) : '') . '.lock';
 $trava = fopen($nomeTrava(), 'c+');
 if (!flock($trava, LOCK_EX | LOCK_NB) && $cmd === 'backup') {
@@ -266,7 +278,8 @@ $marca = __DIR__ . '/../acervo_catalogo.txt';
     || BackupService::gdrive($config, __DIR__ . '/../config') !== null) && (int)$config->get('backup_dropbox.segundos_processo', 540) > 0 ? '1' : '0');
 // Backup no Dropbox: só com o app configurado e autorizado; uma execução por vez (trava própria), com limite de tempo.
 $backup = function (int $segundos) use ($config, $db, $armazenamentos, $log): array {
-    $dropbox = BackupService::dropbox($config, __DIR__ . '/../config');
+    // desde 08/12/2026 o backup dos PDFs é só no Google Drive; o Dropbox volta apenas com backup_dropbox.ativo = true
+    $dropbox = $config->get('backup_dropbox.ativo', false) === true ? BackupService::dropbox($config, __DIR__ . '/../config') : null;
     $gdrive = BackupService::gdrive($config, __DIR__ . '/../config');
     $res = ['gdrive' => $gdrive === null ? 'não configurado ou sem autorização' : null, 'dropbox' => $dropbox === null ? 'não configurado ou sem autorização' : null];
     if (($dropbox === null && $gdrive === null) || $segundos <= 0) return $res;
@@ -622,6 +635,27 @@ switch ($cmd) {
         break;
     case 'limpar-textos':   // php bin/acervo.php limpar-textos [segundos] [--aplicar] – sem --aplicar, só confere e conta
         $log('limpeza dos textos: ' . json_encode($repo->limparTextos((int)($argv[2] ?? 600), in_array('--aplicar', $argv, true), $log)));
+        break;
+    case 'carga-drive':   // carga inicial do Google Drive, uma rodada de até CARGA_SEGUNDOS (o 'trabalhar' dispara a seguinte)
+        if (is_file($marcaCargaDrive)) { $log('carga do Drive: já concluída em ' . trim((string)file_get_contents($marcaCargaDrive))); break; }
+        $gdrive = BackupService::gdrive($config, __DIR__ . '/../config');
+        if ($gdrive === null) { $log('carga do Drive: Drive não configurado ou sem autorização'); break; }
+        $travaB = fopen(sys_get_temp_dir() . '/diztudo_backup_g' . (int)@file_get_contents(__DIR__ . '/../acervo_backup_geracao.txt') . '.lock', 'c');
+        if (!$travaB || !flock($travaB, LOCK_EX | LOCK_NB)) { $log('carga do Drive: backup de janela em andamento; fica para a próxima'); break; }
+        $repoB = new BackupRepository($db);
+        $rg = (new BackupService($repoB))->executar($gdrive->comTrava(), $armazenamentos, (string)$config->get('backup_gdrive.pasta', 'DizTudo'),
+            (int)($argv[2] ?? CARGA_SEGUNDOS), $log, max(1, (int)$config->get('backup_gdrive.paralelo', 6)));
+        flock($travaB, LOCK_UN);
+        $resumoG = $repoB->resumo('gdrive');
+        $total = ['copiados' => 0, 'pendentes' => 0, 'falhas' => 0, 'gb_copiados' => 0.0];
+        foreach ($resumoG as $l) foreach ($total as $k => $_) $total[$k] += $k === 'gb_copiados' ? (float)$l[$k] : (int)$l[$k];
+        $concluida = !$rg['pendentes'] && $rg['parou'] === null;
+        if ($concluida) @file_put_contents($marcaCargaDrive, date('c'));
+        $situacao = $rg['parou'] !== null ? 'falhou' : ($concluida ? 'concluida' : 'parcial');
+        $log("carga do Drive ($situacao): " . json_encode($rg + ['total' => $total], JSON_UNESCAPED_UNICODE));
+        try { $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values ('carga_gdrive', ?, ?::jsonb)",
+            [$situacao, json_encode($rg + ['total' => $total], JSON_UNESCAPED_UNICODE)]); }
+        catch (\Throwable $e) { $log('carga do Drive: histórico não gravado: ' . $e->getMessage()); }
         break;
     case 'backup':
         if (BackupService::dropbox($config, __DIR__ . '/../config') === null && BackupService::gdrive($config, __DIR__ . '/../config') === null) { $log('backup: nem Dropbox nem Drive configurados e autorizados'); break; }
