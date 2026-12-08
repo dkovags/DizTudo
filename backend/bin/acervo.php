@@ -578,8 +578,16 @@ switch ($cmd) {
             'outras' => array_values(array_diff($todasBancas, ['cebraspe', 'fcc'])),
             default => null,
         };
-        $servCarga = new ClassificacaoService(new QuestoesRepository($db, $basesCarga), $repo, null, 0, new ItensRepository($db, $basesCarga), $basesCarga);
+        $expurgoQ = new \DizTudo\Repository\ExpurgoQuestoesRepository($db);
+        $servCarga = new ClassificacaoService(new QuestoesRepository($db, $basesCarga), $repo, null, 0, new ItensRepository($db, $basesCarga), $basesCarga,
+            null, null, $expurgoQ);
         $inicioCarga = time();
+        // recarga depois de correção do separador (migração 045): um concurso por vez, até 30% do tempo, antes da carga
+        if ($grupoCarga === 'cebraspe') {
+            $rRec = (new \DizTudo\Application\RecargaService($db, $repo, $basesCarga, $expurgoQ))->processar($log, max(30, intdiv($segCarga * 30, 100)), ['cebraspe']);
+            if ($rRec['concursos'] || $rRec['falhas']) $log('recarga (cebraspe): ' . json_encode($rRec, JSON_UNESCAPED_UNICODE));
+            try { $expurgoQ->atualizarSeparacao(); } catch (\Throwable $e) { $log('expurgo da separação: ' . $e->getMessage()); }
+        }
         // primeiro a separação dos pendentes das bancas do grupo (até 35% do tempo); o que ela separa já entra na carga
         $rSep = $separacao()->processar($log, max(30, intdiv($segCarga * 35, 100)), 400, $bancasCarga ?: null);
         if ($rSep['cadernos'] || $rSep['falhas']) $log("separação ($grupoCarga): " . json_encode($rSep, JSON_UNESCAPED_UNICODE));

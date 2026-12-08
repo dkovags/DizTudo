@@ -32,4 +32,12 @@ $testes = [
 foreach ($testes as $nome => [$r,$bloqueia,$problemas,$seguradas]) {
     if ($r !== ['problemas'=>$problemas,'bloqueia'=>$bloqueia,'seguradas'=>$seguradas]) throw new RuntimeException($nome . ': ' . json_encode($r));
 }
+$mot = R::motivosDefeito([
+    ['n' => 1, 'tipo' => 'multipla_5', 'alternativas' => ['a', 'b', 'c', 'd', 'e']],
+    ['n' => 2, 'tipo' => 'multipla_5', 'alternativas' => ['a', 'b', 'c', 'd']],
+    ['n' => 3, 'tipo' => 'multipla_5', 'alternativas' => ['a', '(B)', 'c', 'd', 'e']],
+    ['n' => 4, 'tipo' => 'multipla_5', 'alternativas' => ['a', 'b', 'c', 'd', 'e']],
+    ['n' => 6, 'tipo' => 'certo_errado', 'alternativas' => ['x']],
+]);
+if ($mot !== [2 => 'alternativas_faltando', 3 => 'alternativa_perdida', 4 => 'antes_de_buraco', 6 => 'alternativas_em_certo_errado']) throw new RuntimeException('motivos: ' . json_encode($mot));
 echo count($testes) . " testes de integridade aprovados.\n";

@@ -25,6 +25,17 @@ final class RegrasIntegridade
      */
     public static function defeituosas(array $questoes): array
     {
+        return array_keys(self::motivosDefeito($questoes));
+    }
+
+    /**
+     * Motivo de cada questão defeituosa (as de defeituosas()), para o expurgo: alternativas_em_certo_errado,
+     * tipo_desconhecido, alternativas_faltando (contagem errada), alternativa_perdida (vazia ou só a letra),
+     * tipo_minoritario, antes_de_buraco (a questão antes de um número que falta).
+     * @return array<int, string> número => motivo, em ordem de número
+     */
+    public static function motivosDefeito(array $questoes): array
+    {
         $r = [];
         $tipos = array_count_values(array_map(fn($q) => (string)($q['tipo'] ?? ''), $questoes));
         $m4 = $tipos['multipla_4'] ?? 0;
@@ -34,23 +45,27 @@ final class RegrasIntegridade
             $tipo = (string)($q['tipo'] ?? '');
             $alts = $q['alternativas'] ?? [];
             if ($tipo === 'certo_errado') {
-                if ($alts !== []) $r[(int)$q['n']] = true;
+                if ($alts !== []) $r[(int)$q['n']] = 'alternativas_em_certo_errado';
                 continue;
             }
             $esperadas = match ($tipo) { 'multipla_4' => 4, 'multipla_5' => 5, default => 0 };
             // alternativa vazia ou só com a letra de outra ("(B)"): a fórmula ou a figura se perdeu na extração do PDF
             $perdida = fn($a) => trim((string)$a) === '' || preg_match('/^\(?[A-Ea-e]\)$/', trim((string)$a));
-            if ($esperadas === 0 || count($alts) !== $esperadas || array_filter($alts, $perdida) || $tipo === $minoria) {
-                $r[(int)$q['n']] = true;
-            }
+            $motivo = match (true) {
+                $esperadas === 0 => 'tipo_desconhecido',
+                count($alts) !== $esperadas => 'alternativas_faltando',
+                (bool)array_filter($alts, $perdida) => 'alternativa_perdida',
+                $tipo === $minoria => 'tipo_minoritario',
+                default => null,
+            };
+            if ($motivo !== null) $r[(int)$q['n']] = $motivo;
         }
         $unicos = array_values(array_unique(array_map(fn($q) => (int)$q['n'], $questoes)));
         sort($unicos);
         for ($i = 0; $i + 1 < count($unicos); $i++) {
-            if ($unicos[$i + 1] - $unicos[$i] > 1) $r[$unicos[$i]] = true;
+            if ($unicos[$i + 1] - $unicos[$i] > 1) $r[$unicos[$i]] ??= 'antes_de_buraco';
         }
-        $r = array_keys($r);
-        sort($r);
+        ksort($r);
         return $r;
     }
 

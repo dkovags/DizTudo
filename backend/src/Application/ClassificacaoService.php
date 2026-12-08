@@ -31,6 +31,7 @@ final class ClassificacaoService
         private readonly ?BasesQuestoes $bases = null,
         private readonly ?string $modeloIa = null,   // provedor:modelo, gravado em cadernos.modelo_ia
         private readonly ?\Closure $dormir = null,   // espera entre tentativas (nos testes, sem esperar de verdade)
+        private readonly ?\DizTudo\Repository\ExpurgoQuestoesRepository $expurgo = null,
     ) {
     }
 
@@ -113,6 +114,23 @@ final class ClassificacaoService
      * como sem_questoes). "faltam" são as posições das questões ainda sem disciplina.
      * @return array{c:array, lista:list<array>, faltam:list<int>}|null
      */
+    /** Questões seguradas na quarentena vão para o expurgo, com o texto e as alternativas como saíram da separação. */
+    private function registrarSeguradas(array $c, array $lista, array $motivos): void
+    {
+        if ($this->expurgo === null) return;
+        $linhas = [];
+        foreach ($lista as $q) {
+            $motivo = $motivos[(int)$q['n']] ?? null;
+            if ($motivo === null) continue;
+            $linhas[] = ['etapa' => 'quarentena', 'motivo' => $motivo, 'banca' => (string)$c['banca'], 'evento' => $c['evento'] ?? null,
+                'concurso_id' => $c['concurso_id'] ?? null, 'arquivo_id' => $c['id'], 'numero' => (int)$q['n'],
+                'hash' => RegrasQuestoes::hash((string)$q['texto']),
+                'detalhe' => ['tipo' => $q['tipo'] ?? null, 'enunciado' => mb_substr((string)($q['enunciado'] ?? $q['texto']), 0, 2000),
+                    'alternativas' => $q['alternativas'] ?? [], 'contexto' => mb_substr((string)($q['contexto'] ?? ''), 0, 500)]];
+        }
+        try { $this->expurgo->registrar($linhas); } catch (\Throwable) { /* o expurgo não pode parar a carga */ }
+    }
+
     private function preparar(array $c, \DizTudo\Infra\Db\Database $base, callable $log): ?array
     {
         $id = (string)$c['id'];
@@ -121,8 +139,11 @@ final class ClassificacaoService
         $lista = $texto === null ? [] : RegrasQuestoes::separar((string)$c['banca'], $texto, $formato);
         $c['formato'] = $formato;
         // quarentena por questão: as defeituosas (alternativas faltando, tipo minoritário, antes de um buraco) ficam de fora
-        $seguradas = array_flip(\DizTudo\Domain\RegrasIntegridade::defeituosas($lista));
-        if ($seguradas) $lista = array_values(array_filter($lista, fn($q) => !isset($seguradas[(int)$q['n']])));
+        $seguradas = \DizTudo\Domain\RegrasIntegridade::motivosDefeito($lista);
+        if ($seguradas) {
+            $this->registrarSeguradas($c, $lista, $seguradas);
+            $lista = array_values(array_filter($lista, fn($q) => !isset($seguradas[(int)$q['n']])));
+        }
         if (count($lista) < RegrasQuestoes::MIN_QUESTOES) {
             $this->questoes->marcar($id, 'sem_questoes');
             $log("questões: caderno $id sem questões reconhecíveis (" . count($lista) . ')');

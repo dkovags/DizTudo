@@ -473,5 +473,62 @@ igual2(array_map(fn($f) => [$f['tipo'], $f['pdf_status']], $filhos), [['prova_ob
 igual2(trim((string)(new \DizTudo\Repository\AcervoRepository($central))->texto((string)$filhos[0]['id'])), trim($textoCarga), 'pacote: texto da parte vem do pacote');
 igual2(in_array((string)$filhos[0]['id'], array_map(fn($l) => (string)$l['id'], (new \DizTudo\Repository\SeparacaoRepository($central))->pendentes(50)), true), true, 'pacote: a parte entra na fila da separação');
 
+// expurgo e recarga (migração 045): concurso com caderno sem texto fica como está; concurso com texto é separado de novo,
+// a classificação vira pronta com o hash novo, o caderno sai da base e volta à fila; a carga grava de novo, classificado
+$aplicar($central, '044_pdf_status_pacote.sql');
+$aplicar($central, '045_expurgo_questoes_e_recarga.sql');
+$expQ = new \DizTudo\Repository\ExpurgoQuestoesRepository($central);
+$recarga = new \DizTudo\Application\RecargaService($central, $acervoCarga, $basesCarga, $expQ);
+$central->execute("insert into diztudo.recarga_questoes (arquivo_id, base, concurso_id, motivo) values (500, 'cebraspe', ?, 'teste') on conflict (arquivo_id) do update set situacao = 'pendente'", [$ev['E24']]);
+$rRec = $recarga->processar(fn($m) => print("  $m\n"), 60, ['cebraspe']);
+igual2([$rRec['falhas'] >= 1, $central->one("select situacao from diztudo.recarga_questoes where arquivo_id = 500")['situacao'],
+    (int)$a->one("select count(*) as n from diztudo.questoes where arquivo_id = 500")['n'],
+    (int)$central->one("select count(*) as n from diztudo.questoes_expurgo where etapa = 'recarga' and motivo = 'texto_indisponivel'")['n'] > 0],
+    [true, 'falhou', 12, true], 'recarga: concurso com caderno sem texto fica como está e vai para o expurgo');
+
+$central->execute("insert into diztudo.acervo_eventos (banca, codigo, nome, ano) values ('cebraspe', 'E23', 'TCU 2023', 2023)");
+$e23 = (int)$central->one("select id from diztudo.acervo_eventos where codigo = 'E23'")['id'];
+$central->execute("insert into diztudo.concursos (id, banca, ano, nome, chave) values (?, 'cebraspe', 2023, 'TCU 2023', ?)", [$e23, 'e:' . $e23]);
+$central->execute('update diztudo.acervo_eventos set concurso_id = ? where id = ?', [$e23, $e23]);
+$colado = "Acerca do tema, julgue os itens a seguir.\n\n";
+for ($i = 1; $i <= 12; $i++) $colado .= "$i O item número $i da recarga trata de um assunto jurídico qualquer, com texto suficiente." . ($i === 6 ? "\nNo que se refere a outro tema, julgue os itens seguintes." : '') . "\n\n";
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status, descricao, nome_arquivo, texto)
+    values (700, 'cebraspe', 'E23', 'prova_objetiva', 'prova', 'extraido', 'Caderno recarga', 'recarga.pdf', ?)", [$colado]);
+$central->execute("insert into diztudo.fila_texto (arquivo_id, situacao) values (700, 'extraido') on conflict (arquivo_id) do update set situacao = 'extraido'");
+$central->execute("insert into diztudo.fila_questoes (arquivo_id, situacao) values (700, 'separado')");
+// carga antiga simulada: o item 6 fica com outro hash (como o do texto com o comando colado) e tudo classificado
+$svcCarga->carregar(fn() => null, 60, 10);
+igual2($central->one("select situacao from diztudo.fila_questoes where arquivo_id = 700")['situacao'], 'carregado', 'recarga: caderno de teste carregado');
+$a->execute("update diztudo.questoes set hash = 'antigo6' where arquivo_id = 700 and numero = 6");
+$a->execute("insert into diztudo.classificacoes (questao_id, disciplina, assunto, fonte) select id, 'adm', null, 'teste:antiga' from diztudo.questoes where arquivo_id = 700
+    on conflict (questao_id) do update set disciplina = 'adm', fonte = 'teste:antiga'");
+$central->execute("insert into diztudo.recarga_questoes (arquivo_id, base, concurso_id, motivo) values (700, 'cebraspe', ?, 'teste') on conflict (arquivo_id) do update set situacao = 'pendente'", [$e23]);
+$rRec2 = $recarga->processar(fn($m) => print("  $m\n"), 60, ['cebraspe']);
+igual2([$rRec2['cadernos'], $rRec2['prontas'], $rRec2['ausentes'], $central->one("select situacao from diztudo.recarga_questoes where arquivo_id = 700")['situacao'],
+    $central->one("select situacao from diztudo.fila_questoes where arquivo_id = 700")['situacao'], (int)$a->one("select count(*) as n from diztudo.cadernos where arquivo_id = 700")['n']],
+    [1, 12, 0, 'feito', 'separado', 0], 'recarga: classificações guardadas, caderno fora da base e de volta à fila');
+$exp6 = $central->one("select situacao, detalhe->>'hash_antigo' as antigo from diztudo.questoes_expurgo where etapa = 'recarga' and motivo = 'texto_corrigido' and arquivo_id = 700 and numero = 6");
+igual2([$exp6['situacao'] ?? null, $exp6['antigo'] ?? null], ['tratado', 'antigo6'], 'recarga: item com hash novo registrado no expurgo como tratado');
+$svcCarga->carregar(fn() => null, 60, 10);
+igual2([$central->one("select situacao from diztudo.fila_questoes where arquivo_id = 700")['situacao'],
+    (int)$a->one("select count(*) as n from diztudo.questoes q join diztudo.classificacoes k on k.questao_id = q.id where q.arquivo_id = 700 and k.fonte = 'teste:antiga'")['n']],
+    ['classificado', 12], 'recarga: a carga grava de novo, já classificado pelas prontas');
+igual2($recarga->processar(fn() => null, 60, ['cebraspe'])['concursos'], 0, 'recarga: nada mais pendente');
+
+// expurgo: registrar de novo o mesmo caso só atualiza o detalhe e mantém a situação
+$expQ->registrar([['etapa' => 'quarentena', 'motivo' => 'alternativa_perdida', 'banca' => 'cebraspe', 'arquivo_id' => 700, 'numero' => 3, 'detalhe' => ['v' => 1]]]);
+$central->execute("update diztudo.questoes_expurgo set situacao = 'descartado' where etapa = 'quarentena' and arquivo_id = 700");
+$expQ->registrar([['etapa' => 'quarentena', 'motivo' => 'alternativa_perdida', 'banca' => 'cebraspe', 'arquivo_id' => 700, 'numero' => 3, 'detalhe' => ['v' => 2]]]);
+igual2(array_map(fn($l) => [$l['situacao'], $l['v']], $central->query("select situacao, detalhe->>'v' as v from diztudo.questoes_expurgo where etapa = 'quarentena' and arquivo_id = 700")),
+    [['descartado', '2']], 'expurgo: sem duplicar, detalhe atualizado, situação mantida');
+$central->execute("insert into diztudo.fila_questoes (arquivo_id, situacao) values (600, 'separado') on conflict (arquivo_id) do nothing");
+$central->execute("update diztudo.fila_questoes set situacao = 'revisar', problemas = '{numeracao_duplicada:2}' where arquivo_id = 600");
+$expQ->atualizarSeparacao();
+$sep = $central->one("select situacao, detalhe->'problemas'->>0 as p from diztudo.questoes_expurgo where etapa = 'separacao' and arquivo_id = 600");
+$central->execute("update diztudo.fila_questoes set situacao = 'separado' where arquivo_id = 600");
+$expQ->atualizarSeparacao();
+igual2([$sep['situacao'] ?? null, $sep['p'] ?? null, $central->one("select situacao from diztudo.questoes_expurgo where etapa = 'separacao' and arquivo_id = 600")['situacao']],
+    ['pendente', 'numeracao_duplicada:2', 'tratado'], 'expurgo: caderno em revisar entra e sai como tratado quando separa');
+
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de integração passaram\n";
 exit($falhas ? 1 : 0);
