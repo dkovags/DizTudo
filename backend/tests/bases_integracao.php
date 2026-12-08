@@ -42,7 +42,7 @@ foreach (["create schema diztudo",
     "create table diztudo.acervo_uso_ia (dia date primary key, pedidos int not null default 0)"] as $sql) $central->execute($sql);
 foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '021_estrutura_editais.sql', '025_incidencia_por_concurso.sql', '028_views_resumo.sql', '030_documentos_e_filas.sql', '031_separacao_das_questoes.sql'] as $m) $aplicar($central, $m);
 $central->execute("update diztudo.questoes_bases set situacao = 'cheia' where id not in ('cebraspe', 'cebraspe_antigas')");
-foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql', 'bancas/005_concurso_e_busca.sql', 'bancas/006_gabarito_preliminar_e_discursivas.sql', 'bancas/007_formato_nivel_modelo.sql'] as $m) $aplicar($base, $m);
+foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql', 'bancas/005_concurso_e_busca.sql', 'bancas/006_gabarito_preliminar_e_discursivas.sql', 'bancas/007_formato_nivel_modelo.sql', 'bancas/008_gabaritos.sql'] as $m) $aplicar($base, $m);
 
 $conexoes = ['cebraspe' => $a, 'cebraspe_antigas' => $b];
 $registro = fn() => $central->query('select id, bancas, papel, janela_anos, ano_inicio, ano_fim, situacao from diztudo.questoes_bases');
@@ -97,11 +97,22 @@ $qr->gravar(['id' => 4, 'banca' => 'cebraspe', 'evento' => 'E24', 'evento_id' =>
 igual2($a->one("select diztudo.busca('Á crase, é: ÓTIMA!', '[\"Certo\", \"Errado\"]'::jsonb) as b")['b'], 'a crase e otima certo errado', 'busca: texto normalizado pela função da base');
 
 // gabarito preliminar: a resposta provisória é trocada pela do definitivo, e a diferença fica registrada
+// (bancas/008: o código anterior gravava nas colunas antigas; o gatilho de transição leva para gabarito_preliminar)
 $a->execute("update diztudo.questoes_texto t set gabarito = 'B', gabarito_fonte = 'preliminar', gabarito_preliminar = 'B' from diztudo.questoes q
     where q.id = t.questao_id and q.arquivo_id = 3 and q.numero = 2");
 $ir->definirGabarito('3', [2 => ['gabarito' => 'X', 'gabarito_fonte' => 'definitivo', 'gabarito_preliminar' => 'B']], 'cebraspe');
-igual2($a->one("select t.gabarito, t.gabarito_fonte, t.gabarito_preliminar from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id
-    where q.arquivo_id = 3 and q.numero = 2"), ['gabarito' => 'X', 'gabarito_fonte' => 'definitivo', 'gabarito_preliminar' => 'B'], 'gabarito: preliminar B, anulada no definitivo (X)');
+igual2($a->one("select g.resposta, g.fonte, g.preliminar, g.alterada::text as alterada from diztudo.gabarito_vigente g join diztudo.questoes q on q.id = g.questao_id
+    where q.arquivo_id = 3 and q.numero = 2"), ['resposta' => 'X', 'fonte' => 'definitivo', 'preliminar' => 'B', 'alterada' => 'true'], 'gabarito: preliminar B, anulada no definitivo (X)');
+igual2([(int)$a->one("select count(*) as n from diztudo.gabarito_preliminar")['n'], (int)$a->one("select count(*) as n from diztudo.gabarito_definitivo")['n']], [1, 1],
+    'gabarito: cada fonte na sua tabela');
+try { $a->execute("insert into diztudo.gabarito_preliminar (questao_id, resposta) select id, 'X' from diztudo.questoes where arquivo_id = 3 and numero = 1"); ok(false, 'preliminar não aceita X'); }
+catch (\Throwable) { ok(true, 'preliminar não aceita X'); }
+try { $a->execute("insert into diztudo.gabarito_definitivo (questao_id, resposta) select id, null from diztudo.questoes where arquivo_id = 3 and numero = 1"); ok(false, 'definitivo não aceita nulo'); }
+catch (\Throwable) { ok(true, 'definitivo não aceita nulo'); }
+$a->execute("update diztudo.questoes set tipo = 'certo_errado' where arquivo_id = 3 and numero = 1");
+try { $a->execute("insert into diztudo.gabarito_definitivo (questao_id, resposta) select id, 'A' from diztudo.questoes where arquivo_id = 3 and numero = 1"); ok(false, 'certo/errado não aceita A'); }
+catch (\Throwable) { ok(true, 'certo/errado não aceita A'); }
+$a->execute("update diztudo.questoes set tipo = null where arquivo_id = 3 and numero = 1");
 $central->execute("update diztudo.fila_questoes set gabarito_tentado_em = null where arquivo_id = 3");
 $a->execute("update diztudo.questoes_texto t set gabarito = 'C', gabarito_fonte = 'definitivo' from diztudo.questoes q where q.id = t.questao_id and q.arquivo_id = 3 and q.numero = 2");
 
@@ -157,11 +168,13 @@ $cadP = (new CadernoService($ir, $qr))->montar(['banca' => 'cebraspe', 'discipli
 ok(($cadP['questoes'][0]['base'] ?? '') === 'Texto-base comum sobre crase', 'caderno: texto-base vem da base da questão');
 
 // gabarito em base: sem gabarito, a família perde a representante; com gabarito, volta
-$a->execute("update diztudo.questoes_texto t set gabarito = null from diztudo.questoes q where q.id = t.questao_id and q.concurso_id = ?", [$ev['E24']]);
+foreach (['gabarito_definitivo', 'gabarito_preliminar', 'gabarito_sem_indicacao'] as $tab) {
+    $a->execute("delete from diztudo.$tab g using diztudo.questoes q where q.id = g.questao_id and q.concurso_id = ?", [$ev['E24']]);
+}
 $sg = $ir->semGabarito(10);
 igual2(array_map(fn($l) => [(int)$l['id'], $l['questoes_base']], $sg), [[3, 'cebraspe']], 'sem gabarito: caderno e base');
 $ir->definirGabarito('3', [1 => 'E', 2 => 'C'], 'cebraspe');
-igual2((int)$a->one("select count(*) as n from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id where q.concurso_id = ? and t.gabarito is not null", [$ev['E24']])['n'], 2, 'gabarito gravado na base');
+igual2((int)$a->one("select count(*) as n from diztudo.gabarito_vigente g join diztudo.questoes q on q.id = g.questao_id where q.concurso_id = ?", [$ev['E24']])['n'], 2, 'gabarito gravado na base');
 igual2((int)$central->one('select rep_ano from diztudo.familias where id = ?', [$fcon])['rep_ano'], 2024, 'representante refeita depois do gabarito');
 
 // taxonomia e estrutura do edital no central

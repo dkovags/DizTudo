@@ -42,7 +42,8 @@ final class FamiliasRepository
             }
             foreach ($b->query("select distinct on (t.familia) t.familia, q.id, c.ano, q.assunto
                   from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id join diztudo.cadernos c on c.arquivo_id = q.arquivo_id
-                 where t.familia = any(?::bigint[]) and t.gabarito in ('A','B','C','D','E')
+                  join diztudo.gabarito_vigente g on g.questao_id = q.id
+                 where t.familia = any(?::bigint[]) and g.resposta in ('A','B','C','D','E')
                  order by t.familia, c.ano desc nulls last, q.id desc", [$lista]) as $l) {
                 $f = (string)$l['familia'];
                 $novo = [$baseId, (string)$l['id'], $l['ano'] !== null ? (int)$l['ano'] : null, $l['assunto']];

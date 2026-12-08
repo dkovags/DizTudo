@@ -64,8 +64,8 @@ final class ItensRepository
             ], $lote));
             $novos += (int)($base->one(
                 'with ins as (
-                   insert into diztudo.questoes_texto (questao_id, enunciado, alternativas, contexto, base_id, gabarito, gabarito_fonte, gabarito_preliminar)
-                   select distinct on (q.hash) q.id, x.e, x.a, x.c, x.b, x.g, case when x.g is null then null else x.f end, x.p
+                   insert into diztudo.questoes_texto (questao_id, enunciado, alternativas, contexto, base_id)
+                   select distinct on (q.hash) q.id, x.e, x.a, x.c, x.b
                      from jsonb_to_recordset(?::jsonb) as x(n smallint, e text, a jsonb, c text, b bigint, g text, f text, p text)
                      join diztudo.questoes q on q.arquivo_id = ? and q.numero = x.n
                     where not exists (select 1 from diztudo.questoes q2 join diztudo.questoes_texto t2 on t2.questao_id = q2.id
@@ -73,6 +73,12 @@ final class ItensRepository
                     order by q.hash, q.numero
                    on conflict (questao_id) do nothing returning 1)
                  select count(*) as n from ins', [$json, $caderno['id']])['n'] ?? 0);
+            // gabarito nas tabelas por fonte (bancas/008), na questão que guarda o texto
+            $base->query('select diztudo.gravar_gabarito(t.questao_id, coalesce(x.f, \'gabarito\'), x.g), diztudo.gravar_gabarito(t.questao_id, \'preliminar\', x.p)
+                  from jsonb_to_recordset(?::jsonb) as x(n smallint, g text, f text, p text)
+                  join diztudo.questoes q on q.arquivo_id = ? and q.numero = x.n
+                  join diztudo.questoes_texto t on t.questao_id = q.id
+                 where x.g is not null or x.p is not null', [$json, $caderno['id']]);
         }
         $this->agruparFamilias($caderno, $base);
         return $novos;
@@ -136,8 +142,10 @@ final class ItensRepository
     {
         $ids = [];
         foreach ($this->bases->todas() as $b) {
+            // sem definitivo nem gabarito sem indicação (bancas/008): só o preliminar ou nenhum
             foreach ($b->query('select distinct q.arquivo_id from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id
-                where t.gabarito is null or t.gabarito_fonte = \'preliminar\' limit 500') as $l) $ids[] = (int)$l['arquivo_id'];
+                where not exists (select 1 from diztudo.gabarito_definitivo d where d.questao_id = t.questao_id)
+                  and not exists (select 1 from diztudo.gabarito_sem_indicacao s where s.questao_id = t.questao_id) limit 500') as $l) $ids[] = (int)$l['arquivo_id'];
         }
         if (!$ids) return [];
         return $this->db->query("select a.id, a.banca, a.evento, a.descricao, q.base as questoes_base from diztudo.acervo_arquivos a
@@ -148,8 +156,8 @@ final class ItensRepository
     }
 
     /**
-     * Grava o gabarito encontrado depois: preenche as questões sem resposta e troca a resposta que veio do preliminar
-     * pela do definitivo (ou do gabarito sem indicação); a do preliminar fica em gabarito_preliminar.
+     * Grava o gabarito encontrado depois, cada fonte na sua tabela (definitivo, preliminar ou sem indicação, bancas/008);
+     * a resposta em uso sai da visão gabarito_vigente.
      * @param array<int, array{gabarito:?string, gabarito_fonte:?string, gabarito_preliminar:?string}|string> $respostas número => resposta
      */
     public function definirGabarito(string $arquivoId, array $respostas, ?string $baseId): void
@@ -169,13 +177,12 @@ final class ItensRepository
         }
         if (!$valores) return;
         $params[] = $arquivoId;
-        $base->execute('update diztudo.questoes_texto t set
-                gabarito = case when v.g is not null and (t.gabarito is null or t.gabarito_fonte = \'preliminar\') then v.g else t.gabarito end,
-                gabarito_fonte = case when v.g is not null and (t.gabarito is null or t.gabarito_fonte = \'preliminar\') then v.f else t.gabarito_fonte end,
-                gabarito_preliminar = coalesce(v.p, t.gabarito_preliminar)
-              from diztudo.questoes q, (values ' . implode(', ', $valores) . ') as v(n, g, f, p)
-             where q.id = t.questao_id and q.numero = v.n and q.arquivo_id = ?
-               and (t.gabarito is null or t.gabarito_fonte = \'preliminar\' or (v.p is not null and t.gabarito_preliminar is null))', $params);
+        // cada fonte na sua tabela (bancas/008): o definitivo não apaga o preliminar, e a banca que não publica o preliminar
+        // simplesmente não tem linha nele
+        $base->query('select diztudo.gravar_gabarito(t.questao_id, v.f, v.g), diztudo.gravar_gabarito(t.questao_id, \'preliminar\', v.p)
+              from (values ' . implode(', ', $valores) . ') as v(n, g, f, p)
+              join diztudo.questoes q on q.numero = v.n and q.arquivo_id = ?
+              join diztudo.questoes_texto t on t.questao_id = q.id', $params);
         // o gabarito muda a questão representante das famílias do caderno
         $fams = $base->query('select distinct t.familia, c.banca from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id
             join diztudo.cadernos c on c.arquivo_id = q.arquivo_id where q.arquivo_id = ? and t.familia is not null', [$arquivoId]);
@@ -202,9 +209,11 @@ final class ItensRepository
             $b = $this->bases->db($baseId);
             if (!$b) continue;
             foreach ($b->query("select q.id, t.familia, c.banca, c.evento_id, c.concurso_id, c.ano, q.disciplina, q.assunto, q.bloco, t.enunciado,
-                    t.alternativas::text as alternativas, t.contexto, x.texto as base, t.gabarito, t.gabarito_fonte, t.gabarito_preliminar
+                    t.alternativas::text as alternativas, t.contexto, x.texto as base, g.resposta as gabarito, g.fonte as gabarito_fonte,
+                    g.preliminar as gabarito_preliminar, coalesce(g.alterada, false) as gabarito_alterado
                   from diztudo.questoes q join diztudo.questoes_texto t on t.questao_id = q.id
                   join diztudo.cadernos c on c.arquivo_id = q.arquivo_id left join diztudo.textos_base x on x.id = t.base_id
+                  left join diztudo.gabarito_vigente g on g.questao_id = q.id
                  where q.id = any(?::bigint[])", ['{' . implode(',', $nums) . '}']) as $l) {
                 $l['id'] = "$baseId:{$l['id']}";
                 $linhas[$l['id']] = $l;
