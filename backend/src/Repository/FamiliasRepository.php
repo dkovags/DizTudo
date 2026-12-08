@@ -34,14 +34,16 @@ final class FamiliasRepository
         $disciplina = [];
         $rep = [];         // família => [base, id, ano, assunto]
         foreach ($this->bases->daBanca($banca) as $baseId => $b) {
-            foreach ($b->query('select t.familia, c.evento_id, max(c.concurso_id) as concurso_id, max(c.ano) as ano, max(q.disciplina) as disciplina
+            foreach ($b->query('select t.familia, c.evento_id, max(c.concurso_id) as concurso_id, max(c.ano) as ano, max(k.disciplina) as disciplina
                   from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id join diztudo.cadernos c on c.arquivo_id = q.arquivo_id
+                  left join diztudo.classificacoes k on k.questao_id = q.id
                  where t.familia = any(?::bigint[]) group by t.familia, c.evento_id', [$lista]) as $l) {
                 $concursos[(string)$l['familia']][(string)$l['evento_id']] = [$l['ano'], (string)$l['concurso_id']];
                 $disciplina[(string)$l['familia']] ??= (string)$l['disciplina'];
             }
-            foreach ($b->query("select distinct on (t.familia) t.familia, q.id, c.ano, q.assunto
+            foreach ($b->query("select distinct on (t.familia) t.familia, q.id, c.ano, k.assunto
                   from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id join diztudo.cadernos c on c.arquivo_id = q.arquivo_id
+                  left join diztudo.classificacoes k on k.questao_id = q.id
                   join diztudo.gabarito_vigente g on g.questao_id = q.id
                  where t.familia = any(?::bigint[]) and g.resposta in ('A','B','C','D','E')
                  order by t.familia, c.ano desc nulls last, q.id desc", [$lista]) as $l) {

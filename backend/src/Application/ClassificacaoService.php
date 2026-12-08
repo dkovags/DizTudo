@@ -58,7 +58,7 @@ final class ClassificacaoService
                     $qs = array_map(fn($k) => $lista[$k], $grupo);
                     $cls = $this->classificarGrupo((string)$c['banca'], $qs, $provaveis, $r, $log, $inicio, $limiteSegundos);
                     if ($cls === null) { $r['motivo'] = 'limite diário'; return $this->fechar($r); }
-                    foreach ($grupo as $k) if (isset($cls[$lista[$k]['n']])) $lista[$k] = $cls[$lista[$k]['n']] + $lista[$k];
+                    foreach ($grupo as $k) if (isset($cls[$lista[$k]['n']])) $lista[$k] = $cls[$lista[$k]['n']] + ['fonte' => $this->modeloIa ?? 'ia'] + $lista[$k];
                 }
             } catch (ErroBanco $e) {
                 // problema de banco (base fora do ar, estrutura em troca): passageiro, não conta tentativa do caderno
@@ -78,7 +78,7 @@ final class ClassificacaoService
             $carregado = ($c['situacao'] ?? null) === 'carregado';
             try {
                 $linhas = array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'], 'assunto' => $q['assunto'],
-                    'bloco' => $q['bloco'] ?? null, 'tipo' => $q['tipo'] ?? null], $lista);
+                    'fonte' => $q['fonte'] ?? null, 'bloco' => $q['bloco'] ?? null, 'tipo' => $q['tipo'] ?? null], $lista);
                 if ($carregado) {
                     // já na base com texto e gabarito (carga sem IA): só preenche a classificação e agrupa as famílias
                     $this->questoes->atualizarClassificacao($c, $linhas, $baseId, $base);
@@ -138,7 +138,7 @@ final class ClassificacaoService
         $faltam = [];
         foreach ($lista as $k => $q) {
             $lista[$k]['hash'] = RegrasQuestoes::hash($q['texto']);
-            $lista[$k] += $conhecidas[$lista[$k]['hash']] ?? ['disciplina' => null, 'assunto' => null];
+            $lista[$k] += isset($conhecidas[$lista[$k]['hash']]) ? $conhecidas[$lista[$k]['hash']] + ['fonte' => 'mesmo_concurso'] : ['disciplina' => null, 'assunto' => null];
             if ($lista[$k]['disciplina'] === null) $faltam[] = $k;
         }
         // classificações prontas (feitas fora da IA da API, migração 040): essas questões não vão para a IA
@@ -150,6 +150,7 @@ final class ClassificacaoService
                 if (!$p || !isset(RegrasQuestoes::disciplinas()[$p['disciplina']])) continue;
                 $lista[$k]['disciplina'] = $p['disciplina'];
                 $lista[$k]['assunto'] = $p['assunto'] !== null && isset(RegrasQuestoes::assuntos()[$p['disciplina']][$p['assunto']]) ? $p['assunto'] : null;
+                $lista[$k]['fonte'] = $p['fonte'];
                 $fontesProntas[$p['fonte']] = true;
                 unset($faltam[$i]);
             }
@@ -183,7 +184,7 @@ final class ClassificacaoService
                 ['c' => $c, 'lista' => $lista, 'faltam' => $faltam] = $prep;
                 $situacao = $faltam ? 'carregado' : 'classificado';
                 $this->questoes->gravar($c, array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'], 'assunto' => $q['assunto'],
-                    'bloco' => $q['bloco'] ?? null, 'tipo' => $q['tipo'] ?? null], $lista), $baseId, $base, $situacao);
+                    'fonte' => $q['fonte'] ?? null, 'bloco' => $q['bloco'] ?? null, 'tipo' => $q['tipo'] ?? null], $lista), $baseId, $base, $situacao);
                 if ($this->itens) {
                     $resp = $this->gabarito($c, array_column($lista, 'n'));
                     foreach ($lista as $k => $q) $lista[$k] += $resp[$q['n']] ?? ['gabarito' => null, 'gabarito_fonte' => null, 'gabarito_preliminar' => null];
@@ -231,7 +232,7 @@ final class ClassificacaoService
                 if ($prep === null) continue;
                 ['c' => $c, 'lista' => $lista, 'faltam' => $faltam] = $prep;
                 $this->questoes->atualizarClassificacao($c, array_map(fn($q) => ['n' => $q['n'], 'hash' => $q['hash'], 'disciplina' => $q['disciplina'],
-                    'assunto' => $q['assunto']], $lista), $baseId, $base, $faltam ? 'carregado' : 'classificado');
+                    'assunto' => $q['assunto'], 'fonte' => $q['fonte'] ?? null], $lista), $baseId, $base, $faltam ? 'carregado' : 'classificado');
                 $this->itens?->agruparFamilias($c, $base);
             } catch (ErroBanco $e) {
                 $r['motivo'] = 'banco indisponível';

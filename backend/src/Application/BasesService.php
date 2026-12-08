@@ -75,11 +75,11 @@ final class BasesService
         $eventoId = $concursoId;   // nome antigo: as consultas abaixo são todas pelo concurso
         $cadernos = $origem->query('select arquivo_id, banca, evento_id, concurso_id, ano, cargo_id, data_prova, taxonomia_versao from diztudo.cadernos
             where concurso_id = ? order by arquivo_id', [$concursoId]);
-        $questoes = $origem->query('select q.arquivo_id, q.numero, q.hash, q.disciplina, q.assunto, q.bloco, q.tipo, t.questao_id is not null as tem_texto,
+        $questoes = $origem->query('select q.arquivo_id, q.numero, q.hash, k.disciplina, k.assunto, k.fonte as classificacao_fonte, q.bloco, q.tipo, t.questao_id is not null as tem_texto,
                 t.enunciado, t.alternativas::text as alternativas, t.contexto, gd.resposta as gd, gp.resposta as gp, gs.resposta as gs, t.familia, b.hash as base_hash, b.texto as base_texto
               from diztudo.questoes q left join diztudo.questoes_texto t on t.questao_id = q.id left join diztudo.textos_base b on b.id = t.base_id
               left join diztudo.gabarito_definitivo gd on gd.questao_id = q.id left join diztudo.gabarito_preliminar gp on gp.questao_id = q.id
-              left join diztudo.gabarito_sem_indicacao gs on gs.questao_id = q.id
+              left join diztudo.gabarito_sem_indicacao gs on gs.questao_id = q.id left join diztudo.classificacoes k on k.questao_id = q.id
              where q.concurso_id = ? order by q.arquivo_id, q.numero', [$concursoId]);
         // 1. cópia (idempotente: pode ser refeita se a anterior parou no meio)
         $baseIds = [];
@@ -88,7 +88,7 @@ final class BasesService
             $destino->execute('insert into diztudo.textos_base (hash, texto) values (?, ?) on conflict (hash) do nothing', [$q['base_hash'], $q['base_texto']]);
             $baseIds[$q['base_hash']] = (string)$destino->one('select id from diztudo.textos_base where hash = ?', [$q['base_hash']])['id'];
         }
-        $destino->transaction(function () use ($destino, $cadernos, $questoes, $eventoId) {
+        $destino->transaction(function () use ($destino, $cadernos, $questoes, $eventoId) {   // questões e classificação
             foreach ($cadernos as $c) {
                 $destino->execute('insert into diztudo.cadernos (arquivo_id, banca, evento_id, concurso_id, ano, cargo_id, data_prova, taxonomia_versao)
                     values (?, ?, ?, ?, ?, ?, ?::date, ?)
@@ -99,9 +99,19 @@ final class BasesService
             foreach (array_chunk($questoes, 100) as $lote) {
                 $v = [];
                 $p = [];
-                foreach ($lote as $q) { $v[] = '(?, ?, ?, ?, ?, ?, ?, ?)'; array_push($p, $q['arquivo_id'], $eventoId, $q['numero'], $q['hash'], $q['disciplina'], $q['assunto'], $q['bloco'], $q['tipo'] ?? null); }
-                $destino->execute('insert into diztudo.questoes (arquivo_id, concurso_id, numero, hash, disciplina, assunto, bloco, tipo) values ' . implode(', ', $v)
-                    . ' on conflict (arquivo_id, numero) do update set hash = excluded.hash, disciplina = excluded.disciplina, assunto = excluded.assunto, bloco = excluded.bloco, tipo = excluded.tipo', $p);
+                foreach ($lote as $q) { $v[] = '(?, ?, ?, ?, ?, ?)'; array_push($p, $q['arquivo_id'], $eventoId, $q['numero'], $q['hash'], $q['bloco'], $q['tipo'] ?? null); }
+                $destino->execute('insert into diztudo.questoes (arquivo_id, concurso_id, numero, hash, bloco, tipo) values ' . implode(', ', $v)
+                    . ' on conflict (arquivo_id, numero) do update set hash = excluded.hash, bloco = excluded.bloco, tipo = excluded.tipo', $p);
+            }
+            // classificação (bancas/009), na mesma transação
+            $cls = array_values(array_filter($questoes, fn($q) => $q['disciplina'] !== null));
+            foreach (array_chunk($cls, 200) as $lote) {
+                $destino->execute('insert into diztudo.classificacoes (questao_id, disciplina, assunto, fonte)
+                    select q.id, x.d, x.s, x.f from jsonb_to_recordset(?::jsonb) as x(a bigint, n smallint, d text, s text, f text)
+                    join diztudo.questoes q on q.arquivo_id = x.a and q.numero = x.n
+                    on conflict (questao_id) do update set disciplina = excluded.disciplina, assunto = excluded.assunto, fonte = excluded.fonte',
+                    [json_encode(array_map(fn($q) => ['a' => (int)$q['arquivo_id'], 'n' => (int)$q['numero'], 'd' => $q['disciplina'], 's' => $q['assunto'],
+                        'f' => $q['classificacao_fonte'] ?? 'desconhecida'], $lote), JSON_THROW_ON_ERROR)]);
             }
         });
         $comTexto = array_values(array_filter($questoes, fn($q) => in_array($q['tem_texto'], [true, 't', 'true', '1'], true)));
@@ -155,9 +165,9 @@ final class BasesService
     private const SOMA_CADERNOS = "select count(*) as n, md5(coalesce(string_agg(arquivo_id || ':' || banca || ':' || coalesce(ano::text, '') || ':' || coalesce(cargo_id::text, '')
         || ':' || evento_id || ':' || coalesce(data_prova::text, '') || ':' || coalesce(taxonomia_versao, ''),
         '|' order by arquivo_id), '')) as h from diztudo.cadernos where concurso_id = ?";
-    private const SOMA_QUESTOES = "select count(*) as n, md5(coalesce(string_agg(arquivo_id || ':' || numero || ':' || hash || ':' || coalesce(disciplina, '')
-        || ':' || coalesce(assunto, '') || ':' || coalesce(bloco, ''), '|' order by arquivo_id, numero), '')) as h
-        from diztudo.questoes where concurso_id = ?";
+    private const SOMA_QUESTOES = "select count(*) as n, md5(coalesce(string_agg(q.arquivo_id || ':' || q.numero || ':' || q.hash || ':' || coalesce(k.disciplina, '')
+        || ':' || coalesce(k.assunto, '') || ':' || coalesce(q.bloco, ''), '|' order by q.arquivo_id, q.numero), '')) as h
+        from diztudo.questoes q left join diztudo.classificacoes k on k.questao_id = q.id where q.concurso_id = ?";
     private const SOMA_TEXTOS = "select count(*) as n, md5(coalesce(string_agg(q.arquivo_id || ':' || q.numero || ':' || md5(t.enunciado) || ':' || md5(t.alternativas::text)
         || ':' || coalesce((select resposta from diztudo.gabarito_definitivo where questao_id = t.questao_id), '')
         || ':' || coalesce((select resposta from diztudo.gabarito_preliminar where questao_id = t.questao_id), '')

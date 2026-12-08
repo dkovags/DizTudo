@@ -99,7 +99,8 @@ final class QuestoesRepository
     public function conhecidas(Database $base, int $concursoId): array
     {
         $r = [];
-        foreach ($base->query('select hash, disciplina, assunto from diztudo.questoes where concurso_id = ? and disciplina is not null', [$concursoId]) as $l) {
+        foreach ($base->query('select q.hash, k.disciplina, k.assunto from diztudo.questoes q join diztudo.classificacoes k on k.questao_id = q.id
+            where q.concurso_id = ?', [$concursoId]) as $l) {
             $r[$l['hash']] = ['disciplina' => $l['disciplina'], 'assunto' => $l['assunto']];
         }
         return $r;
@@ -148,11 +149,13 @@ final class QuestoesRepository
                 $valores = [];
                 $params = [];
                 foreach ($lote as $q) {
-                    $valores[] = '(?, ?, ?, ?, ?, ?, ?, ?)';
-                    array_push($params, $caderno['id'], $concursoId, $q['n'], $q['hash'], $q['disciplina'], $q['assunto'], $q['bloco'] ?? null, $q['tipo'] ?? null);
+                    $valores[] = '(?, ?, ?, ?, ?, ?)';
+                    array_push($params, $caderno['id'], $concursoId, $q['n'], $q['hash'], $q['bloco'] ?? null, $q['tipo'] ?? null);
                 }
-                $base->execute('insert into diztudo.questoes (arquivo_id, concurso_id, numero, hash, disciplina, assunto, bloco, tipo) values ' . implode(', ', $valores), $params);
+                $base->execute('insert into diztudo.questoes (arquivo_id, concurso_id, numero, hash, bloco, tipo) values ' . implode(', ', $valores), $params);
             }
+            // classificação em tabela própria (bancas/009): só as que já têm disciplina
+            $this->inserirClassificacoes($base, $caderno, $questoes);
         });
         $resumo = $this->resumoDoConcurso($base, $concursoId);
         $porCargo = $this->resumoPorCargo($base, $concursoId);   // leituras antes da transação (neon_http)
@@ -176,14 +179,10 @@ final class QuestoesRepository
     {
         $concursoId = (int)$caderno['concurso_id'];
         $linhas = array_values(array_filter($questoes, fn($q) => ($q['disciplina'] ?? null) !== null));
-        // escritas só com execute: no banco por HTTP elas vão juntas, num lote transacional, no fim
+        // escritas só com execute: no banco por HTTP elas vão juntas, num lote transacional, no fim. A classificação vai para
+        // a tabela própria (bancas/009): a questão em si não é atualizada
         $base->transaction(function () use ($base, $caderno, $linhas) {
-            foreach (array_chunk($linhas, 200) as $lote) {
-                $json = Json::codificar(array_map(fn($q) => ['n' => (int)$q['n'], 'h' => (string)$q['hash'], 'd' => $q['disciplina'], 'a' => $q['assunto'] ?? null], $lote));
-                $base->execute('update diztudo.questoes q set disciplina = x.d, assunto = x.a
-                      from jsonb_to_recordset(?::jsonb) as x(n smallint, h text, d text, a text)
-                     where q.arquivo_id = ? and q.numero = x.n and q.hash = x.h', [$json, $caderno['id']]);
-            }
+            $this->inserirClassificacoes($base, $caderno, $linhas);
             $base->execute('update diztudo.cadernos set modelo_ia = ?, taxonomia_versao = ?, gravado_em = now() where arquivo_id = ?',
                 [$caderno['modelo_ia'] ?? null, RegrasQuestoes::versaoTaxonomia(), $caderno['id']]);
         });
@@ -197,6 +196,25 @@ final class QuestoesRepository
                 [$situacao, count($questoes), $baseId, $caderno['id']]);
         });
         return count($linhas);
+    }
+
+    /**
+     * Insere (ou troca) a classificação das questões do caderno que já têm disciplina, na tabela classificacoes (bancas/009),
+     * casando pelo número e pelo hash. Só execute: dentro de transação, vai no lote. @param list<array> $questoes
+     */
+    private function inserirClassificacoes(Database $base, array $caderno, array $questoes): void
+    {
+        $linhas = array_values(array_filter($questoes, fn($q) => ($q['disciplina'] ?? null) !== null));
+        foreach (array_chunk($linhas, 200) as $lote) {
+            $json = Json::codificar(array_map(fn($q) => ['n' => (int)$q['n'], 'h' => (string)$q['hash'], 'd' => $q['disciplina'], 'a' => $q['assunto'] ?? null,
+                'f' => mb_substr((string)($q['fonte'] ?? $caderno['modelo_ia'] ?? 'desconhecida'), 0, 80) ?: 'desconhecida'], $lote));
+            $base->execute('insert into diztudo.classificacoes (questao_id, disciplina, assunto, fonte)
+                select q.id, x.d, x.a, x.f from jsonb_to_recordset(?::jsonb) as x(n smallint, h text, d text, a text, f text)
+                  join diztudo.questoes q on q.arquivo_id = ? and q.numero = x.n and q.hash = x.h
+                on conflict (questao_id) do update set disciplina = excluded.disciplina, assunto = excluded.assunto, fonte = excluded.fonte, classificado_em = now()
+                 where (diztudo.classificacoes.disciplina, diztudo.classificacoes.assunto) is distinct from (excluded.disciplina, excluded.assunto)',
+                [$json, $caderno['id']]);
+        }
     }
 
     /** Cargos do evento do caderno no central (do catálogo e dos editais), para achar o cargo do caderno. @return array<string,string> id => nome */
@@ -215,8 +233,9 @@ final class QuestoesRepository
     public function resumoDoConcurso(Database $base, int $concursoId): array
     {
         return array_map(fn($l) => ['disciplina' => (string)$l['disciplina'], 'assunto' => (string)$l['assunto'], 'bloco' => (string)$l['bloco'], 'n' => (int)$l['n']], $base->query(
-            "select disciplina, coalesce(assunto, '') as assunto, coalesce(bloco, '') as bloco, count(distinct hash) as n from diztudo.questoes
-              where concurso_id = ? and disciplina is not null group by disciplina, coalesce(assunto, ''), coalesce(bloco, '')", [$concursoId]));
+            "select k.disciplina, coalesce(k.assunto, '') as assunto, coalesce(q.bloco, '') as bloco, count(distinct q.hash) as n
+               from diztudo.questoes q join diztudo.classificacoes k on k.questao_id = q.id
+              where q.concurso_id = ? group by k.disciplina, coalesce(k.assunto, ''), coalesce(q.bloco, '')", [$concursoId]));
     }
 
     /**
@@ -225,11 +244,11 @@ final class QuestoesRepository
      */
     public function resumoPorCargo(Database $base, int $concursoId): array
     {
-        $linhas = $base->query("select c.cargo_id, q.disciplina, coalesce(q.assunto, '') as assunto, coalesce(q.bloco, '') as bloco,
+        $linhas = $base->query("select c.cargo_id, k.disciplina, coalesce(k.assunto, '') as assunto, coalesce(q.bloco, '') as bloco,
                 count(distinct q.hash) as n
-              from diztudo.questoes q join diztudo.cadernos c on c.arquivo_id = q.arquivo_id
-             where q.concurso_id = ? and c.cargo_id is not null and q.disciplina is not null
-             group by c.cargo_id, q.disciplina, coalesce(q.assunto, ''), coalesce(q.bloco, '')", [$concursoId]);
+              from diztudo.questoes q join diztudo.cadernos c on c.arquivo_id = q.arquivo_id join diztudo.classificacoes k on k.questao_id = q.id
+             where q.concurso_id = ? and c.cargo_id is not null
+             group by c.cargo_id, k.disciplina, coalesce(k.assunto, ''), coalesce(q.bloco, '')", [$concursoId]);
         if (!$linhas) return [];
         $ids = array_values(array_unique(array_map(fn($l) => (int)$l['cargo_id'], $linhas)));
         $cargos = [];

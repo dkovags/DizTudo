@@ -92,8 +92,9 @@ final class ItensRepository
      */
     public function agruparFamilias(array $caderno, Database $base): void
     {
-        $novas = $base->query('select t.questao_id as id, q.disciplina, diztudo.busca(t.enunciado, t.alternativas) as busca from diztudo.questoes_texto t
-            join diztudo.questoes q on q.id = t.questao_id where q.arquivo_id = ? and t.familia is null and q.disciplina is not null', [$caderno['id']]);
+        $novas = $base->query('select t.questao_id as id, k.disciplina, diztudo.busca(t.enunciado, t.alternativas) as busca from diztudo.questoes_texto t
+            join diztudo.questoes q on q.id = t.questao_id join diztudo.classificacoes k on k.questao_id = q.id
+            where q.arquivo_id = ? and t.familia is null', [$caderno['id']]);
         if (!$novas) return;
         $consulta = Json::codificar(array_map(fn($l) => ['i' => (int)$l['id'], 'd' => $l['disciplina'], 'b' => $l['busca']], $novas));
         $melhor = [];   // id da nova => [semelhança, família]
@@ -105,7 +106,8 @@ final class ItensRepository
                    cross join lateral (
                      select t.familia, similarity(diztudo.busca(t.enunciado, t.alternativas), n.b) as s
                        from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id join diztudo.cadernos c on c.arquivo_id = q.arquivo_id
-                      where c.banca = ? and q.disciplina = n.d and q.concurso_id <> ? and t.familia is not null
+                       join diztudo.classificacoes k on k.questao_id = q.id
+                      where c.banca = ? and k.disciplina = n.d and q.concurso_id <> ? and t.familia is not null
                         and diztudo.busca(t.enunciado, t.alternativas) % n.b
                       order by s desc limit 1) m
                   where m.s >= ?",
@@ -208,12 +210,12 @@ final class ItensRepository
         foreach ($porBase as $baseId => $nums) {
             $b = $this->bases->db($baseId);
             if (!$b) continue;
-            foreach ($b->query("select q.id, t.familia, c.banca, c.evento_id, c.concurso_id, c.ano, q.disciplina, q.assunto, q.bloco, t.enunciado,
+            foreach ($b->query("select q.id, t.familia, c.banca, c.evento_id, c.concurso_id, c.ano, k.disciplina, k.assunto, q.bloco, t.enunciado,
                     t.alternativas::text as alternativas, t.contexto, x.texto as base, g.resposta as gabarito, g.fonte as gabarito_fonte,
                     g.preliminar as gabarito_preliminar, coalesce(g.alterada, false) as gabarito_alterado
                   from diztudo.questoes q join diztudo.questoes_texto t on t.questao_id = q.id
                   join diztudo.cadernos c on c.arquivo_id = q.arquivo_id left join diztudo.textos_base x on x.id = t.base_id
-                  left join diztudo.gabarito_vigente g on g.questao_id = q.id
+                  left join diztudo.gabarito_vigente g on g.questao_id = q.id left join diztudo.classificacoes k on k.questao_id = q.id
                  where q.id = any(?::bigint[])", ['{' . implode(',', $nums) . '}']) as $l) {
                 $l['id'] = "$baseId:{$l['id']}";
                 $linhas[$l['id']] = $l;

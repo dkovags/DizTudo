@@ -42,7 +42,7 @@ foreach (["create schema diztudo",
     "create table diztudo.acervo_uso_ia (dia date primary key, pedidos int not null default 0)"] as $sql) $central->execute($sql);
 foreach (['014_questoes_bases.sql', '015_taxonomia_e_editais.sql', '016_familias_e_resumos.sql', '017_orgaos_e_concursos.sql', '018_orgao_apelidos.sql', '021_estrutura_editais.sql', '025_incidencia_por_concurso.sql', '028_views_resumo.sql', '030_documentos_e_filas.sql', '031_separacao_das_questoes.sql'] as $m) $aplicar($central, $m);
 $central->execute("update diztudo.questoes_bases set situacao = 'cheia' where id not in ('cebraspe', 'cebraspe_antigas')");
-foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql', 'bancas/005_concurso_e_busca.sql', 'bancas/006_gabarito_preliminar_e_discursivas.sql', 'bancas/007_formato_nivel_modelo.sql', 'bancas/008_gabaritos.sql'] as $m) $aplicar($base, $m);
+foreach ([$a, $b] as $base) foreach (['bancas/001_questoes.sql', 'bancas/002_bloco.sql', 'bancas/003_cadernos_e_questoes.sql', 'bancas/004_gabarito_valido.sql', 'bancas/005_concurso_e_busca.sql', 'bancas/006_gabarito_preliminar_e_discursivas.sql', 'bancas/007_formato_nivel_modelo.sql', 'bancas/008_gabaritos.sql', 'bancas/009_classificacoes.sql'] as $m) $aplicar($base, $m);
 
 $conexoes = ['cebraspe' => $a, 'cebraspe_antigas' => $b];
 $registro = fn() => $central->query('select id, bancas, papel, janela_anos, ano_inicio, ano_fim, situacao from diztudo.questoes_bases');
@@ -132,7 +132,7 @@ igual2((int)$a->one('select count(*) as n from diztudo.questoes_texto')['n'], 6,
 igual2((int)$a->one('select count(*) as n from diztudo.questoes')['n'], 9, 'principal com 9 questões classificadas (2 cadernos de 2024)');
 igual2((int)$b->one('select count(*) as n from diztudo.questoes_texto')['n'], 3, 'auxiliar com 3 textos (2016)');
 $fam = fn($db, $cod, $d) => $db->one('select t.familia from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id
-    where q.concurso_id = ? and q.disciplina = ?', [$ev[$cod], $d])['familia'] ?? null;
+    join diztudo.classificacoes k on k.questao_id = q.id where q.concurso_id = ? and k.disciplina = ?', [$ev[$cod], $d])['familia'] ?? null;
 ok($fam($a, 'E17', 'con') !== null && $fam($a, 'E17', 'con') === $fam($b, 'E16', 'con'), 'família entre bases: questão de 2017 parecida com a de 2016 na mesma família');
 ok($fam($a, 'E24', 'con') === $fam($b, 'E16', 'con'), 'família: 2024 também na mesma família');
 ok($fam($a, 'E24', 'con') !== $fam($a, 'E24', 'adm'), 'famílias diferentes para disciplinas diferentes');
@@ -248,7 +248,7 @@ igual2([$rot['concursos'], $rot['questoes'], $rot['itens'], $rot['falhas']], [1,
 igual2((int)$a->one('select count(*) as n from diztudo.questoes where concurso_id = ?', [$ev['E17']])['n'], 0, 'rotação: apagado da principal só depois da cópia');
 igual2((int)$b->one('select count(*) as n from diztudo.questoes_texto t join diztudo.questoes q on q.id = t.questao_id where q.concurso_id = ?', [$ev['E17']])['n'], 3, 'rotação: textos na auxiliar');
 igual2($fam($b, 'E17', 'con'), $famAntes, 'rotação: família preservada');
-igual2($b->one("select bloco from diztudo.questoes where concurso_id = ? and disciplina = 'adm'", [$ev['E17']])['bloco'], 'especificos', 'rotação: bloco preservado');
+igual2($b->one("select q.bloco from diztudo.questoes q join diztudo.classificacoes k on k.questao_id = q.id where q.concurso_id = ? and k.disciplina = 'adm'", [$ev['E17']])['bloco'], 'especificos', 'rotação: bloco preservado');
 igual2($central->one("select base as questoes_base from diztudo.fila_questoes where arquivo_id = 2")['questoes_base'], 'cebraspe_antigas', 'rotação: central aponta para a auxiliar');
 $cand2 = $ir->candidatas('cebraspe', 'con', null, null, 10);
 igual2([count($cand2), $cand2[0]['freq'] ?? null], [1, 3], 'depois da rotação, a família continua com 3 concursos');
@@ -412,16 +412,16 @@ $svcCarga = new \DizTudo\Application\ClassificacaoService($qrCarga, $acervoCarga
 $rCarga = $svcCarga->carregar(fn($m) => print("  $m\n"), 60, 10);
 igual2([$rCarga['cadernos'], $rCarga['questoes'], $rCarga['classificadas'], $rCarga['completos']], [1, 12, 1, 0], 'carga: 12 questões, 1 já classificada pela pronta');
 igual2($central->one("select situacao from diztudo.fila_questoes where arquivo_id = 500")['situacao'], 'carregado', 'carga: caderno fica carregado');
-igual2(array_map('intval', $a->one("select count(*) as q, count(disciplina) as d, (select count(*) from diztudo.questoes_texto t join diztudo.questoes q2 on q2.id = t.questao_id where q2.arquivo_id = 500) as t,
+igual2(array_map('intval', $a->one("select count(*) as q, count(k.disciplina) as d, (select count(*) from diztudo.questoes_texto t join diztudo.questoes q2 on q2.id = t.questao_id where q2.arquivo_id = 500) as t,
     (select count(t.familia) from diztudo.questoes_texto t join diztudo.questoes q2 on q2.id = t.questao_id where q2.arquivo_id = 500) as f
-    from diztudo.questoes where arquivo_id = 500")), ['q' => 12, 'd' => 1, 't' => 12, 'f' => 1], 'carga: texto de todas, família só da classificada');
+    from diztudo.questoes q left join diztudo.classificacoes k on k.questao_id = q.id where q.arquivo_id = 500")), ['q' => 12, 'd' => 1, 't' => 12, 'f' => 1], 'carga: texto de todas, família só da classificada');
 igual2($svcCarga->carregar(fn() => null, 60, 10)['motivo'], 'fila vazia', 'carga: não repete o caderno');
 $hash2 = \DizTudo\Domain\RegrasQuestoes::hash(\DizTudo\Domain\RegrasQuestoes::separar('cebraspe', $textoCarga, $fmtCarga)[1]['texto']);
 $central->execute("insert into diztudo.classificacoes_prontas (hash, disciplina, assunto, fonte, arquivo_id, n, criado_em) values (?, 'por', 'p03', 'claude:agendado', 500, 2, now())", [$hash2]);
 $rPr = $svcCarga->aplicarProntas(fn($m) => print("  $m\n"), 60);
 igual2([$rPr['cadernos'], $rPr['completos'], $central->one("select situacao from diztudo.fila_questoes where arquivo_id = 500")['situacao']], [1, 0, 'carregado'],
     'prontas novas: aplicadas sem IA, caderno segue carregado');
-igual2(array_map('intval', $a->one("select count(disciplina) as d, count(*) filter (where numero = 2 and assunto = 'p03') as nova from diztudo.questoes where arquivo_id = 500")),
+igual2(array_map('intval', $a->one("select count(k.disciplina) as d, count(*) filter (where q.numero = 2 and k.assunto = 'p03') as nova from diztudo.questoes q left join diztudo.classificacoes k on k.questao_id = q.id where q.arquivo_id = 500")),
     ['d' => 2, 'nova' => 1], 'prontas novas: questão 2 classificada na base');
 igual2($svcCarga->aplicarProntas(fn() => null, 60)['cadernos'], 0, 'prontas novas: não reaplica');
 $idsAntes = array_column($a->query('select id from diztudo.questoes where arquivo_id = 500 order by numero'), 'id');
@@ -438,11 +438,16 @@ $svcCls = new \DizTudo\Application\ClassificacaoService($qrCarga, $acervoCarga, 
 $rCls = $svcCls->processar(fn($m) => print("  $m\n"), 60, 5, '500');
 igual2([$rCls['cadernos'], $iaCarga->pedidos > 0], [1, true], 'classificação de caderno carregado: usa a IA só nas que faltam');
 igual2(array_column($a->query('select id from diztudo.questoes where arquivo_id = 500 order by numero'), 'id'), $idsAntes, 'classificação de caderno carregado: ids das questões mantidos');
-igual2(array_map('intval', $a->one("select count(disciplina) as d, count(*) filter (where numero = 1 and assunto = 'p01') as pronta,
+igual2(array_map('intval', $a->one("select count(k.disciplina) as d, count(*) filter (where q.numero = 1 and k.assunto = 'p01') as pronta,
     (select count(t.familia) from diztudo.questoes_texto t join diztudo.questoes q2 on q2.id = t.questao_id where q2.arquivo_id = 500) as f
-    from diztudo.questoes where arquivo_id = 500")), ['d' => 12, 'pronta' => 1, 'f' => 12], 'classificação de caderno carregado: todas classificadas, pronta preservada, famílias');
+    from diztudo.questoes q left join diztudo.classificacoes k on k.questao_id = q.id where q.arquivo_id = 500")), ['d' => 12, 'pronta' => 1, 'f' => 12], 'classificação de caderno carregado: todas classificadas, pronta preservada, famílias');
 igual2([$central->one("select situacao from diztudo.fila_questoes where arquivo_id = 500")['situacao'], $a->one("select modelo_ia from diztudo.cadernos where arquivo_id = 500")['modelo_ia']],
     ['classificado', 'teste:modelo'], 'classificação de caderno carregado: classificado e com o modelo');
+
+igual2(array_column($a->query("select q.numero, k.fonte from diztudo.classificacoes k join diztudo.questoes q on q.id = k.questao_id where q.arquivo_id = 500 and q.numero in (1, 2, 3) order by q.numero"), 'fonte'),
+    ['claude:teste', 'claude:agendado', 'teste:modelo'], 'classificação em tabela própria, com a fonte de cada questão (pronta, agendada, IA)');
+try { $a->execute("insert into diztudo.classificacoes (questao_id, disciplina, fonte) select id, 'Português!', 'x' from diztudo.questoes where arquivo_id = 500 and numero = 4 on conflict do nothing"); ok(false, 'código de disciplina fora do formato'); }
+catch (\Throwable) { ok(true, 'código de disciplina fora do formato'); }
 
 // pacote ZIP (migração 043): cada PDF vira um arquivo do acervo com o texto tirado do pacote; repetir não duplica
 $central->execute("create sequence if not exists diztudo.teste_arquivos_seq start 100000");
