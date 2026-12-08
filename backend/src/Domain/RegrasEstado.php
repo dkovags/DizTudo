@@ -14,7 +14,7 @@ final class RegrasEstado
     public const MAX_DADOS_BYTES = 2_000_000;
     public const MAX_PROVAS_BYTES = 8_000_000;
     public const MAX_DISCIPLINAS = 60;
-    public const MAX_TOPICOS = 200;
+    public const MAX_TOPICOS = RegrasEdital::MAX_TOPICOS;   // o plano do usuário aceita o que o edital estruturado traz
     public const MAX_PROVAS = 300;
     public const BANCAS = RegrasAcervo::BANCAS;
     public const FOCOS = ['fraco', 'equilibrio', 'cai'];

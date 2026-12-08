@@ -10,7 +10,7 @@ namespace DizTudo\Domain;
 final class RegrasEdital
 {
     public const MAX_DISCIPLINAS = 60;
-    public const MAX_TOPICOS = 200;
+    public const MAX_TOPICOS = 500;   // editais de carreiras jurídicas passam de 400 tópicos numa disciplina
     public const MAX_TEXTO = 300;
 
     /** Chave do cargo para reaproveitar a estrutura: sem acentos, minúsculas, sem pontuação. */
