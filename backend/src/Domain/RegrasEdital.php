@@ -103,7 +103,7 @@ final class RegrasEdital
         return ['cargo' => $cargo, 'disciplinas' => $disc];
     }
 
-    public const MAX_CARGOS = 60;
+    public const MAX_CARGOS = 150;   // editais da saúde passam de 70 cargos (SES-TO 2023: 72)
 
     /** Trecho do edital para a IA: inteiro até 90 mil caracteres; senão o começo e o conteúdo programático (como a interface). */
     public static function trecho(string $txt): string
