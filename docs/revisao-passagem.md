@@ -2,6 +2,15 @@
 
 Atualizado em 08/12/2026. Repositório `dkovags/DizTudo`, branch `main`. Leia antes `docs/passagem.md` (visão geral) e as regras do Diego no fim deste documento.
 
+## 0. Situação (atualizado em 08/12/2026, 01h)
+
+O Claude fez as etapas A, B (parte geral) e C abaixo. **Não refaça.** Commits:
+- e1f7a56: quarentena por questão (`RegrasIntegridade::defeituosas` e `conferir`) e separador de múltipla escolha tolerante a questões fora de ordem (`RegrasQuestoes::faixaComAlternativas`). Em amostra real, os cadernos já separados ficaram idênticos e 10 de 12 cadernos em revisão passaram. Deploy às 00h52: 6.048 cadernos (revisão e sem questões) voltaram para a separação.
+- 4b1a28f e 0153e4d: pacotes ZIP viram uma parte por PDF (migração 043, aplicada); `acervo.php reabrir-pacotes` no deploy.
+- 2064c5b: gabarito da Cebraspe de 2025 em diante (grade com zeros), que deixava 457 de 655 cadernos recentes sem gabarito.
+
+O que sobra depois que o servidor terminar de separar: conferir no Neon os cadernos que continuarem em `revisar` e atacar os padrões que restarem, banca por banca (seção 4, etapa B), sempre medindo antes e depois em amostra real e conferindo que os cadernos já separados não mudam.
+
 ## 1. O problema
 
 A separação (`SeparacaoService`) lê o texto de cada caderno de prova objetiva e quebra em questões. Quando a conferência acha qualquer defeito, o caderno inteiro vai para `situacao = 'revisar'` em `diztudo.fila_questoes` e não entra nas bases de questões. Em 08/12/2026 eram **4.257 cadernos (186 mil questões)**:
