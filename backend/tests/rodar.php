@@ -363,6 +363,9 @@ $gc = RQ::lerGabarito(file_get_contents(__DIR__ . '/amostras/gabarito_cebraspe_i
 confere(count($gc[0]['respostas']) === 20 && $gc[0]['respostas'][1] === 'C' && $gc[0]['respostas'][2] === 'E' && str_contains($gc[0]['titulo'], 'CARGO 1'), 'gabarito Cebraspe recente: "12 CORRETO | item"');
 $gt = RQ::lerGabarito(file_get_contents(__DIR__ . '/amostras/gabarito_cebraspe_tabela.txt'));
 confere(count($gt[0]['respostas']) === 25 && $gt[0]['respostas'][5] === 'X', 'gabarito Cebraspe em tabela, com anulada');
+// grade da Cebraspe de 2025 em diante: colunas que sobram preenchidas com 0 nos números e nas respostas
+$g0 = RQ::lerGabarito("1 2 3 4 5 6 7 8 9 10\nE C E C X E E C E E\n11 12 13 14 15 16 17 18 19 20\nC C E 0 0 0 0 0 0 0\n0 0 0 0 0 0 0 0 0 0\n0 0 0 0 0 0 0 0 0 0\n");
+igual([count($g0[0]['respostas'] ?? []), $g0[0]['respostas'][5] ?? null, $g0[0]['respostas'][13] ?? null, isset($g0[0]['respostas'][14])], [13, 'X', 'E', false], 'gabarito Cebraspe com colunas preenchidas por zero');
 $secs = [];
 foreach ([[$gf, 'Gabarito Oficial Definitivo'], [$gc, 'PROVA E GABARITO DEFINITIVO – CONHECIMENTOS ESPECÍFICOS – CARGO 1'], [$gt, 'GABARITO DEFINITIVO – CARGO 2']] as [$g, $rot]) foreach ($g as $x) $secs[] = $x + ['rotulo' => $rot];
 igual(RQ::parearGabarito('CADERNO DE PROVAS – CONHECIMENTOS ESPECÍFICOS – CARGO 1', range(1, 20), true, $secs), $gc[0]['respostas'], 'pareamento pelo rótulo: cargo 1 com o gabarito do cargo 1');

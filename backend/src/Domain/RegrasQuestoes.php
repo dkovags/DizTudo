@@ -632,10 +632,14 @@ final class RegrasQuestoes
                 continue;
             }
             $resp = trim((string)preg_replace('/^(gabarito|respostas?|alternativas?)\s*:?\s*/iu', '', $l));
-            if ($numeros && preg_match('/^((ANULADA|Anulada|[A-EX*#-])(\s+|$))+$/u', $resp . ' ')) {
+            // "0" preenche as colunas que sobram na grade da Cebraspe a partir de 2025 ("81 ... 90 0 0 0" / "E ... C 0 0 0")
+            if ($numeros && preg_match('/^((ANULADA|Anulada|[A-EX*#-]|0)(\s+|$))+$/u', $resp . ' ')) {
                 $vals = preg_split('/\s+/', trim($resp));
                 if (count($vals) === count($numeros)) {
-                    foreach ($numeros as $i => $n) $atual[$n] = in_array($vals[$i], ['ANULADA', 'Anulada', '*', '#', '-'], true) ? 'X' : $vals[$i];
+                    foreach ($numeros as $i => $n) {
+                        if ($n === 0 || $vals[$i] === '0') continue;
+                        $atual[$n] = in_array($vals[$i], ['ANULADA', 'Anulada', '*', '#', '-'], true) ? 'X' : $vals[$i];
+                    }
                     $numeros = [];
                     continue;
                 }
