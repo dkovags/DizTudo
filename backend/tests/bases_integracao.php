@@ -543,14 +543,22 @@ $central->execute("update diztudo.questoes_expurgo set situacao = 'descartado' w
 $expQ->registrar([['etapa' => 'quarentena', 'motivo' => 'alternativa_perdida', 'banca' => 'cebraspe', 'arquivo_id' => 700, 'numero' => 3, 'detalhe' => ['v' => 2]]]);
 igual2(array_map(fn($l) => [$l['situacao'], $l['v']], $central->query("select situacao, detalhe->>'v' as v from diztudo.questoes_expurgo where etapa = 'quarentena' and arquivo_id = 700")),
     [['descartado', '2']], 'expurgo: sem duplicar, detalhe atualizado, situação mantida');
-$central->execute("insert into diztudo.fila_questoes (arquivo_id, situacao) values (600, 'separado') on conflict (arquivo_id) do nothing");
-$central->execute("update diztudo.fila_questoes set situacao = 'revisar', problemas = '{numeracao_duplicada:2}' where arquivo_id = 600");
+$central->execute("insert into diztudo.fila_questoes (arquivo_id, situacao) values (700, 'carregado') on conflict (arquivo_id) do nothing");
+$central->execute("update diztudo.fila_questoes set situacao = 'revisar', problemas = '{numeracao_duplicada:2}' where arquivo_id = 700");
 $expQ->atualizarSeparacao();
-$sep = $central->one("select situacao, detalhe->'problemas'->>0 as p from diztudo.questoes_expurgo where etapa = 'separacao' and arquivo_id = 600");
-$central->execute("update diztudo.fila_questoes set situacao = 'separado' where arquivo_id = 600");
+$sep = $central->one("select situacao, detalhe->'problemas'->>0 as p from diztudo.questoes_expurgo where etapa = 'separacao' and arquivo_id = 700");
+$central->execute("update diztudo.fila_questoes set situacao = 'separado' where arquivo_id = 700");
 $expQ->atualizarSeparacao();
-igual2([$sep['situacao'] ?? null, $sep['p'] ?? null, $central->one("select situacao from diztudo.questoes_expurgo where etapa = 'separacao' and arquivo_id = 600")['situacao']],
+igual2([$sep['situacao'] ?? null, $sep['p'] ?? null, $central->one("select situacao from diztudo.questoes_expurgo where etapa = 'separacao' and arquivo_id = 700")['situacao']],
     ['pendente', 'numeracao_duplicada:2', 'tratado'], 'expurgo: caderno em revisar entra e sai como tratado quando separa');
+
+// triagem do expurgo da separação: documento que não é prova objetiva entra descartado e assim fica
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status, descricao, nome_arquivo) values (702, 'cebraspe', 'E23', 'prova_objetiva', 'prova', 'extraido', 'PROVA ORAL - MALOTE 3', 'oral.pdf')");
+$central->execute("insert into diztudo.fila_questoes (arquivo_id, situacao, problemas) values (702, 'sem_questoes', '{poucas_questoes:3}')");
+$expQ->atualizarSeparacao();
+$expQ->atualizarSeparacao();
+$tri = $central->one("select situacao, detalhe->>'triagem' as t from diztudo.questoes_expurgo where etapa = 'separacao' and arquivo_id = 702");
+igual2([$tri['situacao'] ?? null, $tri['t'] ?? null], ['descartado', 'nao_e_prova_objetiva'], 'expurgo: prova oral entra descartada e continua descartada');
 
 // logs do servidor no banco (migração 047): fim do arquivo, com conexão mascarada
 $aplicar($central, '047_servidor_logs.sql');
