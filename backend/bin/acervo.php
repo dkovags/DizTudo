@@ -758,6 +758,35 @@ switch ($cmd) {
     case 'limpar-textos':   // php bin/acervo.php limpar-textos [segundos] [--aplicar] – sem --aplicar, só confere e conta
         $log('limpeza dos textos: ' . json_encode($repo->limparTextos((int)($argv[2] ?? 600), in_array('--aplicar', $argv, true), $log)));
         break;
+    case 'diag-drive':   // diagnóstico da cópia para o Drive (09/12/2026): só lê; grava o estado em backup_execucoes (tarefa diag_drive)
+        $raizD = __DIR__ . '/..';
+        $cauda = function (string $arq, int $n = 40): array {
+            if (!is_file($arq)) return ['(não existe)'];
+            $ls = @file($arq, FILE_IGNORE_NEW_LINES) ?: [];
+            // nada de segredo no banco: tira tokens, chaves e URLs assinadas que um erro possa ter escrito
+            return array_map(fn($l) => mb_substr(preg_replace('~(Bearer\s+|access_token|refresh_token|client_secret|X-Amz-[A-Za-z]+|key|senha|password)[=:"\s]*[^\s"&,]+~i', '$1=***', $l), 0, 300),
+                array_slice($ls, -$n));
+        };
+        $info = fn(string $arq) => is_file($arq) ? ['conteudo' => mb_substr(trim((string)file_get_contents($arq)), 0, 200), 'mtime' => date('c', (int)filemtime($arq))] : null;
+        [$tD, $motD] = $travaEnvio();
+        if ($tD) flock($tD, LOCK_UN);
+        $diag = [
+            'agora' => date('c'), 'hora_servidor' => (int)date('G'),
+            'marca_carga_concluida' => $info($marcaCargaDrive),
+            'backup_ativo' => $info($raizD . '/acervo_backup_ativo.txt'),
+            'janela' => $info($marcaJanela),
+            'geracao_trava' => $info($raizD . '/acervo_backup_geracao.txt'),
+            'trava_envio' => $tD ? 'livre' : (string)$motD,
+            'drive_configurado' => BackupService::gdrive($config, $raizD . '/config') !== null,
+            'bancas_armazenamento' => array_keys($armazenamentos),
+            'log_carga' => $cauda($raizD . '/acervo_carga_gdrive.log'),
+            'log_backup' => $cauda($raizD . '/acervo_backup.log'),
+            'log_disparo' => $cauda($raizD . '/acervo_disparo.log', 20),
+        ];
+        $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values ('diag_drive', 'ok', ?::jsonb)",
+            [json_encode($diag, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)]);
+        $log('diag-drive gravado');
+        break;
     case 'carga-drive':   // carga inicial do Google Drive, uma rodada de até CARGA_SEGUNDOS (o 'trabalhar' dispara a seguinte)
         if (is_file($marcaCargaDrive)) { $log('carga do Drive: já concluída em ' . trim((string)file_get_contents($marcaCargaDrive))); break; }
         // rodada que sai sem copiar nada também vai para o histórico (no máximo uma linha por hora): sem isso, uma carga
