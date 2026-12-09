@@ -12,6 +12,7 @@ use DizTudo\Infra\EstudeGratis\ClienteEstudeGratis;
 use DizTudo\Infra\Fgv\ClienteFgv;
 use DizTudo\Infra\Ibfc\ClienteIbfc;
 use DizTudo\Infra\Oficial\ClienteOficial;
+use DizTudo\Infra\Oficial\ComIdInstavel;
 use DizTudo\Infra\Oficial\ComDadosDoConcurso;
 use DizTudo\Infra\Pdf\ExtratorPdf;
 use DizTudo\Infra\Quadrix\ClienteQuadrix;
@@ -230,7 +231,8 @@ final class AcervoService
     /**
      * Catálogo de uma banca pelo site oficial (ClienteOficial). Código do evento: "portal-{id}", para não se confundir com os
      * códigos do agregador. Ano: o da data mais antiga dos arquivos; concursos anteriores a OFICIAL_DESDE_ANO ficam de fora
-     * (vêm do agregador). @return array{eventos:int, arquivos:int, falhas:list<string>}
+     * (vêm do agregador). Em site que embaralha o id da lista (ComIdInstavel), o código sai do id fixo da página do concurso e
+     * o que evita reler um concurso é o nome dele. @return array{eventos:int, arquivos:int, falhas:list<string>}
      */
     public function sincronizarOficial(string $banca, callable $log, int $limiteSegundos = 3000, bool $retomar = true): array
     {
@@ -239,6 +241,8 @@ final class AcervoService
         if (!$cliente) return $r;
         $inicio = time();
         $recentes = $retomar ? $this->acervo->atualizadosDesde(48, $banca) : [];
+        $instavel = $cliente instanceof ComIdInstavel;
+        $nomesRecentes = $instavel && $retomar ? $this->acervo->nomesAtualizadosDesde(48, $banca) : [];
         $vistos = $this->acervo->oficialVistos($banca);   // deixados de fora há menos de 30 dias
         $antigos = 0;
         $fora = [];
@@ -255,22 +259,30 @@ final class AcervoService
             $anoLista = $item['ano'] ?? null;   // sites em que o código do concurso traz o ano (FCC)
             if (time() - $inicio > $limiteSegundos) { $r['falhas'][] = 'tempo esgotado'; break; }
             $codigo = 'portal-' . $id;
-            if (isset($recentes[$codigo]) || isset($vistos[(string)$id])) continue;
+            // o que reconhece o concurso entre uma leitura e outra: o id do site ou, se ele muda, o nome (null: sem como reconhecer)
+            $chave = $instavel ? $cliente->chaveDaLista((string)$nome) : (string)$id;
+            if ($instavel ? ($chave !== null && (isset($vistos[$chave]) || isset($nomesRecentes[(string)$nome]))) : (isset($recentes[$codigo]) || isset($vistos[$chave]))) continue;
             if (count($fora) >= 50) { $this->acervo->marcarOficialVistos($banca, $fora); $fora = []; }
             // ano já conhecido pela lista e fora do período: nem abre a página do concurso
-            if ($anoLista !== null && !RegrasAcervo::aceitaDoOficial($banca, (int)$anoLista)) { $fora[(string)$id] = 'anterior'; continue; }
+            if ($anoLista !== null && !RegrasAcervo::aceitaDoOficial($banca, (int)$anoLista)) { if ($chave !== null) $fora[$chave] = 'anterior'; continue; }
             try {
                 $dados = $cliente instanceof ComDadosDoConcurso ? $cliente->concurso((string)$id) : null;
-                if ($cliente instanceof ComDadosDoConcurso && $dados === null) { $fora[(string)$id] = 'inexistente'; continue; }   // número sem concurso
+                if ($cliente instanceof ComDadosDoConcurso && $dados === null) { if ($chave !== null) $fora[$chave] = 'inexistente'; continue; }   // número sem concurso
                 $arquivos = $dados['arquivos'] ?? $cliente->arquivos((string)$id);
-                if (!$arquivos && trim((string)$nome) === '' && !$dados) { $fora[(string)$id] = 'inexistente'; continue; }   // código sem concurso
+                if (!$arquivos && trim((string)$nome) === '' && !$dados) { if ($chave !== null) $fora[$chave] = 'inexistente'; continue; }   // código sem concurso
+                if ($instavel) {
+                    $fixo = $cliente->idEstavel($arquivos);
+                    if ($fixo === null) continue;   // ainda sem arquivo: não há id fixo; entra quando o primeiro arquivo for publicado
+                    $id = $fixo;
+                    $codigo = 'portal-' . $fixo;
+                }
                 $nome = ($dados['nome'] ?? '') ?: $nome;
                 $fase = ($dados['fase'] ?? '') ?: $fase;
                 $anos = array_map(fn($a) => (int)substr((string)$a['data'], 0, 4), array_filter($arquivos, fn($a) => !empty($a['data'])));
                 $anos = array_filter($anos, fn($a) => $a >= 1990 && $a <= (int)date('Y') + 1);
                 $ano = $dados['ano'] ?? $anoLista ?? ($anos ? min($anos) : null);
                 if (!RegrasAcervo::aceitaDoOficial($banca, $ano)) {
-                    $fora[(string)$id] = 'anterior';
+                    if ($chave !== null) $fora[$chave] = 'anterior';
                     // lista por número (do mais novo ao mais antigo): muitos seguidos fora do período = acabaram os recentes
                     if ($cliente instanceof ComDadosDoConcurso && ++$antigos >= 30) break;
                     continue;

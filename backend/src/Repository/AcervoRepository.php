@@ -126,6 +126,14 @@ final class AcervoRepository
         }
     }
 
+    /** Nomes dos eventos do site oficial gravados nas últimas horas (para sites em que o id da lista muda a cada leitura). @return array<string, true> */
+    public function nomesAtualizadosDesde(int $horas, string $banca): array
+    {
+        $r = [];
+        foreach ($this->db->query("select nome from diztudo.acervo_eventos where banca = ? and codigo like 'portal-%' and atualizado_em > now() - (? || ' hours')::interval", [$banca, (string)$horas]) as $l) $r[(string)$l['nome']] = true;
+        return $r;
+    }
+
     public function atualizadosDesde(int $horas, string $banca = 'cebraspe'): array
     {
         $r = [];

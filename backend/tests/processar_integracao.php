@@ -148,6 +148,46 @@ $serv2 = new AcervoService(new ClienteCebraspe(), $repo, $pdfx, [], oficiais: ['
 $logs = [];
 $ro = $serv2->sincronizarOficial('aocp', function ($m) use (&$logs) { $logs[] = $m; }, 60, true);
 confere($ro['eventos'] === 0 && str_contains(implode(' ', $ro['falhas']), '403') && str_contains(implode(' ', $logs), 'lista do site oficial'), 'lista do site oficial fora do ar: falha registrada, sem derrubar a tarefa', json_encode($ro));
+// site que embaralha o id da lista a cada leitura (IADES): o mesmo concurso não pode virar evento novo a cada execução
+final class SiteDeIdInstavel implements ClienteOficial, \DizTudo\Infra\Oficial\ComIdInstavel
+{
+    public int $leitura = 0;
+    public int $paginas = 0;
+    public function listar(): array
+    {
+        $this->leitura++;   // id diferente a cada leitura, como no site
+        return ["{$this->leitura}0281" => ['nome' => 'PM Concurso 2020', 'fase' => 'encerrado'], "{$this->leitura}0100" => ['nome' => 'Antigo 2015', 'fase' => 'encerrado'],
+            "{$this->leitura}0999" => ['nome' => 'Sem arquivo ainda', 'fase' => 'novos']];
+    }
+    public function arquivos(string $id): array
+    {
+        $this->paginas++;
+        $pasta = substr($id, -3);
+        if ($pasta === '999') return [];
+        $ano = $pasta === '100' ? '2015' : '2020';
+        return [['nome_arquivo' => 'edital.pdf', 'tipo' => 'edital_abertura', 'url' => "https://www.iades.com.br/inscricao/upload/$pasta/edital.pdf", 'rotulo' => 'Edital normativo', 'data' => "$ano-11-13 00:00:00-03"],
+            ['nome_arquivo' => 'prova.pdf', 'tipo' => 'prova_objetiva', 'url' => "https://www.iades.com.br/inscricao/upload/$pasta/prova.pdf", 'rotulo' => 'Prova', 'data' => "$ano-12-20 00:00:00-03"]];
+    }
+    public function chaveDaLista(string $nome): ?string { return (new \DizTudo\Infra\Iades\ClienteIades())->chaveDaLista($nome); }
+    public function idEstavel(array $arquivos): ?string { return (new \DizTudo\Infra\Iades\ClienteIades())->idEstavel($arquivos); }
+    public function atende(string $url): bool { return false; }
+    public function baixar(string $url): array { return ['bytes' => '', 'tipo' => null]; }
+}
+$db->execute('create table if not exists diztudo.acervo_oficial_vistos (banca text not null, id_site text not null, motivo text, visto_em timestamptz not null default now(), primary key (banca, id_site))');
+$instavel = new SiteDeIdInstavel();
+$serv3 = new AcervoService(new ClienteCebraspe(), $repo, $pdfx, [], oficiais: ['iades' => $instavel]);
+$r1 = $serv3->sincronizarOficial('iades', fn($m) => null, 60, true);
+$r2 = $serv3->sincronizarOficial('iades', fn($m) => null, 60, true);    // nova leitura, ids novos: o gravado e o antigo não são relidos
+$pag2 = $instavel->paginas;
+$r3 = $serv3->sincronizarOficial('iades', fn($m) => null, 60, false);   // sem retomar: relê o concurso e grava no mesmo evento
+confere([$r1['eventos'], $r2['eventos'], $r3['eventos'], $pag2, $instavel->paginas,
+        array_column($db->query("select codigo from diztudo.acervo_eventos where banca = 'iades' order by codigo"), 'codigo'),
+        (int)$db->one("select count(*) as n from diztudo.acervo_arquivos where banca = 'iades'")['n'],
+        (int)$db->one("select count(*) as n from diztudo.acervo_oficial_vistos where banca = 'iades'")['n']]
+    === [1, 0, 1, 4, 6, ['portal-281'], 2, 1], 'site com id instável: um evento por concurso (código pela pasta dos arquivos), sem reler o que já foi visto');
+confere([$instavel->idEstavel([['url' => 'https://www.iades.com.br/inscricao/upload/7/a.pdf'], ['url' => 'https://www.iades.com.br/inscricao/upload/281/b.pdf'], ['url' => 'https://www.iades.com.br/inscricao/upload/281/c.pdf']]),
+        $instavel->idEstavel([]), $instavel->chaveDaLista('  '), $instavel->chaveDaLista("PM  Concurso\n2020") === $instavel->chaveDaLista('pm concurso 2020')]
+    === ['281', null, null, true], 'IADES: id fixo pela pasta com mais arquivos; chave da lista pelo nome');
 $adm->execute('drop database processar_teste with (force)');
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes passaram\n";
 exit($falhas ? 1 : 0);

@@ -5,14 +5,17 @@ namespace DizTudo\Infra\Iades;
 
 use DizTudo\Domain\RegrasAcervo;
 use DizTudo\Infra\Oficial\ClienteOficial;
+use DizTudo\Infra\Oficial\ComIdInstavel;
 use DizTudo\Infra\Oficial\Http;
 
 /**
  * Site do IADES (iades.com.br/inscricao): listas de concursos novos, em andamento e encerrados (desde 2013) em
  * /inscricao/?v=..., cada concurso em ProcessoSeletivo.aspx?id=..., com os arquivos em /inscricao/upload/{n}/{data}.pdf e
  * rótulos "dd/mm/aaaa - descrição". O robots.txt libera o site para leitura geral (fecha só robôs de treinamento de IA).
+ * O id de ProcessoSeletivo.aspx muda a cada leitura da lista; o que não muda é o número da pasta dos arquivos do concurso
+ * ({n} em /inscricao/upload/{n}/), e é dele que sai o código do evento.
  */
-final class ClienteIades implements ClienteOficial
+final class ClienteIades implements ClienteOficial, ComIdInstavel
 {
     private const BASE = 'https://iades.com.br';
     private const LISTAS = ['novo' => 'novos', 'andamento' => 'em-andamento', 'encerrado' => 'encerrado'];
@@ -65,6 +68,25 @@ final class ClienteIades implements ClienteOficial
             foreach ($r as $i => $a) if ($a['nome_arquivo'] === $primeiro) $r[$i]['tipo'] = 'edital_abertura';
         }
         return $r;
+    }
+
+    public function chaveDaLista(string $nome): ?string
+    {
+        $n = mb_strtolower(trim((string)preg_replace('/\s+/u', ' ', $nome)));
+        return $n === '' ? null : 'nome-' . substr(sha1($n), 0, 16);
+    }
+
+    /** A pasta dos arquivos do concurso; se a página trouxer arquivos de mais de uma, a que tem mais arquivos. */
+    public function idEstavel(array $arquivos): ?string
+    {
+        $pastas = [];
+        foreach ($arquivos as $a) {
+            if (preg_match('#/inscricao/upload/(\d+)/#i', (string)($a['url'] ?? ''), $m)) $pastas[$m[1]] = ($pastas[$m[1]] ?? 0) + 1;
+        }
+        if (!$pastas) return null;
+        $maior = max($pastas);
+        $empate = array_map('intval', array_keys(array_filter($pastas, fn($q) => $q === $maior)));
+        return (string)min($empate);
     }
 
     public function atende(string $url): bool
