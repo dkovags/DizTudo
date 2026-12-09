@@ -13,7 +13,7 @@ final class ColetaRadar
 
     public function coletar(string $tipo,string $de,string $ate,?int $modalidade): int
     {
-        $exec=$this->db->one("insert into diztudo.radar_execucoes(fonte,periodo_inicio,periodo_fim) values ('PNCP',?,?) returning id",[$de,$ate])['id'];
+        $exec=$this->db->one("insert into radar.execucoes(fonte,periodo_inicio,periodo_fim) values ('PNCP',?,?) returning id",[$de,$ate])['id'];
         $n=0;
         try {
             for ($p=1;;$p++) {
@@ -24,9 +24,9 @@ final class ColetaRadar
                 if ($p >= (int)($l['totalPaginas']??0)) break;
                 usleep(300000);
             }
-            $this->db->execute("update diztudo.radar_execucoes set fim=now(),estado='concluida',atos=? where id=?",[$n,$exec]);
+            $this->db->execute("update radar.execucoes set fim=now(),estado='concluida',atos=? where id=?",[$n,$exec]);
         } catch (\Throwable $e) {
-            $this->db->execute("update diztudo.radar_execucoes set fim=now(),estado='falha',atos=?,erro=? where id=?",[$n,mb_substr($e->getMessage(),0,500),$exec]);
+            $this->db->execute("update radar.execucoes set fim=now(),estado='falha',atos=?,erro=? where id=?",[$n,mb_substr($e->getMessage(),0,500),$exec]);
             throw $e;
         }
         return $n;
@@ -45,36 +45,36 @@ final class ColetaRadar
         $chave=(string)($a['numeroControlePNCPCompra']??$id);
         $json=json_encode($a,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         $versao=hash('sha256',$json);
-        $cert=$this->db->one('insert into diztudo.radar_certames(chave,orgao,cnpj,uf,esfera,titulo) values (?,?,?,?,?,?) on conflict(chave) do update set atualizado_em=now() returning id',
+        $cert=$this->db->one('insert into radar.certames(chave,orgao,cnpj,uf,esfera,titulo) values (?,?,?,?,?,?) on conflict(chave) do update set atualizado_em=now() returning id',
             [$chave,$a['orgaoEntidade']['razaoSocial']??$cnpj,$cnpj,$a['unidadeOrgao']['ufSigla']??null,$a['orgaoEntidade']['esferaId']??null,$texto])['id'];
         $url='https://pncp.gov.br/app/'.($tipo==='contrato'?'contratos':'editais')."/$cnpj/$ano/$seq";
         $banca=$tipo==='contrato'?($a['nomeRazaoSocialFornecedor']??null):null;
         $data=isset($a['dataPublicacaoPncp'])?substr($a['dataPublicacaoPncp'],0,10):null;
-        $ato=$this->db->one('insert into diztudo.radar_atos(certame_id,fonte,identificador,versao,tipo,titulo,publicado_em,url,banca,processo,conteudo) values (?,?,?,?,?,?,?,?,?,?,cast(? as jsonb)) on conflict(fonte,identificador,versao) do update set coletado_em=now() returning id',
+        $ato=$this->db->one('insert into radar.atos(certame_id,fonte,identificador,versao,tipo,titulo,publicado_em,url,banca,processo,conteudo) values (?,?,?,?,?,?,?,?,?,?,cast(? as jsonb)) on conflict(fonte,identificador,versao) do update set coletado_em=now() returning id',
             [$cert,'PNCP',$id,$versao,$tipo==='contrato'?'contrato_publicado':'contratacao_publicada',$texto,$data,$url,$banca,$a['processo']??null,$json])['id'];
         $this->cargos($ato,null,$texto);
         foreach ($this->pncp->arquivos($path) as $doc) {
             $s=(int)($doc['sequencialDocumento']??0);
             if ($s<1) continue;
             $url='https://pncp.gov.br/api/'.$path.'/'.$s;
-            $did=$this->db->one('insert into diztudo.radar_documentos(ato_id,url,nome,tipo) values (?,?,?,?) on conflict(ato_id,url) do update set nome=excluded.nome returning id',
+            $did=$this->db->one('insert into radar.documentos(ato_id,url,nome,tipo) values (?,?,?,?) on conflict(ato_id,url) do update set nome=excluded.nome returning id',
                 [$ato,$url,$doc['titulo']??"Documento $s",$doc['tipoDocumentoNome']??null])['id'];
             try {
                 $bytes=$this->pncp->baixar($path,$s);
                 if (!RegrasRadar::pdf($bytes)) {
-                    $this->db->execute("update diztudo.radar_documentos set estado='nao_pdf',erro='Formato não suportado nesta versão' where id=? and estado<>'armazenado'",[$did]);
+                    $this->db->execute("update radar.documentos set estado='nao_pdf',erro='Formato não suportado nesta versão' where id=? and estado<>'armazenado'",[$did]);
                     continue;
                 }
                 $sha=hash('sha256',$bytes); $obj="radar/sha256/$sha.pdf";
                 if (!$this->s3->existe($obj)) $this->s3->guardar($obj,$bytes);
                 if (!hash_equals($sha,hash('sha256',$this->s3->ler($obj)))) throw new \RuntimeException('Falha na verificação do objeto');
                 $this->db->transaction(function() use($did,$sha,$obj,$bytes) {
-                    $this->db->execute('insert into diztudo.radar_versoes_documentais(documento_id,sha256,objeto,bytes) values (?,?,?,?) on conflict do nothing',[$did,$sha,$obj,strlen($bytes)]);
-                    $this->db->execute("update diztudo.radar_documentos set estado='armazenado',sha256=?,objeto=?,bytes=?,coletado_em=now(),erro=null where id=?",[$sha,$obj,strlen($bytes),$did]);
+                    $this->db->execute('insert into radar.versoes_documentais(documento_id,sha256,objeto,bytes) values (?,?,?,?) on conflict do nothing',[$did,$sha,$obj,strlen($bytes)]);
+                    $this->db->execute("update radar.documentos set estado='armazenado',sha256=?,objeto=?,bytes=?,coletado_em=now(),erro=null where id=?",[$sha,$obj,strlen($bytes),$did]);
                 });
                 $this->extrair($ato,$did,$bytes);
             } catch (\Throwable $e) {
-                $this->db->execute("update diztudo.radar_documentos set estado=case when estado='armazenado' then estado else 'falha' end,erro=? where id=?", [mb_substr($e->getMessage(),0,500),$did]);
+                $this->db->execute("update radar.documentos set estado=case when estado='armazenado' then estado else 'falha' end,erro=? where id=?", [mb_substr($e->getMessage(),0,500),$did]);
             }
         }
         return true;
@@ -84,7 +84,7 @@ final class ColetaRadar
     {
         foreach (RegrasRadar::cargos($texto) as $c) {
             $chave=hash('sha256',json_encode([$ato,$doc,$c],JSON_THROW_ON_ERROR));
-            $this->db->execute('insert into diztudo.radar_cargos(ato_id,documento_id,cargo,evidencia,confiabilidade,chave) values (?,?,?,?,?,?) on conflict do nothing',
+            $this->db->execute('insert into radar.cargos(ato_id,documento_id,cargo,evidencia,confiabilidade,chave) values (?,?,?,?,?,?) on conflict do nothing',
                 [$ato,$doc,$c['cargo'],$c['evidencia'],$c['confiabilidade'],$chave]);
         }
     }

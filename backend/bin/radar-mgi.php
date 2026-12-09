@@ -30,37 +30,40 @@ try{
     if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)) throw new RuntimeException('Outra coleta em execução');
     $cfg=Config::carregar(__DIR__.'/../config/config.php');
     $db=App::conectar($cfg);$s3=AcervoRadar::abrir($cfg);
-    $exec=$db->one("insert into diztudo.radar_execucoes(fonte) values ('MGI') returning id")['id'];
+    $exec=$db->one("insert into radar.execucoes(fonte) values ('MGI') returning id")['id'];
     $obj="radar/sha256/$sha.xlsx";
     if(!$s3->existe($obj))$s3->guardar($obj,$raw);
     if(!hash_equals($sha,hash('sha256',$s3->ler($obj))))throw new RuntimeException('Objeto XLSX não confere');
     $groups=[];
     foreach($parsed['linhas'] as $r){
-        // Sem data, não unir atos de anos diferentes. A planilha fica como escopo.
-        $id=hash('sha256',json_encode([$r['orgao'],$r['ato'],$r['data']??$sha],JSON_THROW_ON_ERROR));
+        // Identidade estável compatível com a reconstrução no schema radar.
+        // O ano deve vir da aba oficial; nunca inferir o ano pela data da coleta.
+        if(!preg_match('/\b(20\d{2})\b/',(string)($r['aba']??''),$ano)) throw new RuntimeException('Ano da aba MGI não identificado; requer curadoria');
+        $h=$db->one("select encode(sha256(convert_to(jsonb_build_array(cast(? as text),cast(? as text))::text,'UTF8')),'hex') as h",[$r['orgao'],$r['ato']])['h'];
+        $id='MGI:'.$ano[1].':'.$h;
         $groups[$id][]=$r;
     }
     foreach($groups as $id=>$rows){
-        $r=$rows[0];$chave='MGI:'.$id;
-        $cert=$db->one('insert into diztudo.radar_certames(chave,orgao,esfera,titulo) values (?,?,?,?) on conflict(chave) do update set atualizado_em=now() returning id',[$chave,$r['orgao'],'F','Autorização de concurso — '.$r['orgao']])['id'];
-        $payload=json_encode(['planilha_sha256'=>$sha,'linhas'=>$rows],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
-        $ato=$db->one('insert into diztudo.radar_atos(certame_id,fonte,identificador,versao,tipo,titulo,publicado_em,url,conteudo) values (?,?,?,?,?,?,?,?,cast(? as jsonb)) on conflict(fonte,identificador,versao) do update set coletado_em=now() returning id',[$cert,'MGI',$id,$sha,'autorizacao_mgi',$r['ato'],$r['data'],$url,$payload])['id'];
-        $did=$db->one('insert into diztudo.radar_documentos(ato_id,url,nome,tipo) values (?,?,?,?) on conflict(ato_id,url) do update set nome=excluded.nome returning id',[$ato,$url,basename($path),'Planilha MGI XLSX'])['id'];
-        $db->transaction(function()use($db,$did,$sha,$obj,$raw,$ato,$rows){
-            $db->execute('insert into diztudo.radar_versoes_documentais(documento_id,sha256,objeto,bytes) values (?,?,?,?) on conflict do nothing',[$did,$sha,$obj,strlen($raw)]);
-            $db->execute("update diztudo.radar_documentos set estado='armazenado',sha256=?,objeto=?,bytes=?,coletado_em=now(),erro=null where id=?",[$sha,$obj,strlen($raw),$did]);
+        $r=$rows[0];$chave=$id;
+        $cert=$db->one('insert into radar.certames(chave,orgao,esfera,titulo) values (?,?,?,?) on conflict(chave) do update set atualizado_em=now() returning id',[$chave,$r['orgao'],'F','Autorização de concurso — '.$r['orgao']])['id'];
+        $payload=json_encode(['sha256_planilha'=>$sha,'linhas'=>$rows],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+        $ato=$db->one('insert into radar.atos(certame_id,fonte,identificador,versao,tipo,titulo,publicado_em,url,conteudo) values (?,?,?,?,?,?,?,?,cast(? as jsonb)) on conflict(fonte,identificador,versao) do update set coletado_em=now() returning id',[$cert,'MGI',$id,hash('sha256',$sha.$id),'autorizacao_mgi',$r['ato'],$r['data'],$url,$payload])['id'];
+        $did=$db->one('insert into radar.documentos(ato_id,url,nome,tipo) values (?,?,?,?) on conflict(ato_id,url) do update set nome=excluded.nome returning id',[$ato,$url,basename($path),'Planilha MGI XLSX'])['id'];
+        $db->transaction(function()use($db,$did,$sha,$obj,$raw,$ato,$rows,$id){
+            $db->execute('insert into radar.versoes_documentais(documento_id,sha256,objeto,bytes) values (?,?,?,?) on conflict do nothing',[$did,$sha,$obj,strlen($raw)]);
+            $db->execute("update radar.documentos set estado='armazenado',sha256=?,objeto=?,bytes=?,coletado_em=now(),erro=null where id=?",[$sha,$obj,strlen($raw),$did]);
             foreach($rows as $r){
                 $ev=json_encode($r,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
-                $k=hash('sha256',json_encode([$ato,$did,$r],JSON_THROW_ON_ERROR));
+                $k=$db->one("select encode(sha256(convert_to(jsonb_build_array(cast(? as text),cast(? as text),cast(? as text),cast(? as text),cast(? as text),cast(? as text))::text,'UTF8')),'hex') as h",[$id,$r['cargo'],$r['escolaridade'],$r['vagas']??null,$r['vagas_conjunto']??null,$r['cargos_conjunto']??null])['h'];
                 // A origem declarada pelo operador ainda requer conferência da planilha oficial.
-                $db->execute('insert into diztudo.radar_cargos(ato_id,documento_id,cargo,escolaridade,vagas,evidencia,confiabilidade,chave) values (?,?,?,?,?,?,?,?) on conflict do nothing',[$ato,$did,$r['cargo'],$r['escolaridade'],$r['vagas'],$ev,'a_validar',$k]);
+                $db->execute('insert into radar.cargos(ato_id,documento_id,cargo,escolaridade,vagas,evidencia,confiabilidade,chave) values (?,?,?,?,?,?,?,?) on conflict do nothing',[$ato,$did,$r['cargo'],$r['escolaridade'],$r['vagas'],$ev,'a_validar',$k]);
             }
         });
         $n++;
     }
-    $db->execute("update diztudo.radar_execucoes set fim=now(),estado=?,atos=?,erro=? where id=?",[$parsed['ignoradas']?'parcial':'concluida',$n,$parsed['ignoradas']?count($parsed['ignoradas']).' linhas a revisar':null,$exec]);
+    $db->execute("update radar.execucoes set fim=now(),estado=?,atos=?,erro=? where id=?",[$parsed['ignoradas']?'parcial':'concluida',$n,$parsed['ignoradas']?count($parsed['ignoradas']).' linhas a revisar':null,$exec]);
     echo "Atos importados: $n; linhas: ".count($parsed['linhas']).PHP_EOL;
 }catch(Throwable $e){
-    if($db&&$exec)$db->execute("update diztudo.radar_execucoes set fim=now(),estado='falha',atos=?,erro=? where id=?",[$n,mb_substr($e->getMessage(),0,500),$exec]);
+    if($db&&$exec)$db->execute("update radar.execucoes set fim=now(),estado='falha',atos=?,erro=? where id=?",[$n,mb_substr($e->getMessage(),0,500),$exec]);
     fwrite(STDERR,$e->getMessage().PHP_EOL);exit(1);
 }

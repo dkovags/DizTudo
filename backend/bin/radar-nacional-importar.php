@@ -24,7 +24,7 @@ try {
     if(!$dry){
         $cfg=Config::carregar(__DIR__.'/../config/config.php');
         $db=App::conectar($cfg);$s3=AcervoRadar::abrir($cfg);
-        $exec=$db->one("insert into diztudo.radar_execucoes(fonte) values ('PORTAL_OFICIAL') returning id")['id'];
+        $exec=$db->one("insert into radar.execucoes(fonte) values ('PORTAL_OFICIAL') returning id")['id'];
     }
     foreach($manifesto as $m){
         // HTML fica no artefato para curadoria; não é tratado como PDF oficial.
@@ -42,7 +42,7 @@ try {
             if($dry){echo "$sha ".strlen($bytes)." $url\n";$n++;continue;}
             $ids=[];
             foreach(array_unique($permitidos[$url]) as $ident){
-                foreach($db->query("select d.id from diztudo.radar_documentos d join diztudo.radar_atos a on a.id=d.ato_id where a.fonte='PORTAL_OFICIAL' and a.identificador=? and d.url=?",[$ident,$url]) as $row)$ids[$row['id']]=true;
+                foreach($db->query("select d.id from radar.documentos d join radar.atos a on a.id=d.ato_id where a.fonte='PORTAL_OFICIAL' and a.identificador=? and d.url=?",[$ident,$url]) as $row)$ids[$row['id']]=true;
             }
             if(!$ids)throw new RuntimeException('Nenhum vínculo cadastrado');
             $obj="radar/sha256/$sha.pdf";
@@ -50,20 +50,20 @@ try {
             if(!hash_equals($sha,hash('sha256',$s3->ler($obj))))throw new RuntimeException('Hash S3 não confere');
             $db->transaction(function()use($db,$ids,$sha,$obj,$bytes){
                 foreach(array_keys($ids) as $id){
-                    $db->execute('insert into diztudo.radar_versoes_documentais(documento_id,sha256,objeto,bytes) values (?,?,?,?) on conflict do nothing',[$id,$sha,$obj,strlen($bytes)]);
-                    $db->execute("update diztudo.radar_documentos set estado='armazenado',sha256=?,objeto=?,bytes=?,coletado_em=now(),erro=null where id=?",[$sha,$obj,strlen($bytes),$id]);
+                    $db->execute('insert into radar.versoes_documentais(documento_id,sha256,objeto,bytes) values (?,?,?,?) on conflict do nothing',[$id,$sha,$obj,strlen($bytes)]);
+                    $db->execute("update radar.documentos set estado='armazenado',sha256=?,objeto=?,bytes=?,coletado_em=now(),erro=null where id=?",[$sha,$obj,strlen($bytes),$id]);
                 }
             });
             $n++;
         }catch(Throwable $e){
             $falhas++;
-            if($db)foreach(array_unique($permitidos[$url]) as $ident)$db->execute("update diztudo.radar_documentos d set estado=case when d.estado='armazenado' then d.estado else 'falha' end,erro=? from diztudo.radar_atos a where a.id=d.ato_id and a.fonte='PORTAL_OFICIAL' and a.identificador=? and d.url=?",[mb_substr($e->getMessage(),0,500),$ident,$url]);
+            if($db)foreach(array_unique($permitidos[$url]) as $ident)$db->execute("update radar.documentos d set estado=case when d.estado='armazenado' then d.estado else 'falha' end,erro=? from radar.atos a where a.id=d.ato_id and a.fonte='PORTAL_OFICIAL' and a.identificador=? and d.url=?",[mb_substr($e->getMessage(),0,500),$ident,$url]);
             fwrite(STDERR,$url.': '.$e->getMessage().PHP_EOL);
         }
     }
-    if($db)$db->execute("update diztudo.radar_execucoes set fim=now(),estado=?,atos=?,erro=? where id=?",[$falhas?'parcial':'concluida',$n,$falhas?"$falhas falhas":null,$exec]);
+    if($db)$db->execute("update radar.execucoes set fim=now(),estado=?,atos=?,erro=? where id=?",[$falhas?'parcial':'concluida',$n,$falhas?"$falhas falhas":null,$exec]);
     echo "PDFs conferidos: $n; falhas: $falhas\n";exit($falhas?2:0);
 }catch(Throwable $e){
-    if($db&&$exec)$db->execute("update diztudo.radar_execucoes set fim=now(),estado='falha',atos=?,erro=? where id=?",[$n,mb_substr($e->getMessage(),0,500),$exec]);
+    if($db&&$exec)$db->execute("update radar.execucoes set fim=now(),estado='falha',atos=?,erro=? where id=?",[$n,mb_substr($e->getMessage(),0,500),$exec]);
     fwrite(STDERR,$e->getMessage().PHP_EOL);exit(1);
 }
