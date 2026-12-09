@@ -36,3 +36,25 @@ Segunda rodada (08/12/2026): 101 editais do Cebraspe baixados; 65 lidos limpos e
 estrutura. O cache cobriu 60% dos tópicos; o resto levou 60 lotes D e 158 lotes B.
 
 Ajustes do leitor (`NIVEIS`, `LONGO`): até que nível da numeração o tópico é dividido e o tamanho máximo do tópico.
+
+## Outras bancas (`outras/`, 09/12/2026)
+
+Para bancas sem leitor por regras próprio (Vunesp, Consulplan e as próximas). `BANCA=<banca>` em todos os comandos.
+
+1. `instrucoes_baixar.md`: baixar os textos dos editais para `texto/<banca>/`.
+2. `esqueleto.py <ids>`: acha o anexo de conteúdo e lista as linhas candidatas a título (cargo, bloco, matéria).
+3. Subagentes Haiku rotulam cada linha (`instrucoes.md`: C, T, G, D, X e UNICO); `montar.py validar <id>` confere o formato.
+4. `conferir.py <ids>`: monta cada edital e segura o que não pode ser carregado (sem cargo, cargo sem conteúdo ou sem
+   Língua Portuguesa quando os outros têm, matéria repetida, nome de matéria que é conteúdo ou cargo, anexo de conteúdo em
+   mais de um trecho, parte do anexo fora de qualquer matéria). `retidos_manual.txt` guarda os que o relatório da
+   rotulagem apontou. Saída: `aprovados.txt` e `retidos.txt` em `esq/<banca>/`.
+5. `fluxo.py preparar`/`montar` com `LISTA=aprovados.txt`, `SAIDA=saida/<banca>`, `FINAL=final_<banca>N`, `DESCARTAR_SEM=1`.
+6. `conferir_final.py` (`FINAL=...`): segura o edital em que uma matéria de nome conhecido tem a maioria dos tópicos ligada
+   a outra matéria (conteúdo de outro bloco caiu dentro dela) ou em que mais de 20% dos tópicos, fora bibliografia, foram
+   descartados. Saída: `finais_ok.txt` e `finais_retidos.txt`.
+7. `lote.py <sufixo> [max]`: gera os lotes gzip; envio e registro como nas outras bancas.
+
+Primeira carga (09/12/2026): Vunesp, 180 editais com anexo de conteúdo, 117 aprovados na primeira conferência e 89
+enviados depois da segunda; Consulplan, 6 com anexo e 4 enviados. Falta ler dois anexos de conteúdo no mesmo edital
+(magistratura: Anexo I e Anexo II), título de matéria colado no fim da linha anterior e cargo cujo nome só aparece no
+título do edital.
