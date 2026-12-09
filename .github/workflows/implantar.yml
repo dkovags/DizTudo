@@ -1,0 +1,64 @@
+# Implanta no kovags.com pelo cPanel, só quando o Diego dispara (Actions → Implantar no cPanel → Run workflow).
+# Faz o mesmo que a tela Controle de Versão do Git: "Atualizar do remoto" e "Implementar comprometimento de HEAD".
+# Segredo necessário: CPANEL_TOKEN (cPanel → Tokens de API). Usuário e endereço não são segredo.
+name: Implantar no cPanel
+
+on:
+  workflow_dispatch:
+    inputs:
+      motivo:
+        description: 'O que está sendo implantado (fica no registro)'
+        required: false
+        default: ''
+
+concurrency:
+  group: implantar-cpanel
+  cancel-in-progress: false
+
+jobs:
+  implantar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CPANEL: https://cpanel.kovags.com:2083
+      USUARIO: kovagsco
+      REPO: /home/kovagsco/repositories/diztudo
+      RAMO: main
+      VERSAO: https://kovags.com/api/diztudo/versao
+    steps:
+      - name: Conferir o segredo
+        env:
+          TOKEN: ${{ secrets.CPANEL_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::error::Falta o segredo CPANEL_TOKEN"; exit 1; fi
+
+      - name: Atualizar do remoto
+        env:
+          TOKEN: ${{ secrets.CPANEL_TOKEN }}
+        run: |
+          r=$(curl -sS --fail-with-body -m 120 -H "Authorization: cpanel $USUARIO:$TOKEN" \
+            --get "$CPANEL/execute/VersionControl/update" \
+            --data-urlencode "repository_root=$REPO" --data-urlencode "branch=$RAMO")
+          echo "$r" | jq -c '{status, errors, messages, head: .data.last_update.identifier}'
+          [ "$(echo "$r" | jq -r .status)" = "1" ] || { echo "::error::cPanel recusou a atualização"; exit 1; }
+
+      - name: Implementar o HEAD
+        env:
+          TOKEN: ${{ secrets.CPANEL_TOKEN }}
+        run: |
+          r=$(curl -sS --fail-with-body -m 120 -H "Authorization: cpanel $USUARIO:$TOKEN" \
+            --get "$CPANEL/execute/VersionControlDeployment/create" \
+            --data-urlencode "repository_root=$REPO")
+          echo "$r" | jq -c '{status, errors, messages, tarefa: .data.task_id}'
+          [ "$(echo "$r" | jq -r .status)" = "1" ] || { echo "::error::cPanel recusou a implantação"; exit 1; }
+
+      - name: Conferir a versão publicada
+        run: |
+          esperado=$(echo "$GITHUB_SHA" | cut -c1-7)
+          for i in $(seq 1 24); do
+            v=$(curl -sS -m 20 "$VERSAO" | jq -r .versao 2>/dev/null || true)
+            echo "tentativa $i: $v"
+            case "$v" in "$esperado"*) echo "Publicado: $v"; exit 0;; esac
+            sleep 10
+          done
+          echo "::error::A versão publicada não chegou a $esperado em 4 minutos"; exit 1
