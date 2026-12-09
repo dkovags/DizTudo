@@ -152,6 +152,37 @@ final class RestauracaoService
         return ['linhas' => $carregadas, 'completa' => true];
     }
 
+    /**
+     * Completa uma tabela com linhas de outra exportação, só as que passarem no filtro (SQL sobre o alias r, a linha
+     * vinda do arquivo) e que ainda não existam. Para buracos deixados pela exportação de origem. @return int linhas lidas
+     */
+    public function complementar(string $pasta, string $tabela, string $filtro): int
+    {
+        $pasta = trim($pasta, '/');
+        $colunas = json_decode($this->drive->baixar("$pasta/_colunas.json"), true, 512, JSON_THROW_ON_ERROR)[$tabela] ?? null;
+        if (!$colunas) throw new \RuntimeException("$tabela fora do _colunas.json de $pasta");
+        $csv = gzdecode($this->drive->baixar("$pasta/$tabela.csv.gz"));
+        if ($csv === false) throw new \RuntimeException('arquivo .gz ilegível');
+        $tipos = [];
+        foreach ($colunas as $c) $tipos[$c['column_name']] = ['tipo' => (string)$c['data_type'], 'nulo' => ($c['is_nullable'] ?? 'YES') === 'YES'];
+        $f = fopen('php://temp', 'w+'); fwrite($f, $csv); unset($csv); rewind($f);
+        $cab = fgetcsv($f, null, ',', '"', '');
+        $lista = implode(', ', array_map(fn($c) => '"' . str_replace('"', '""', $c) . '"', $cab));
+        $sel = implode(', ', array_map(fn($c) => 'r."' . str_replace('"', '""', $c) . '"', $cab));
+        $sql = "insert into diztudo.\"$tabela\" ($lista) select $sel from jsonb_populate_recordset(null::diztudo.\"$tabela\", ?::jsonb) r where $filtro on conflict do nothing";
+        $lote = []; $n = 0;
+        while (($l = fgetcsv($f, null, ',', '"', '')) !== false) {
+            if ($l === [null]) continue;
+            $o = [];
+            foreach ($cab as $k => $c) $o[$c] = self::valor($l[$k] ?? null, $tipos[$c] ?? ['tipo' => 'text', 'nulo' => true]);
+            $lote[] = $o; $n++;
+            if (count($lote) >= self::LOTE_LINHAS) { $this->db->execute($sql, [json_encode($lote, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]); $lote = []; }
+        }
+        fclose($f);
+        if ($lote) $this->db->execute($sql, [json_encode($lote, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]);
+        return $n;
+    }
+
     /** Texto do CSV para o valor JSON da coluna: vazio é null (se a coluna aceitar), json/jsonb volta a ser objeto. */
     public static function valor(?string $v, array $t): mixed
     {

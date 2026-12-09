@@ -26,16 +26,21 @@ deployment:
       if [ "$codigo" -eq 0 ]; then /bin/mkdir -p "$base-concluido";
         setsid nohup "$php_cli" bin/acervo.php restaurar 1500 >> /home/kovagsco/restauracao.log 2>&1 < /dev/null & fi;
       } >> /home/kovagsco/trocar-central.log 2>&1'
-    # Continua a restauração da central a cada deploy, em segundo plano, enquanto ela não terminar (a trava em arquivo
-    # impede dois processos). Retirar quando public.restauracao chegar a "concluida".
+    # Eventos que faltaram na restauração da central (PD0028): completa de outras exportações do Drive, uma vez só.
+    # Resultado no log privado e na linha _complemento de public.restauracao.
     - >-
       /bin/sh -c '
       cd /home/kovagsco/public_html/api/diztudo || exit 1;
       php_cli=$(command -v php) || exit 1;
       umask 077;
-      [ -d /home/kovagsco/trocar-central-concluido ] || exit 0;
-      setsid nohup "$php_cli" bin/acervo.php restaurar 1500 >> /home/kovagsco/restauracao.log 2>&1 < /dev/null &
-      exit 0'
+      base=/home/kovagsco/complementar-eventos;
+      if [ -d "$base-concluido" ]; then exit 0; fi;
+      { echo "--- $(date "+%F %T")";
+      "$php_cli" bin/acervo.php complementar-eventos;
+      codigo=$?;
+      echo "Código de saída: $codigo";
+      /bin/mkdir -p "$base-concluido";
+      } >> /home/kovagsco/complementar-eventos.log 2>&1'
     # Piloto autorizado do caderno 74687 (PD0021). Roda a cada deploy até dar certo, no máximo 5 tentativas no total;
     # cada tentativa acrescenta ao log privado a resposta detalhada da IA (HTTP, cota estourada, espera pedida).
     # Depois do sucesso, o marcador "concluido" impede repetição. Retirar esta etapa quando o piloto for conferido.

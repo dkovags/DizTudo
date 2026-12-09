@@ -68,6 +68,10 @@ $ok($a === $b, 'booleanos', json_encode([$a, $b]));
 $d->execute("insert into diztudo.documentos (sha256, banca, objeto) values ('novo', 'fcc', 'fcc/novo.pdf')");
 $ok((int)$d->one("select id from diztudo.documentos where sha256 = 'novo'")['id'] === 901, 'identidade continua depois do maior id');
 $ok((int)$d->one("select count(*) as n from pg_constraint c join pg_namespace n on n.oid = c.connamespace where n.nspname = 'diztudo' and contype = 'f'")['n'] > 0, 'chaves estrangeiras criadas no fim');
+$d->execute("delete from diztudo.acervo_eventos where codigo in ('ev7', 'ev8')");
+$n = $serv->complementar('DizTudo/Backups/Banco/Diarias/2026-12-09/central', 'acervo_eventos', "r.codigo in ('ev7', 'ev8', 'ev9')");
+$ok($n === 1500 && (int)$d->one("select count(*) as n from diztudo.acervo_eventos")['n'] === 1500
+    && $d->one("select nome from diztudo.acervo_eventos where codigo = 'ev7'")['nome'] === 'Evento 7', 'complemento traz só as linhas do filtro que faltavam');
 $adm->execute('drop database rest_origem with (force)');
 $adm->execute('drop database rest_destino with (force)');
 echo $falhas ? "\n$falhas de $total testes falharam\n" : "$total testes de restauração passaram\n";

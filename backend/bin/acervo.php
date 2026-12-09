@@ -191,6 +191,22 @@ $db = App::conectar($config);
 $restauracao = new \DizTudo\Application\RestauracaoService($db, BackupService::gdrive($config, __DIR__ . '/../config') ?? new \stdClass(),
     __DIR__ . '/../migrations/restauracao');
 if ($cmd === 'operario' && $restauracao->pendente()) { $log('restauração da central em andamento: operário parado nesta rodada'); exit(0); }
+if ($cmd === 'complementar-eventos') {   // eventos que faltaram na restauração da central (PD0028), de outras exportações
+    $orfaos = "(r.banca, r.codigo) in (select a.banca, a.evento from diztudo.acervo_arquivos a where not exists (select 1 from diztudo.acervo_eventos e where e.banca = a.banca and e.codigo = a.evento))
+        or r.id in (select c.evento_id from diztudo.cargos c where c.evento_id is not null and not exists (select 1 from diztudo.acervo_eventos e where e.id = c.evento_id))";
+    $contar = fn() => (int)$db->one("select count(distinct (a.banca, a.evento)) as n from diztudo.acervo_arquivos a where not exists (select 1 from diztudo.acervo_eventos e where e.banca = a.banca and e.codigo = a.evento)")['n'];
+    $antes = $contar();
+    $res = ['faltavam' => $antes];
+    foreach (['Backups/Banco/6h/00h', 'Backups/Banco/Diarias/2026-12-08', 'Backups/Banco/6h/18h', 'Backups/Banco/Semanais/2026-12-07', 'Backups/Banco/Diarias/2026-12-07'] as $p) {
+        if ($contar() === 0) break;
+        try { $restauracao->complementar("DizTudo/$p/central", 'acervo_eventos', $orfaos); $res[$p] = $contar(); }
+        catch (\Throwable $e) { $res[$p] = 'erro: ' . mb_substr($e->getMessage(), 0, 150); }
+    }
+    $res['faltam'] = $contar();
+    $db->execute("insert into public.restauracao (tabela, fase, erro) values ('_complemento', 'eventos', ?) on conflict (tabela) do update set erro = excluded.erro, atualizado_em = now()", [json_encode($res, JSON_UNESCAPED_UNICODE)]);
+    $log('complemento: ' . json_encode($res, JSON_UNESCAPED_UNICODE));
+    exit($res['faltam'] === 0 ? 0 : 1);
+}
 if ($cmd === 'restaurar' || $restauracao->pendente()) {
     $trava = fopen(__DIR__ . '/../restauracao.lock', 'c');
     if (!$trava || !flock($trava, LOCK_EX | LOCK_NB)) { $log('restauração: outro processo já está rodando'); exit(0); }
