@@ -190,6 +190,17 @@ $lida = $er->buscar('90', 'analista judiciario');
 igual2([count($lida['blocos']), $lida['blocos'][1]['conteudos'][0]['disciplina'], (int)$central->one('select count(*) as n from diztudo.edital_blocos')['n']], [2, 'adm', 2],
     'estrutura do edital gravada, reconhecida e lida pela chave do cargo');
 $ligado = $central->one("select c.evento_id, k.origem, k.nome from diztudo.edital_cargos c join diztudo.cargos k on k.id = c.cargo_id where c.arquivo_id = 90");
+// o mesmo PDF em outro concurso (outro arquivo, mesmo documento) usa a estrutura já gravada; documento diferente, não
+$central->execute("insert into diztudo.documentos (id, sha256, banca, objeto) values (9001, 'sha-edital-90', 'cebraspe', 'cebraspe/e90.pdf'), (9002, 'sha-edital-92', 'cebraspe', 'cebraspe/e92.pdf')");
+$central->execute("update diztudo.acervo_arquivos set documento_id = 9001 where id = 90");
+$central->execute("insert into diztudo.acervo_arquivos (id, banca, evento, tipo, categoria, status, documento_id) values
+  (91, 'cebraspe', 'E24B', 'edital_abertura', 'edital', 'extraido', 9001), (92, 'cebraspe', 'E24B', 'edital_abertura', 'edital', 'extraido', 9002),
+  (93, 'cebraspe', 'E24B', 'edital_abertura', 'edital', 'extraido', null)");
+igual2([count($er->buscar('91', 'Analista Judiciário')['blocos'] ?? []), $er->buscar('92', 'Analista Judiciário'), $er->buscar('93', 'Analista Judiciário'), $er->buscar('91', 'Outro Cargo')],
+    [2, null, null, null], 'estrutura do edital vale para os outros arquivos do mesmo documento');
+$central->execute('delete from diztudo.acervo_arquivos where id in (91, 92, 93)');
+$central->execute('update diztudo.acervo_arquivos set documento_id = null where id = 90');
+$central->execute('delete from diztudo.documentos where id in (9001, 9002)');
 igual2([(int)($ligado['evento_id'] ?? 0), $ligado['origem'] ?? null, $ligado['nome'] ?? null], [$ev['E24'], 'edital', 'Analista Judiciário'], 'edital ligado ao concurso e ao cargo');
 igual2($central->query("select texto, disciplina, assunto from diztudo.edital_topicos order by id"), [
     ['texto' => 'Crase', 'disciplina' => 'por', 'assunto' => 'p09'], ['texto' => 'Atos', 'disciplina' => null, 'assunto' => null],

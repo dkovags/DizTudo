@@ -15,10 +15,16 @@ final class EditaisRepository
     {
     }
 
-    /** Estrutura já gravada para o edital e o cargo (pela chave do cargo), ou null. */
+    /**
+     * Estrutura já gravada para o edital e o cargo (pela chave do cargo), ou null. O mesmo PDF costuma estar em vários
+     * concursos (um arquivo por evento): sem estrutura no próprio arquivo, vale a de outro arquivo do mesmo documento.
+     */
     public function buscar(string $arquivoId, string $cargo): ?array
     {
-        $c = $this->db->one('select id, cargo from diztudo.edital_cargos where arquivo_id = ? and cargo_chave = ?', [$arquivoId, RegrasEdital::chaveCargo($cargo)]);
+        $c = $this->db->one('select c.id, c.cargo from diztudo.edital_cargos c
+             where c.cargo_chave = ? and (c.arquivo_id = ? or c.arquivo_id in (select x.id from diztudo.acervo_arquivos a
+                   join diztudo.acervo_arquivos x on x.documento_id = a.documento_id where a.id = ?))
+             order by (c.arquivo_id = ?) desc, c.id limit 1', [RegrasEdital::chaveCargo($cargo), $arquivoId, $arquivoId, $arquivoId]);
         if (!$c) return null;
         $blocos = [];
         foreach ($this->db->query("select b.id as bloco_id, b.bloco, b.nome_original as nome_bloco, b.questoes as questoes_bloco,
