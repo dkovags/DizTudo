@@ -19,8 +19,8 @@ $seg = new DateTimeImmutable('2026-12-07 04:30', $sp);   // segunda
 $ok(B::devidas([], $seg) === ['banco', 'codigo', 'config'], 'segunda 4h30: exportação do banco, código, config', json_encode(B::devidas([], $seg)));
 $ok(B::devidas(['banco' => '2026-12-07', 'codigo' => '2026-12-07', 'config' => '2026-12-07'], $seg) === [], 'nada repete no mesmo dia');
 $ok(B::devidas([], new DateTimeImmutable('2027-01-01 13:00', $sp)) === ['banco', 'codigo', 'config'], 'dia 1 (sexta), 13h: exportação mensal');
-$ok(B::devidas([], new DateTimeImmutable('2026-12-08 19:00', $sp)) === ['codigo', 'config'] && B::devidas([], new DateTimeImmutable('2026-12-07 01:00', $sp)) === [],
-    'terça: sem exportação do banco (só o snapshot do Neon); segunda antes das 2h: nada');
+$ok(B::devidas([], new DateTimeImmutable('2026-12-08 19:00', $sp)) === ['diferencial', 'codigo', 'config'] && B::devidas([], new DateTimeImmutable('2026-12-07 01:00', $sp)) === [],
+    'terça: diferencial em vez da completa; segunda antes das 2h: nada');
 $ok(array_column(B::destinosDoDia($seg), 'pasta') === ['Backups/Banco/Semanais/2026-12-07']
     && array_keys(B::destinosDoDia(new DateTimeImmutable('2027-02-01 03:00', $sp))) === ['semanal', 'mensal']
     && B::destinosDoDia(new DateTimeImmutable('2026-12-09 03:00', $sp)) === [], 'segunda: semanal; dia 1 que cai na segunda: as duas pastas com uma leitura');
@@ -42,6 +42,7 @@ $drive = new class {
     public array $arquivos = [];
     public function enviar(string $c, string $corpo): void { $this->arquivos[trim($c, '/')] = $corpo; }
     public function listar(string $pasta): array { $p = trim($pasta, '/') . '/'; $r = []; foreach (array_keys($this->arquivos) as $k) if (str_starts_with($k, $p)) $r[explode('/', substr($k, strlen($p)))[0]] = 1; return array_keys($r); }
+    public function baixar(string $c): string { return $this->arquivos[trim($c, '/')] ?? throw new RuntimeException("não existe: $c"); }
     public function lixeira(string $c): bool { $c = trim($c, '/'); $n = 0; foreach (array_keys($this->arquivos) as $k) if ($k === $c || str_starts_with($k, "$c/")) { unset($this->arquivos[$k]); $n++; } return $n > 0; }
 };
 
@@ -76,6 +77,48 @@ $ok($r2['tabelas'] === 3 && $r2['linhas'] === 12002 && isset($drive->arquivos['D
     && $drive->arquivos['DizTudo/Backups/Banco/Diarias/2026-12-07/central/acervo_arquivos.csv.gz'] === $drive->arquivos['DizTudo/Backups/Banco/Semanais/2026-12-07/central/acervo_arquivos.csv.gz'],
     'uma leitura do banco, duas pastas de destino', json_encode($r2));
 foreach (array_keys($drive->arquivos) as $k) if (str_contains($k, '/2026-12-07/')) unset($drive->arquivos[$k]);
+
+// diferencial por blocos
+$db->execute("create table diztudo.pares (a text, b text, n int, primary key (a, b))");
+$db->execute("insert into diztudo.pares select 'a' || g, 'b' || (g % 7), g from generate_series(1, 2500) g");
+$db->execute('create table diztudo.semchave (x int)');
+$db->execute('insert into diztudo.semchave values (1), (2)');
+$svcD = new B($drive, ['central' => $db]);
+$svcD->exportarBanco('Backups/Banco/Semanais/2026-12-07', $kExp['publica']);
+$man = json_decode($drive->arquivos['DizTudo/Backups/Banco/Semanais/2026-12-07/central/_blocos.json'], true);
+$ok($man['acervo_arquivos']['modo'] === 'faixa' && count($man['acervo_arquivos']['blocos']) === 13 && $man['pares']['modo'] === 'hash' && $man['pares']['n'] === 3
+    && $man['semchave']['modo'] === 'inteira', 'completa grava os MD5 dos blocos (faixa, hash, inteira)', json_encode(array_map(fn($t) => [$t['modo'], $t['n'], count($t['blocos'])], $man)));
+$ok($svcD->ultimaCompleta() === 'Backups/Banco/Semanais/2026-12-07', 'base: a última semanal');
+$d0 = $svcD->exportarDiferencial('Backups/Banco/Diferenciais/2026-12-08', 'Backups/Banco/Semanais/2026-12-07', $kExp['publica']);
+$ok($d0['tabelas'] === 0 && $d0['iguais'] === 5 && $d0['erros'] === [], 'sem mudança: diferencial vazio', json_encode($d0));
+$db->execute("update diztudo.acervo_arquivos set nome = 'mudou' where id = 5500");
+$db->execute("update diztudo.acervo_arquivos set texto = 'só o texto' where id = 7000");   // coluna fora do backup: não conta
+$db->execute('delete from diztudo.acervo_arquivos where id >= 12000');                       // bloco 12 some
+$db->execute("insert into diztudo.acervo_arquivos values (20005, 'novo', '', true, null)");
+$db->execute("update diztudo.pares set n = -1 where a = 'a10'");
+$db->execute('insert into diztudo.semchave values (3)');
+$db->execute('create table diztudo.nova (id int primary key)');
+$db->execute('insert into diztudo.nova values (1)');
+$db->execute('drop table diztudo.vazia');
+$d1 = $svcD->exportarDiferencial('Backups/Banco/Diferenciais/2026-12-09', 'Backups/Banco/Semanais/2026-12-07', $kExp['publica']);
+$res = json_decode($drive->arquivos['DizTudo/Backups/Banco/Diferenciais/2026-12-09/central/_diferencial.json'], true);
+$ta = $res['tabelas']['acervo_arquivos'] ?? [];
+$ok($ta['trocados'] === ['5', '20'] && $ta['removidos'] === ['12'] && $ta['linhas'] === 1001, 'faixa: só os blocos que mudaram; bloco sem linhas vai em removidos', json_encode($ta));
+$csvD = explode("\n", trim(gzdecode($drive->arquivos['DizTudo/Backups/Banco/Diferenciais/2026-12-09/central/acervo_arquivos.csv.gz'])));
+$ok(count($csvD) === 1002 && (in_array('5500,mudou,t,"{""a"": 1}"', $csvD, true) || in_array('5500,mudou,1,"{""a"": 1}"', $csvD, true)) && str_starts_with(end($csvD), '20005,novo'), 'linhas dos blocos trocados', $csvD[1] ?? '');
+$tp = $res['tabelas']['pares'] ?? [];
+$ok(count($tp['trocados']) === 1 && $tp['linhas'] < 2500 && $tp['linhas'] > 0, 'hash: um bloco trocado', json_encode($tp));
+$ok(($res['tabelas']['semchave']['linhas'] ?? 0) === 3 && ($res['tabelas']['nova']['inteira'] ?? false) && $res['removidas'] === ['vazia']
+    && !isset($res['tabelas']['acervo_armazenamentos']), 'sem chave: a tabela inteira; tabela nova inteira; tabela apagada em removidas', json_encode($res['removidas']));
+// restauração: completa + diferencial reproduz o banco
+$ex = B::expressao($ta);
+$db->execute('create table diztudo.rest as select id, nome from diztudo.acervo_arquivos where false');
+foreach (array_slice(explode("\n", trim(gzdecode($drive->arquivos['DizTudo/Backups/Banco/Semanais/2026-12-07/central/acervo_arquivos.csv.gz']))), 1) as $l) { $c = str_getcsv($l, ',', '"', ''); $db->execute('insert into diztudo.rest values (?, ?)', [$c[0], $c[1]]); }
+$db->execute('delete from diztudo.rest where ' . str_replace('"id"', 'id', $ex) . ' in (' . implode(',', array_merge($ta['trocados'], $ta['removidos'])) . ')');
+foreach (array_slice($csvD, 1) as $l) { $c = str_getcsv($l, ',', '"', ''); $db->execute('insert into diztudo.rest values (?, ?)', [$c[0], $c[1]]); }
+$dif = $db->one('select count(*) as n from (select id, nome from diztudo.acervo_arquivos except select id, nome from diztudo.rest union all select id, nome from diztudo.rest except select id, nome from diztudo.acervo_arquivos) x');
+$ok((int)$dif['n'] === 0, 'completa + diferencial = banco atual', json_encode($dif));
+foreach (array_keys($drive->arquivos) as $k) if (str_contains($k, '/Semanais/') || str_contains($k, '/Diferenciais/')) unset($drive->arquivos[$k]);
 
 // retenção
 foreach (['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07'] as $d) $drive->enviar("DizTudo/Backups/Banco/Diarias/$d/central/t.csv.gz", 'x');

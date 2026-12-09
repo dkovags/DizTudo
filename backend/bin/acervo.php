@@ -285,6 +285,13 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
                 $r['destinos'] = array_keys($destinos);
                 $r['apagadas'] = 0;
                 foreach ($destinos as $d) $r['apagadas'] += $svc->reter($d['reter'], $d['guarda']);
+            } elseif ($t === 'diferencial') {   // nos outros dias: só os blocos que mudaram desde a última semanal
+                $base = $svc->ultimaCompleta();
+                if ($base === null) $r = ['erro' => 'sem exportação semanal para servir de base'];
+                else {
+                    $r = $svc->exportarDiferencial("Backups/Banco/Diferenciais/$hoje", $base, $pub);
+                    $r['apagadas'] = $svc->reter('Backups/Banco/Diferenciais', 7);
+                }
             } elseif ($t === 'codigo') {
                 $repo = (string)$config->get('backup_gdrive.repositorio', '');
                 if ($repo === '') { $casa = getenv('HOME') ?: dirname(__DIR__, 4); $achados = glob(rtrim($casa, '/') . '/repositories/*iz*udo*', GLOB_ONLYDIR) ?: []; $repo = $achados[0] ?? ''; }
