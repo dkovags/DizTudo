@@ -1,0 +1,93 @@
+# Cria a máquina do banco na Oracle Cloud (Always Free, São Paulo) assim que houver capacidade (09/12/2026, autorizado
+# pelo Diego). Tenta a cada 15 minutos: primeiro 4 OCPUs e 24 GB, depois 2 e 12. Cria a rede (VCN, sub-rede pública,
+# gateway de internet) se ainda não existir. Quando a máquina existe, mostra o IP público e desliga este workflow; depois
+# de 16/12/2026 também se desliga sozinho. Segredo: OCI_PRIVATE_KEY (chave de API). Chave SSH pública em infra/oracle.
+name: Oracle – criar máquina do banco
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: oracle-criar-maquina
+  cancel-in-progress: false
+
+jobs:
+  criar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: 'True'
+      TENANCY: ocid1.tenancy.oc1..aaaaaaaabv3tzwefjazll6infl44qod2qnicngau72q6xrigyzbmfbdjvxea
+      USUARIO: ocid1.user.oc1..aaaaaaaa5my6or364hvvqd2f54ilcxyi7za4jj3prcej656svfbqvkuufs5a
+      DIGITAL: 9d:25:92:d0:c9:b4:35:8e:54:16:f4:d2:93:11:98:85
+      REGIAO: sa-saopaulo-1
+      NOME: diztudo-bd
+      LIMITE: '2026-12-16'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: infra
+      - name: Prazo
+        run: |
+          if [[ "$(date -u +%F)" > "$LIMITE" ]]; then
+            echo "Prazo de tentativas encerrado: desligando"; gh workflow disable oracle-criar-maquina.yml --repo "$GITHUB_REPOSITORY"; exit 0
+          fi
+      - name: Configurar a CLI da Oracle
+        env:
+          CHAVE: ${{ secrets.OCI_PRIVATE_KEY }}
+        run: |
+          test -n "$CHAVE" || { echo "::error::Falta o segredo OCI_PRIVATE_KEY"; exit 1; }
+          test -s infra/oracle/diztudo-bd.pub || { echo "::error::Falta a chave SSH pública em infra/oracle/diztudo-bd.pub"; exit 1; }
+          pip install -q oci-cli
+          mkdir -p ~/.oci && umask 077
+          printf '%s\n' "$CHAVE" > ~/.oci/chave.pem
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=%s\n' "$USUARIO" "$DIGITAL" "$TENANCY" "$REGIAO" ~/.oci/chave.pem > ~/.oci/config
+          oci iam region-subscription list --query 'data[0]."region-name"' --raw-output
+      - name: Criar a máquina (se ainda não existir)
+        run: |
+          set -euo pipefail
+          C="$TENANCY"
+          existente=$(oci compute instance list -c "$C" --display-name "$NOME" --query 'data[?"lifecycle-state"!=`TERMINATED`] | [0].id' --raw-output 2>/dev/null || true)
+          if [ -n "$existente" ] && [ "$existente" != "null" ]; then
+            echo "Máquina já existe: $existente"; inst="$existente"
+          else
+            ad=$(oci iam availability-domain list -c "$C" --query 'data[0].name' --raw-output)
+            vcn=$(oci network vcn list -c "$C" --display-name diztudo-rede --query 'data[0].id' --raw-output 2>/dev/null || true)
+            if [ -z "$vcn" ] || [ "$vcn" = "null" ]; then
+              vcn=$(oci network vcn create -c "$C" --display-name diztudo-rede --cidr-blocks '["10.0.0.0/16"]' --dns-label diztudo --wait-for-state AVAILABLE --query 'data.id' --raw-output)
+              igw=$(oci network internet-gateway create -c "$C" --vcn-id "$vcn" --is-enabled true --display-name diztudo-igw --wait-for-state AVAILABLE --query 'data.id' --raw-output)
+              rt=$(oci network vcn get --vcn-id "$vcn" --query 'data."default-route-table-id"' --raw-output)
+              oci network route-table update --rt-id "$rt" --force --route-rules "[{\"destination\":\"0.0.0.0/0\",\"destinationType\":\"CIDR_BLOCK\",\"networkEntityId\":\"$igw\"}]" > /dev/null
+              echo "Rede criada"
+            fi
+            sub=$(oci network subnet list -c "$C" --vcn-id "$vcn" --display-name diztudo-publica --query 'data[0].id' --raw-output 2>/dev/null || true)
+            if [ -z "$sub" ] || [ "$sub" = "null" ]; then
+              sub=$(oci network subnet create -c "$C" --vcn-id "$vcn" --cidr-block 10.0.0.0/24 --display-name diztudo-publica --dns-label publica --wait-for-state AVAILABLE --query 'data.id' --raw-output)
+            fi
+            img=$(oci compute image list -c "$C" --operating-system "Oracle Linux" --operating-system-version 9 --shape VM.Standard.A1.Flex --sort-by TIMECREATED --sort-order DESC --limit 1 --query 'data[0].id' --raw-output)
+            inst=""
+            for cfg in '{"ocpus":4,"memoryInGBs":24}' '{"ocpus":2,"memoryInGBs":12}'; do
+              echo "Tentando $cfg"
+              if saida=$(oci compute instance launch -c "$C" --availability-domain "$ad" --display-name "$NOME" --shape VM.Standard.A1.Flex \
+                    --shape-config "$cfg" --image-id "$img" --subnet-id "$sub" --assign-public-ip true --boot-volume-size-in-gbs 150 \
+                    --ssh-authorized-keys-file infra/oracle/diztudo-bd.pub --query 'data.id' --raw-output 2>&1); then
+                inst="$saida"; echo "Criada com $cfg"; break
+              fi
+              echo "$saida" | grep -oE '"(code|message)": "[^"]*"' | head -2 || echo "$saida" | tail -3
+            done
+            [ -n "$inst" ] || { echo "Sem capacidade agora; nova tentativa em 15 minutos"; exit 0; }
+          fi
+          oci compute instance get --instance-id "$inst" --wait-for-state RUNNING --max-wait-seconds 600 > /dev/null || true
+          ip=$(oci compute instance list-vnics --instance-id "$inst" --query 'data[0]."public-ip"' --raw-output)
+          echo "::notice::Máquina $NOME pronta. IP público: $ip"
+          gh workflow disable oracle-criar-maquina.yml --repo "$GITHUB_REPOSITORY"
+      - name: Limpar a chave
+        if: always()
+        run: rm -rf ~/.oci
