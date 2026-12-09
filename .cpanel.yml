@@ -51,14 +51,14 @@ deployment:
       if [ -d "$base-concluido" ]; then exit 0; fi;
       "$php_cli" bin/acervo.php backup-desmarcar diferencial >> /home/kovagsco/backup-base-diferencial.log 2>&1 && /bin/mkdir -p "$base-concluido"'
     # Diagnóstico da cópia para o Drive (09/12/2026, autorizado pelo Diego): só lê e grava o estado em
-    # diztudo.backup_execucoes (tarefa diag_drive). Uma vez só por marca (b: processos, travas, crontab e logs).
+    # diztudo.backup_execucoes (tarefa diag_drive). Uma vez só por marca (c: inclui uma carga de teste de 2 minutos com os erros do PHP na saída).
     - >-
       /bin/sh -c '
       cd /home/kovagsco/public_html/api/diztudo || exit 1;
       php_cli=$(command -v php) || exit 1;
-      base=/home/kovagsco/diag-drive-20261209b;
+      base=/home/kovagsco/diag-drive-20261209c;
       if [ -d "$base-concluido" ]; then exit 0; fi;
-      "$php_cli" bin/acervo.php diag-drive >> "$base.log" 2>&1;
+      "$php_cli" bin/acervo.php diag-drive --carga >> "$base.log" 2>&1;
       /bin/mkdir -p "$base-concluido"'
     # Piloto autorizado do caderno 74687 (PD0021). Roda a cada deploy até dar certo, no máximo 5 tentativas no total;
     # cada tentativa acrescenta ao log privado a resposta detalhada da IA (HTTP, cota estourada, espera pedida).

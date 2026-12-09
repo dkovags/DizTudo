@@ -797,6 +797,16 @@ switch ($cmd) {
         usort($logs, fn($a, $b) => filemtime($b) <=> filemtime($a));
         $diag['logs_recentes'] = [];
         foreach (array_slice($logs, 0, 8) as $f) $diag['logs_recentes'][$f] = ['mtime' => date('c', (int)filemtime($f)), 'fim' => $cauda($f, 12)];
+        // terceira rodada (09/12, autorizada pelo Diego): roda uma carga curta (2 min) com os erros do PHP na saída, para ver
+        // onde o processo morre
+        if (in_array('--carga', $argv, true)) {
+            $tmpC = tempnam(sys_get_temp_dir(), 'diag_carga');
+            $codC = 0; $outC = [];
+            exec(escapeshellarg(PHP_BINARY) . ' -d display_errors=stderr -d error_reporting=-1 -d log_errors=0 ' . escapeshellarg(__FILE__)
+                . ' carga-drive 120 > ' . escapeshellarg($tmpC) . ' 2>&1', $outC, $codC);
+            $diag['carga_teste'] = ['codigo_saida' => $codC, 'saida' => $cauda($tmpC, 60)];
+            @unlink($tmpC);
+        }
         $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values ('diag_drive', 'ok', ?::jsonb)",
             [json_encode($diag, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)]);
         $log('diag-drive gravado');
