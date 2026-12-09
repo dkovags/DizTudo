@@ -15,10 +15,20 @@ VAL=collections.defaultdict(set)
 for d,c,*_ in A: VAL[d].add(c)
 # Disciplinas vizinhas (09/12/2026): o lote B de uma disciplina leva também os assuntos das vizinhas, porque o rótulo do
 # edital ("Noções de Informática", "Raciocínio Lógico") cobre matéria que a taxonomia guarda em outra disciplina.
-VIZ={'inf':['sgi','red','cdi','gti','dev','bdd','gpu','eng','com'],'rlm':['mat','est','mfi'],'mat':['est','mfi'],'grh':['agr'],'cpu':['fin'],
+VIZ={'inf':['sgi','red','cdi','gti','dev','bdd','gpu','eng','com'],'rlm':['mat','est','mfi'],'mat':['est','mfi','edu','rlm'],'grh':['agr'],'cpu':['fin'],
      'pcv':['con'],'bdd':['cdi','sgi','red'],'amb':['urb','eam','bio'],'ecv':['eam','eng','sgt','aqu'],'med':['mlg'],
-     'adm':['con','fin','eti','gpu','eco'],'civ':['emp','cdc','ntr','est2','eca','urb','dig'],'agr':['grh','gpu','fin','fmc','adm'],
-     'por':['lin','art'],'atu':['est','pre']}
+     'adm':['con','fin','eti','gpu','eco','dec'],'civ':['emp','cdc','ntr','est2','eca','urb','dig'],'agr':['grh','gpu','fin','fmc','adm'],
+     'por':['lin','art','edu'],'atu':['atr','pre'],'atr':['est','pre']}
+# Códigos que mudaram de disciplina (09/12/2026, pedido do Diego): respostas antigas são traduzidas na montagem
+MAPA={('est','est09'):('atr',None),('est','est09s01'):('atr','atr01s01'),('est','est09s02'):('atr','atr01s02'),
+      ('est','est09s03'):('atr','atr02s01'),('est','est09s04'):('atr','atr02s02'),('est','est09s05'):('atr','atr02s03'),
+      ('con','c17'):('dec',None),('con','c17s01'):('dec','dec01s01'),('con','c17s02'):('dec','dec02s01'),('con','c17s03'):('dec','dec02s02')}
+def mapear(ch):
+    r=[]
+    for x in ch:
+        y=list(MAPA.get(tuple(x),x))
+        if y not in r: r.append(y)
+    return r
 def norm(t):
     t=unicodedata.normalize('NFKC',t).lower()
     return re.sub(r'\s+',' ',t).strip(' .;:,')
@@ -116,7 +126,7 @@ def reabrir(T):
                 visto[g+'|'+n]|=set(j.get('ds') or [g]); item[g+'|'+n]=(g,n,r,t)
     for k,(g,n,r,t) in item.items():
         forcar=g in os.environ.get('FORCAR','').split(',')   # disciplina que ganhou assuntos novos: reabre mesmo já vista
-        if rb.get(k)==[[g,None]] and (forcar or not set([g]+[v for v in VIZ[g] if v in VAL])<=visto[k]): por[g].setdefault(n,(r,t))
+        if (rb.get(k)==[[g,None]] or (forcar and rb.get(k)==[])) and (forcar or not set([g]+[v for v in VIZ[g] if v in VAL])<=visto[k]): por[g].setdefault(n,(r,t))
     px=1+max([int(os.path.basename(f)[1:5]) for f in glob.glob(B+PB+'/B*.json')] or [0]); nb=0
     for g in sorted(por,key=lambda g:-len(por[g])):
         lista=sorted(por[g].items(),key=lambda x:x[1][0])
@@ -180,6 +190,7 @@ def montar():
                         elif dd not in VAL: ch=[[dd,None]]
                         elif dd+'|'+n in rb: ch=rb[dd+'|'+n] or [[dd,None]]
                         else: falta+=1
+                if ch: ch=mapear(ch)
                 if ch:
                     tot['ligados']+=1; tot['so_disciplina']+= all(a is None for _,a in ch)
                     for a,_ in ch: usados[a]+=1

@@ -19,6 +19,8 @@ for i,e in atual.items():
         for t in d.get('topicos',[]):
             if not isinstance(t,dict): continue
             ls=t.get('assuntos') or []
+            m=[{'disciplina':a,'assunto':b} for a,b in F.mapear([[l['disciplina'],l['assunto']] for l in ls])]
+            if m!=ls: t['assuntos']=ls=m; mudou=True; tot['mapeados']+=1
             tot['topicos']+=1
             if not ls or any(l['assunto'] is not None for l in ls): continue
             tot['so_disciplina']+=1
