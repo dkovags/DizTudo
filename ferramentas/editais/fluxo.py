@@ -15,8 +15,10 @@ VAL=collections.defaultdict(set)
 for d,c,*_ in A: VAL[d].add(c)
 # Disciplinas vizinhas (09/12/2026): o lote B de uma disciplina leva também os assuntos das vizinhas, porque o rótulo do
 # edital ("Noções de Informática", "Raciocínio Lógico") cobre matéria que a taxonomia guarda em outra disciplina.
-VIZ={'inf':['sgi','red','cdi'],'rlm':['mat','est','mfi'],'mat':['est','mfi'],'grh':['agr'],'cpu':['fin'],'pcv':['con'],
-     'bdd':['cdi'],'amb':['urb'],'ecv':['eam','eng'],'med':['mlg']}
+VIZ={'inf':['sgi','red','cdi','gti','dev','bdd','gpu'],'rlm':['mat','est','mfi'],'mat':['est','mfi'],'grh':['agr'],'cpu':['fin'],
+     'pcv':['con'],'bdd':['cdi','sgi','red'],'amb':['urb','eam','bio'],'ecv':['eam','eng','sgt','aqu'],'med':['mlg'],
+     'adm':['con','fin','eti','gpu','eco'],'civ':['emp','cdc','ntr','est2','eca','urb','dig'],'agr':['grh','gpu','fin','fmc','adm'],
+     'por':['lin']}
 def norm(t):
     t=unicodedata.normalize('NFKC',t).lower()
     return re.sub(r'\s+',' ',t).strip(' .;:,')
@@ -103,14 +105,17 @@ def gravar_b(nome,g,parte):
     json.dump({'grupo':g,'ds':ds,'itens':[[g,n,r,t] for n,(r,t) in parte]},open(B+PB+f'/{nome}.json','w'),ensure_ascii=False)
 
 def reabrir(T):
-    """novos lotes B para o que foi respondido só com o código da disciplina, nas disciplinas com vizinhas ou assuntos novos"""
-    rd,rb,emd,emb=estado(); por=collections.defaultdict(collections.OrderedDict)
+    """novos lotes B para o que foi respondido só com o código da disciplina, quando a disciplina tem vizinhas que o lote
+    anterior ainda não levava"""
+    rd,rb,emd,emb=estado(); por=collections.defaultdict(collections.OrderedDict); visto=collections.defaultdict(set); item={}
     for pasta in ('lotes',PB):
         for f in sorted(glob.glob(B+pasta+'/B*.json')):
             j=json.load(open(f)); g=j['grupo']
-            if g not in VIZ or j.get('ds'): continue
+            if g not in VIZ: continue
             for _,n,r,t in j['itens']:
-                if rb.get(g+'|'+n)==[[g,None]]: por[g].setdefault(n,(r,t))
+                visto[g+'|'+n]|=set(j.get('ds') or [g]); item[g+'|'+n]=(g,n,r,t)
+    for k,(g,n,r,t) in item.items():
+        if rb.get(k)==[[g,None]] and not set([g]+[v for v in VIZ[g] if v in VAL])<=visto[k]: por[g].setdefault(n,(r,t))
     px=1+max([int(os.path.basename(f)[1:5]) for f in glob.glob(B+PB+'/B*.json')] or [0]); nb=0
     for g in sorted(por,key=lambda g:-len(por[g])):
         lista=sorted(por[g].items(),key=lambda x:x[1][0])
