@@ -87,6 +87,8 @@ final class App
         $r = $this->router = new Router();
         $r->add('GET', '/saude', fn() => Response::json(['ok' => true]), true);
         $r->add('GET', '/versao', fn() => Response::json(['versao' => trim((string)@file_get_contents(dirname(__DIR__) . '/versao.txt')) ?: 'desconhecida']), true);
+        // diagnóstico temporário (09/12/2026): o PHP da hospedagem fala com PostgreSQL local? Sem dados nem segredos; sai depois.
+        $r->add('GET', '/diagnostico/postgres', fn() => Response::json(self::diagnosticoPostgres()), true);
         $r->add('GET', '/auth/google', [$authC, 'google'], true);
         $r->add('GET', '/auth/google/retorno', [$authC, 'retorno'], true);
         $r->add('POST', '/auth/dev', [$authC, 'dev'], true);
@@ -112,6 +114,26 @@ final class App
         $r->add('GET', '/backup/gdrive/autorizar', [$gdriveC, 'autorizar']);
         $r->add('GET', '/backup/gdrive/retorno', [$gdriveC, 'retorno']);
         $r->add('GET', '/backup/gdrive/chaves', [$gdriveC, 'chaves']);
+    }
+
+    /** Extensões do PHP e conexão local com o PostgreSQL da hospedagem (diagnóstico temporário, só booleanos e versões). */
+    public static function diagnosticoPostgres(): array
+    {
+        $r = ['php' => PHP_VERSION, 'sapi' => PHP_SAPI, 'pdo_pgsql' => extension_loaded('pdo_pgsql'), 'pgsql' => extension_loaded('pgsql'),
+            'drivers_pdo' => class_exists('PDO') ? \PDO::getAvailableDrivers() : []];
+        $mods = [];
+        foreach (['/opt/alt/php*/usr/lib64/php/modules/pdo_pgsql.so', '/opt/cpanel/ea-php*/root/usr/lib64/php/modules/pdo_pgsql.so'] as $g) {
+            foreach (@glob($g) ?: [] as $f) if (preg_match('#/(?:alt/php|ea-php)(\d+)/#', $f, $m)) $mods[] = $m[1];
+        }
+        $r['versoes_com_pdo_pgsql'] = array_values(array_unique($mods));
+        foreach (['localhost' => '127.0.0.1', 'socket' => 'unix:///var/run/postgresql/.s.PGSQL.5432', 'socket_tmp' => 'unix:///tmp/.s.PGSQL.5432'] as $k => $alvo) {
+            $e = 0; $m = '';
+            $f = @fsockopen($alvo, str_starts_with($alvo, 'unix') ? -1 : 5432, $e, $m, 3);
+            $r['porta_' . $k] = $f ? true : false;
+            if ($f) fclose($f);
+        }
+        $r['funcoes_desligadas'] = array_values(array_intersect(['exec', 'shell_exec', 'proc_open', 'popen'], array_map('trim', explode(',', (string)ini_get('disable_functions')))));
+        return $r;
     }
 
     /** Modelo de IA conforme ia.provedor ('gemini', padrão, ou 'anthropic'); sem chave, IA desligada. */

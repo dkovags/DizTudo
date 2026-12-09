@@ -1,0 +1,41 @@
+# Diagnóstico temporário (09/12/2026): o PostgreSQL do cPanel serve para o DizTudo? Roda uma vez quando este arquivo chega
+# ao main (e à mão). Só lê: cota de disco, limites e bancos PostgreSQL da conta, versão do PHP e se a porta 5432 do servidor
+# responde de fora (os operários rodam aqui, no GitHub). Não grava nada nem mostra segredo. Sai depois da decisão.
+name: Diagnóstico do banco no cPanel
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/diagnostico-banco.yml']
+  workflow_dispatch:
+
+jobs:
+  diagnostico:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CPANEL: https://cpanel.kovags.com:2083
+      USUARIO: kovagsco
+    steps:
+      - name: Cota de disco e bancos PostgreSQL da conta
+        env:
+          TOKEN: ${{ secrets.CPANEL_TOKEN }}
+        run: |
+          uapi() { curl -sS -m 60 -H "Authorization: cpanel $USUARIO:$TOKEN" --get "$CPANEL/execute/$1" "${@:2}"; }
+          echo "== cota"; uapi Quota/get_quota_info | jq -c '{status, errors, data}'
+          echo "== PostgreSQL: limites"; uapi Postgresql/get_restrictions | jq -c '{status, errors, data}'
+          echo "== PostgreSQL: bancos"; uapi Postgresql/list_databases | jq -c '{status, errors, data: [.data[]? | {database, disk_usage}]}'
+          echo "== PostgreSQL: usuários"; uapi Postgresql/list_users | jq -c '{status, errors, n: (.data | length)}'
+          echo "== PHP do domínio"; uapi LangPHP/php_get_vhost_versions | jq -c '{status, errors, data: [.data[]? | {vhost, version, php_fpm}]}'
+          echo "== PHP instalados"; uapi LangPHP/php_get_installed_versions | jq -c '{status, errors, data}'
+          echo "== banda do mês"; uapi Bandwidth/query --data-urlencode "grouping=domain" --data-urlencode "interval=monthly" | jq -c '{status, errors}'
+      - name: PostgreSQL acessível de fora (porta 5432)
+        run: |
+          for alvo in kovags.com cpanel.kovags.com; do
+            if timeout 8 bash -c "</dev/tcp/$alvo/5432" 2>/dev/null; then echo "$alvo:5432 ABERTA"; else echo "$alvo:5432 fechada ou filtrada"; fi
+          done
+      - name: PHP da API (extensão do PostgreSQL)
+        run: |
+          sleep 60   # dá tempo à implantação da API, que roda em paralelo
+          curl -sS -m 20 https://kovags.com/api/diztudo/diagnostico/postgres; echo
+          curl -sS -m 20 https://kovags.com/api/diztudo/versao; echo
