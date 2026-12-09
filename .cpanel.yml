@@ -51,7 +51,7 @@ deployment:
       if [ -d "$base-concluido" ]; then exit 0; fi;
       "$php_cli" bin/acervo.php backup-desmarcar diferencial >> /home/kovagsco/backup-base-diferencial.log 2>&1 && /bin/mkdir -p "$base-concluido"'
     # Diagnóstico da cópia para o Drive (09/12/2026, autorizado pelo Diego): só lê e grava o estado em
-    # diztudo.backup_execucoes (tarefa diag_drive). Uma vez só.
+    # diztudo.backup_execucoes (tarefa diag_drive). Uma vez só (segunda tentativa de implantação).
     - >-
       /bin/sh -c '
       cd /home/kovagsco/public_html/api/diztudo || exit 1;
