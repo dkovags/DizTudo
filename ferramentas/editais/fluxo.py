@@ -15,10 +15,10 @@ VAL=collections.defaultdict(set)
 for d,c,*_ in A: VAL[d].add(c)
 # Disciplinas vizinhas (09/12/2026): o lote B de uma disciplina leva também os assuntos das vizinhas, porque o rótulo do
 # edital ("Noções de Informática", "Raciocínio Lógico") cobre matéria que a taxonomia guarda em outra disciplina.
-VIZ={'inf':['sgi','red','cdi','gti','dev','bdd','gpu'],'rlm':['mat','est','mfi'],'mat':['est','mfi'],'grh':['agr'],'cpu':['fin'],
+VIZ={'inf':['sgi','red','cdi','gti','dev','bdd','gpu','eng','com'],'rlm':['mat','est','mfi'],'mat':['est','mfi'],'grh':['agr'],'cpu':['fin'],
      'pcv':['con'],'bdd':['cdi','sgi','red'],'amb':['urb','eam','bio'],'ecv':['eam','eng','sgt','aqu'],'med':['mlg'],
      'adm':['con','fin','eti','gpu','eco'],'civ':['emp','cdc','ntr','est2','eca','urb','dig'],'agr':['grh','gpu','fin','fmc','adm'],
-     'por':['lin']}
+     'por':['lin','art'],'atu':['est','pre']}
 def norm(t):
     t=unicodedata.normalize('NFKC',t).lower()
     return re.sub(r'\s+',' ',t).strip(' .;:,')
@@ -115,7 +115,8 @@ def reabrir(T):
             for _,n,r,t in j['itens']:
                 visto[g+'|'+n]|=set(j.get('ds') or [g]); item[g+'|'+n]=(g,n,r,t)
     for k,(g,n,r,t) in item.items():
-        if rb.get(k)==[[g,None]] and not set([g]+[v for v in VIZ[g] if v in VAL])<=visto[k]: por[g].setdefault(n,(r,t))
+        forcar=g in os.environ.get('FORCAR','').split(',')   # disciplina que ganhou assuntos novos: reabre mesmo já vista
+        if rb.get(k)==[[g,None]] and (forcar or not set([g]+[v for v in VIZ[g] if v in VAL])<=visto[k]): por[g].setdefault(n,(r,t))
     px=1+max([int(os.path.basename(f)[1:5]) for f in glob.glob(B+PB+'/B*.json')] or [0]); nb=0
     for g in sorted(por,key=lambda g:-len(por[g])):
         lista=sorted(por[g].items(),key=lambda x:x[1][0])
