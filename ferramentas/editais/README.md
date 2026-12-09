@@ -52,7 +52,14 @@ Para bancas sem leitor por regras próprio (Vunesp, Consulplan e as próximas). 
 6. `conferir_final.py` (`FINAL=...`): segura o edital em que uma matéria de nome conhecido tem a maioria dos tópicos ligada
    a outra matéria (conteúdo de outro bloco caiu dentro dela) ou em que mais de 20% dos tópicos, fora bibliografia, foram
    descartados. Saída: `finais_ok.txt` e `finais_retidos.txt`.
-7. `lote.py <sufixo> [max]`: gera os lotes gzip; envio e registro como nas outras bancas.
+7. `separar_cauda.py` (`FINAL=...`), antes da conferência final: separa a cauda de uma matéria de cargo que é conteúdo
+   específico colado nela e dá nome de matéria ao primeiro bloco sem título que é Português ou Matemática.
+8. `lote.py <sufixo> [max]`: gera os lotes gzip, sem os editais já enviados (`enviados_*.txt`); envio e registro como
+   nas outras bancas.
+
+Segunda passada da Vunesp (09/12/2026, noite): o leitor passou a reconhecer título de matéria numerado em minúsculas
+("2. Noções de Direito" com "2.1." abaixo) e a ler todos os anexos de conteúdo do edital (magistratura), saltando o
+cabeçalho de página "ANEXO II / CONTEÚDO PROGRAMÁTICO". 41 editais retidos foram rotulados de novo; 36 enviados a mais.
 
 Primeira carga (09/12/2026): Vunesp, 180 editais com anexo de conteúdo, 117 aprovados na primeira conferência e 89
 enviados depois da segunda; Consulplan, 6 com anexo e 4 enviados. Falta ler dois anexos de conteúdo no mesmo edital

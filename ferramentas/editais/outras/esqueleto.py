@@ -18,9 +18,16 @@ def secao(texto):
         elif re.match(r'^\s*ANEXO\s+[IVX\d]+\s*$', l.strip()) and i + 1 < len(linhas) and INICIO.match(linhas[i+1].strip()): ini = i + 1
     if ini is None:
         return F.secao(texto)
+    # edital com mais de um anexo de conteúdo (magistratura: Anexo I e Anexo II): começa no primeiro título de anexo em
+    # maiúsculas, solto, fora do índice (depois de 30% do texto), e segue pelos anexos de conteúdo seguintes
+    eh_cp = lambda l: (INICIO.match(l) and len(l) < 90) or (ANEXO_CP.match(l) and len(l) < 140)
+    reais = [i for i, l in enumerate(linhas) if eh_cp(l.strip()) and l.strip().upper() == l.strip() and not l.strip().endswith('.') and i > 0.3 * len(linhas)]
+    if reais and reais[0] < ini: ini = reais[0]
     fim = len(linhas)
     for i in range(ini + 1, len(linhas)):
-        if F.FIM.match(linhas[i].strip()): fim = i; break
+        prox = [x.strip() for x in linhas[i + 1:i + 5] if x.strip()][:2]
+        # "ANEXO II" seguido de "CONTEÚDO PROGRAMÁTICO" é cabeçalho de página (ou o anexo seguinte de conteúdo): não para
+        if F.FIM.match(linhas[i].strip()) and not eh_cp(linhas[i].strip()) and not any(eh_cp(x) for x in prox): fim = i; break
     return linhas[ini + 1:fim]
 
 def linhas_secao(texto):
@@ -34,6 +41,9 @@ def candidata(l, seg, ant=''):
     if not l or re.fullmatch(r'\d{1,3}', l): return False
     m = re.match(r'^(?:\d{1,2}(?:\.\d{1,2}){0,2}|[A-Z])[.)]?\s*([%s][%s ,/\-–&()]{3,120})(?::|$)' % (MAI, MAI), l) if re.match(r'^(?:\d|[A-Z][.)])', l) else None
     if m and re.search(r'[%s]{4}' % MAI, m.group(1)): return True      # "1. DIREITO PENAL: 1.1 ...", "A) LEGISLAÇÃO"
+    # "2. Noções de Direito" com "2.1. ..." na linha seguinte: título de matéria numerado em minúsculas (Polícia Civil SP)
+    m = re.match(r'^(\d{1,2})\.?\s+([%s][^.;:]{2,80}?)\.?$' % MAI, l)
+    if m and len(m.group(2).split()) <= 9 and re.match(r'^%s\.1\b' % m.group(1), seg or ''): return True
     if re.match(r'^\d', l): return False
     # linha curta depois de linha vazia, começando com maiúscula: costuma ser título (cargo, área ou disciplina)
     if not ant and len(l) <= 160 and re.match(r'^[%s(]' % MAI, l) and not re.search(r'[,;]$', l): return True

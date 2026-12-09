@@ -3,6 +3,10 @@ conferências (esq/<BANCA>/finais_ok.txt) em lotes gzip {arquivo_id: estrutura},
 import sys, os, json, gzip, hashlib
 BANCA = os.environ['BANCA']; FINAL = '/home/claude/editais/map/' + os.environ['FINAL'] + '/'
 ids = open(f'/home/claude/editais/novas/esq/{BANCA}/finais_ok.txt').read().split()
+# editais já enviados em lotes anteriores (enviados_*.txt) ficam de fora
+import glob as _g
+ja = {x for f in _g.glob(f'/home/claude/editais/novas/esq/{BANCA}/enviados_*.txt') for x in open(f).read().split()}
+ids = [i for i in ids if i not in ja]
 suf = sys.argv[1]; mx = int(sys.argv[2]) if len(sys.argv) > 2 else 100
 for k in range(0, len(ids), mx):
     parte = ids[k:k + mx]; nome = f'{BANCA}_{suf}_{k // mx + 1:02d}.json.gz'

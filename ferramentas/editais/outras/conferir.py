@@ -22,16 +22,18 @@ def perdido(i, rot):
     return fora / max(1, fora + dentro)
 
 def varios_trechos(i):
-    """o leitor fica com o último anexo de conteúdo; se há outro antes dele (outro número de anexo, ou o mesmo título
-    repetido longe do índice), parte do conteúdo ficou de fora"""
+    """o conteúdo programático aparece em mais de um trecho do edital e o leitor ficou só com parte dele: há um título de
+    anexo de conteúdo, solto e em maiúsculas, fora do índice, antes do trecho que o leitor pegou"""
     import esqueleto as E
-    ls = [l.strip() for l in open(f'/home/claude/editais/novas/texto/{BANCA}/{i}.txt', errors='replace').read().split('\n')]
-    ms = [k for k, l in enumerate(ls) if (E.INICIO.match(l) and len(l) < 90) or (E.ANEXO_CP.match(l) and len(l) < 140)]
-    if len(ms) < 2 or ms[-1] - ms[-2] <= 15: return False
-    a, b = ls[ms[-2]], ls[ms[-1]]
-    na, nb = (re.match(r'ANEXO\s+([IVXl\d]+)', x, re.I) for x in (a, b))
-    if na and nb and na.group(1).upper() != nb.group(1).upper() and a.upper() == a: return True
-    return a.upper() == a and not a.endswith('.') and ms[-2] > 0.3 * len(ls)      # título solto, em maiúsculas, fora do índice
+    t = open(f'/home/claude/editais/novas/texto/{BANCA}/{i}.txt', errors='replace').read()
+    ls = [l.strip() for l in t.split('\n')]
+    sec = E.secao(t) or []
+    eh_cp = lambda l: (E.INICIO.match(l) and len(l) < 90) or (E.ANEXO_CP.match(l) and len(l) < 140)
+    reais = [k for k, l in enumerate(ls) if eh_cp(l) and l.upper() == l and not l.endswith('.') and k > 0.3 * len(ls)]
+    if not reais or not sec: return False
+    # a linha de conteúdo logo depois do primeiro título real tem de estar no trecho lido
+    alvo = next((x for x in ls[reais[0] + 1:reais[0] + 8] if x and not eh_cp(x) and not E.F.FIM.match(x)), None)
+    return alvo is not None and alvo not in {x.strip() for x in sec}
 
 def conferir(i):
     (rot, extra), er = M.ler(i)
