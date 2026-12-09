@@ -8,11 +8,12 @@ use DizTudo\Infra\Db\Database;
 
 /**
  * Backups no Google Drive além dos PDFs (aprovados pelo Diego em 06/12/2026), disparados pela tarefa de manutenção:
- *   Banco (central e bases de questões, tabela por tabela em .csv.gz, mais as colunas de cada tabela):
- *     0h, 6h, 12h e 18h → Backups/Banco/6h/<00h|06h|12h|18h> (sobrescritas todo dia)
- *     2h                → Backups/Banco/Diarias/<data>   (guarda 7)
- *     segunda, 4h       → Backups/Banco/Semanais/<data>  (guarda 8)
- *     dia 1, 2h         → Backups/Banco/Mensais/<mês>    (guarda 12)
+ *   Banco (central e bases de questões, tabela por tabela em .csv.gz, mais as colunas de cada tabela): uma exportação por
+ *   dia, às 2h → Backups/Banco/Diarias/<data> (guarda 7). A mesma exportação também vai para Backups/Banco/Semanais/<data>
+ *   às segundas (guarda 8) e para Backups/Banco/Mensais/<mês> no dia 1 (guarda 12), sem ler o banco de novo.
+ *   Cada exportação lê o banco inteiro e conta na cota de transferência da Neon (5 GB por projeto por mês no plano gratuito):
+ *   as quatro cópias de 6 em 6 horas e as exportações separadas da semanal e da mensal estouraram a cota da central em
+ *   09/12/2026 e foram retiradas.
  *   Fontes: git bundle do repositório (todas as branches e o histórico), 3h, só quando mudou → Backups/Codigo/<data>.bundle
  *     (guarda 7 diárias, 8 semanais de segunda e 12 mensais do dia 1)
  *   config.php: cifrado com a chave pública (sodium sealed box), no dia 1 ou quando mudar → Backups/Config/<data>.php.cifrado (guarda 12)
@@ -22,7 +23,6 @@ final class BackupDadosService
 {
     private const LOTE = 1000;   // o neon_http limita o tamanho da resposta; 1000 linhas de acervo_arquivos ficam bem abaixo
     private const SEM_COLUNAS = ['acervo_arquivos' => ['texto', 'texto_gz']];
-    public const SLOTS = [0 => '00h', 6 => '06h', 12 => '12h', 18 => '18h'];
 
     /**
      * @param ClienteGoogleDrive|object $drive destino com enviar(caminho, corpo), listar(pasta) e lixeira(caminho)
@@ -34,19 +34,29 @@ final class BackupDadosService
 
     /**
      * O que está na hora de fazer, pela marca (arquivo JSON com a última data de cada tarefa).
-     * @return list<string> tarefas: 6h:00h… , diaria, semanal, mensal, codigo, config
+     * @return list<string> tarefas: diaria, codigo, config
      */
     public static function devidas(array $marca, \DateTimeImmutable $agora): array
     {
         $hoje = $agora->format('Y-m-d');
         $hora = (int)$agora->format('G');
         $r = [];
-        foreach (self::SLOTS as $h => $nome) if ($hora >= $h && $hora < $h + 6 && ($marca["6h:$nome"] ?? '') !== $hoje) $r[] = "6h:$nome";
         if ($hora >= 2 && ($marca['diaria'] ?? '') !== $hoje) $r[] = 'diaria';
-        if ($agora->format('N') === '1' && $hora >= 4 && ($marca['semanal'] ?? '') !== $hoje) $r[] = 'semanal';
-        if ($agora->format('j') === '1' && $hora >= 2 && ($marca['mensal'] ?? '') !== $hoje) $r[] = 'mensal';
         if ($hora >= 3 && ($marca['codigo'] ?? '') !== $hoje) $r[] = 'codigo';
         if ($hora >= 3 && ($marca['config'] ?? '') !== $hoje) $r[] = 'config';
+        return $r;
+    }
+
+    /**
+     * Pastas que recebem a exportação do dia: a diária e, na segunda e no dia 1, também a semanal e a mensal.
+     * @return array<string, array{pasta:string, reter:string, guarda:int}>
+     */
+    public static function destinosDoDia(\DateTimeImmutable $agora): array
+    {
+        $hoje = $agora->format('Y-m-d');
+        $r = ['diaria' => ['pasta' => "Backups/Banco/Diarias/$hoje", 'reter' => 'Backups/Banco/Diarias', 'guarda' => 7]];
+        if ($agora->format('N') === '1') $r['semanal'] = ['pasta' => "Backups/Banco/Semanais/$hoje", 'reter' => 'Backups/Banco/Semanais', 'guarda' => 8];
+        if ($agora->format('j') === '1') $r['mensal'] = ['pasta' => 'Backups/Banco/Mensais/' . $agora->format('Y-m'), 'reter' => 'Backups/Banco/Mensais', 'guarda' => 12];
         return $r;
     }
 
@@ -55,10 +65,13 @@ final class BackupDadosService
 
     /**
      * Exporta todas as bases para a pasta (substituindo o que houver nela). Um erro numa tabela não para as outras.
+     * Com mais de uma pasta, o banco é lido uma vez só e cada arquivo vai para todas.
+     * @param string|list<string> $pasta
      * @return array{tabelas:int, linhas:int, bytes:int, erros:array<string,string>}
      */
-    public function exportarBanco(string $pasta, string $chavePublicaB64 = ''): array
+    public function exportarBanco(string|array $pasta, string $chavePublicaB64 = ''): array
     {
+        $pastas = array_values((array)$pasta);
         $r = ['tabelas' => 0, 'linhas' => 0, 'bytes' => 0, 'erros' => [], 'puladas' => []];
         foreach ($this->bases as $id => $db) {
             $colunas = [];
@@ -78,9 +91,11 @@ final class BackupDadosService
                     $gz = (string)gzencode($csv, 6);
                     unset($csv);
                     if ($cifrar) $gz = sodium_crypto_box_seal($gz, (string)base64_decode($chavePublicaB64, true));
-                    $this->drive->enviar("{$this->raiz}/$pasta/$id/$tabela.csv.gz" . ($cifrar ? '.cifrado' : ''), $gz);
-                    // cópia aberta de antes da cifra (06/12): vai para a lixeira do Drive
-                    if ($cifrar) { try { $this->drive->lixeira("{$this->raiz}/$pasta/$id/$tabela.csv.gz"); } catch (\Throwable) {} }
+                    foreach ($pastas as $pasta) {
+                        $this->drive->enviar("{$this->raiz}/$pasta/$id/$tabela.csv.gz" . ($cifrar ? '.cifrado' : ''), $gz);
+                        // cópia aberta de antes da cifra (06/12): vai para a lixeira do Drive
+                        if ($cifrar) { try { $this->drive->lixeira("{$this->raiz}/$pasta/$id/$tabela.csv.gz"); } catch (\Throwable) {} }
+                    }
                     $r['tabelas']++;
                     $r['linhas'] += $linhas;
                     $r['bytes'] += strlen($gz);
@@ -88,7 +103,7 @@ final class BackupDadosService
                     $r['erros']["$id.$tabela"] = mb_substr($e->getMessage(), 0, 300);
                 }
             }
-            $this->drive->enviar("{$this->raiz}/$pasta/$id/_colunas.json", (string)json_encode($colunas, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            foreach ($pastas as $pasta) $this->drive->enviar("{$this->raiz}/$pasta/$id/_colunas.json", (string)json_encode($colunas, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
         }
         return $r;
     }

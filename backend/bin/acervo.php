@@ -248,11 +248,13 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
     };
     foreach (\DizTudo\Application\BackupDadosService::devidas($marca, $agora) as $t) {
         try {
-            if (str_starts_with($t, '6h:')) $r = $svc->exportarBanco('Backups/Banco/6h/' . substr($t, 3), $pub);
-            elseif ($t === 'diaria') { $r = $svc->exportarBanco("Backups/Banco/Diarias/$hoje", $pub); $r['apagadas'] = $svc->reter('Backups/Banco/Diarias', 7); }
-            elseif ($t === 'semanal') { $r = $svc->exportarBanco("Backups/Banco/Semanais/$hoje", $pub); $r['apagadas'] = $svc->reter('Backups/Banco/Semanais', 8); }
-            elseif ($t === 'mensal') { $r = $svc->exportarBanco('Backups/Banco/Mensais/' . $agora->format('Y-m'), $pub); $r['apagadas'] = $svc->reter('Backups/Banco/Mensais', 12); }
-            elseif ($t === 'codigo') {
+            if ($t === 'diaria') {   // uma leitura do banco por dia; na segunda e no dia 1 a mesma exportação vale de semanal e de mensal
+                $destinos = \DizTudo\Application\BackupDadosService::destinosDoDia($agora);
+                $r = $svc->exportarBanco(array_column($destinos, 'pasta'), $pub);
+                $r['destinos'] = array_keys($destinos);
+                $r['apagadas'] = 0;
+                foreach ($destinos as $d) $r['apagadas'] += $svc->reter($d['reter'], $d['guarda']);
+            } elseif ($t === 'codigo') {
                 $repo = (string)$config->get('backup_gdrive.repositorio', '');
                 if ($repo === '') { $casa = getenv('HOME') ?: dirname(__DIR__, 4); $achados = glob(rtrim($casa, '/') . '/repositories/*iz*udo*', GLOB_ONLYDIR) ?: []; $repo = $achados[0] ?? ''; }
                 if ($repo === '') { $r = ['erro' => 'repositório do cPanel não encontrado (backup_gdrive.repositorio)']; }
@@ -266,7 +268,7 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
             $marca[$t] = $hoje;
             @file_put_contents($arqMarca, json_encode($marca));
             $registrar($t, $r);
-            if (!str_starts_with($t, '6h:') || !empty($r['erro']) || !empty($r['erros'])) $log("backup $t: " . json_encode($r, JSON_UNESCAPED_UNICODE));
+            $log("backup $t: " . json_encode($r, JSON_UNESCAPED_UNICODE));
         } catch (\Throwable $e) {
             $registrar($t, ['erro' => mb_substr($e->getMessage(), 0, 500)]);
             $log("backup $t: " . $e->getMessage());

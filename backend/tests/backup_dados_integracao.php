@@ -16,10 +16,13 @@ $sp = new DateTimeZone('America/Sao_Paulo');
 
 // agenda
 $seg = new DateTimeImmutable('2026-12-07 04:30', $sp);   // segunda
-$ok(B::devidas([], $seg) === ['6h:00h', 'diaria', 'semanal', 'codigo', 'config'], 'segunda 4h30: 00h, diária, semanal, código, config', json_encode(B::devidas([], $seg)));
-$ok(B::devidas(['6h:00h' => '2026-12-07', 'diaria' => '2026-12-07', 'semanal' => '2026-12-07', 'codigo' => '2026-12-07', 'config' => '2026-12-07'], $seg) === [], 'nada repete no mesmo dia');
-$ok(B::devidas([], new DateTimeImmutable('2027-01-01 13:00', $sp)) === ['6h:12h', 'diaria', 'mensal', 'codigo', 'config'], 'dia 1, 13h: 12h, diária, mensal');
-$ok(B::devidas([], new DateTimeImmutable('2026-12-08 01:00', $sp)) === ['6h:00h'], 'madrugada: só o de 0h');
+$ok(B::devidas([], $seg) === ['diaria', 'codigo', 'config'], 'segunda 4h30: uma exportação do banco (a diária), código, config', json_encode(B::devidas([], $seg)));
+$ok(B::devidas(['diaria' => '2026-12-07', 'codigo' => '2026-12-07', 'config' => '2026-12-07'], $seg) === [], 'nada repete no mesmo dia');
+$ok(B::devidas([], new DateTimeImmutable('2027-01-01 13:00', $sp)) === ['diaria', 'codigo', 'config'], 'dia 1, 13h: a diária, sem exportação mensal separada');
+$ok(B::devidas([], new DateTimeImmutable('2026-12-08 01:00', $sp)) === [] && B::devidas([], new DateTimeImmutable('2026-12-08 19:00', $sp)) === ['diaria', 'codigo', 'config'], 'sem cópias de 6 em 6 horas: nada antes das 2h, uma só depois');
+$ok(array_column(B::destinosDoDia($seg), 'pasta') === ['Backups/Banco/Diarias/2026-12-07', 'Backups/Banco/Semanais/2026-12-07']
+    && array_keys(B::destinosDoDia(new DateTimeImmutable('2027-02-01 03:00', $sp))) === ['diaria', 'semanal', 'mensal']
+    && array_keys(B::destinosDoDia(new DateTimeImmutable('2026-12-09 03:00', $sp))) === ['diaria'], 'a exportação do dia também vale de semanal (segunda) e de mensal (dia 1)');
 
 // snapshot do Neon às 15h, validade até 14h59 do dia seguinte
 $chamadas = [];
@@ -67,6 +70,11 @@ $linhas = explode("\n", trim($csv));
 $ok($linhas[0] === 'id,nome,ativo,extra' && count($linhas) === 12002, 'texto fica de fora; cabeçalho e todas as linhas', $linhas[0]);
 $ok(in_array($linhas[2], ['2,"arq 2, ""x""",t,"{""a"": 1}"', '2,"arq 2, ""x""",1,"{""a"": 1}"'], true),'CSV com aspas, booleano e json', $linhas[2]);
 $ok(isset($drive->arquivos['DizTudo/Backups/Banco/6h/00h/central/_colunas.json']), 'colunas de cada tabela');
+$r2 = $svc->exportarBanco(['Backups/Banco/Diarias/2026-12-07', 'Backups/Banco/Semanais/2026-12-07'], $kExp['publica']);
+$ok($r2['tabelas'] === 3 && $r2['linhas'] === 12002 && isset($drive->arquivos['DizTudo/Backups/Banco/Semanais/2026-12-07/central/_colunas.json'])
+    && $drive->arquivos['DizTudo/Backups/Banco/Diarias/2026-12-07/central/acervo_arquivos.csv.gz'] === $drive->arquivos['DizTudo/Backups/Banco/Semanais/2026-12-07/central/acervo_arquivos.csv.gz'],
+    'uma leitura do banco, duas pastas de destino', json_encode($r2));
+foreach (array_keys($drive->arquivos) as $k) if (str_contains($k, '/2026-12-07/')) unset($drive->arquivos[$k]);
 
 // retenção
 foreach (['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07'] as $d) $drive->enviar("DizTudo/Backups/Banco/Diarias/$d/central/t.csv.gz", 'x');
