@@ -26,11 +26,11 @@ final class BackupRepository
         $marcas = implode(',', array_fill(0, count($bancas), '?'));
         return $this->db->query(
             "with ev as (
-                select banca, codigo, ano, nome,
+                select banca, codigo, ano, nome, organizadora,
                        count(*) over (partition by banca, ano, lower(coalesce(nome, codigo))) > 1 as repetido
                   from diztudo.acervo_eventos
              )
-             select a.id, a.banca, d.banca as banca_deposito, a.tipo, a.evento, a.nome_arquivo, d.objeto, d.deposito, d.bytes, ev.ano, ev.nome, ev.repetido
+             select a.id, a.banca, d.banca as banca_deposito, a.tipo, a.evento, a.nome_arquivo, d.objeto, d.deposito, d.bytes, ev.ano, ev.nome, ev.repetido, ev.organizadora
                from diztudo.acervo_arquivos a
                join diztudo.documentos d on d.id = a.documento_id
                join ev on ev.banca = a.banca and ev.codigo = a.evento
@@ -64,6 +64,26 @@ final class BackupRepository
               where b.destino = ? and b.situacao = 'ok' and a.categoria <> 'edital'
                 and b.caminho !~ '/(Provas|Gabaritos|Outros)/[^/]+$'
               order by a.id limit " . max(1, $n),
+            [$destino]
+        );
+    }
+
+    /** Cópias de concursos com organizadora diferente da banca do acervo (para irem à pasta da organizadora). */
+    public function comOrganizadora(string $destino): array
+    {
+        return $this->db->query(
+            "with ev as (
+                select banca, codigo, ano, nome, organizadora,
+                       count(*) over (partition by banca, ano, lower(coalesce(nome, codigo))) > 1 as repetido
+                  from diztudo.acervo_eventos
+             )
+             select a.id, a.banca, a.tipo, a.evento, a.nome_arquivo, d.objeto, ev.ano, ev.nome, ev.repetido, ev.organizadora, b.caminho
+               from diztudo.acervo_backups b
+               join diztudo.acervo_arquivos a on a.id = b.arquivo_id
+               left join diztudo.documentos d on d.id = a.documento_id
+               join ev on ev.banca = a.banca and ev.codigo = a.evento
+              where b.destino = ? and b.situacao = 'ok' and ev.organizadora is not null and ev.organizadora <> a.banca
+              order by a.id",
             [$destino]
         );
     }

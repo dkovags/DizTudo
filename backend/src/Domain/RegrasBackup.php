@@ -26,7 +26,7 @@ final class RegrasBackup
     public static function caminho(string $raiz, array $a): string
     {
         $grupo = RegrasAcervo::categoria($a['tipo']) === 'edital' ? 'Editais' : 'Provas e Gabaritos';
-        $banca = self::NOMES[$a['banca']] ?? ucfirst($a['banca']);
+        $banca = self::pastaBanca($a);
         $nome = trim((string)($a['nome'] ?? '')) ?: $a['evento'];
         $ano = (int)($a['ano'] ?? 0);
         $pasta = ($ano > 0 ? "$ano - " : 'Sem ano - ') . self::limpar($nome, 110);
@@ -34,6 +34,17 @@ final class RegrasBackup
         $arquivo = trim((string)($a['nome_arquivo'] ?? '')) ?: basename($a['objeto']);
         $sub = self::SUBPASTAS[RegrasAcervo::categoria($a['tipo'])] ?? null;   // provas e gabaritos separados dentro do concurso
         return rtrim($raiz, '/') . "/$grupo/$banca/$pasta/" . ($sub ? "$sub/" : '') . self::nomeArquivo($arquivo);
+    }
+
+    /** Pasta de banca para os concursos que a banca do acervo só publicou: os de outra organizadora vão para a pasta dela,
+     * se for uma das bancas do DizTudo, ou para "Outras bancas" (pedido do Diego, 09/12/2026). */
+    public const OUTRAS = 'Outras bancas';
+
+    public static function pastaBanca(array $a): string
+    {
+        $org = trim((string)($a['organizadora'] ?? ''));
+        if ($org !== '' && $org !== $a['banca']) return self::NOMES[$org] ?? self::OUTRAS;
+        return self::NOMES[$a['banca']] ?? ucfirst($a['banca']);
     }
 
     /**

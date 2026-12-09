@@ -222,6 +222,34 @@ final class BackupService
         return $r;
     }
 
+    /**
+     * Leva para a pasta da organizadora (ou "Outras bancas") as cópias de concursos que a banca do acervo só publicou.
+     * São poucos (organizadora gravada à mão); cópias já no lugar ficam como estão.
+     * @return array{movidos:int, reenviar:int}
+     */
+    public function moverPorOrganizadora(DestinoBackup $destino, string $raiz, callable $log): array
+    {
+        $r = ['movidos' => 0, 'reenviar' => 0];
+        foreach ($this->repo->comOrganizadora($destino->nome()) as $a) {
+            $id = (string)$a['id'];
+            $de = (string)$a['caminho'];
+            $para = RegrasBackup::caminho($raiz, $a);
+            if (str_contains(basename($de), " [$id]")) $para = RegrasBackup::comId($para, $id);
+            if (mb_strtolower($para) === mb_strtolower($de)) continue;
+            if ($this->repo->caminhoOcupado($destino->nome(), $para, $id)) $para = RegrasBackup::comId($para, $id);
+            try {
+                if ($destino->mover($de, $para)) { $this->repo->atualizarCaminho($id, $destino->nome(), $para); $r['movidos']++; }
+                else { $this->repo->esquecer($id, $destino->nome()); $r['reenviar']++; }
+            } catch (ErroBackup $e) {
+                $log("backup {$destino->nome()}: não moveu o arquivo $id para a pasta da organizadora: " . $e->getMessage());
+                if ($e->parar) break;
+                $this->repo->esquecer($id, $destino->nome());
+                $r['reenviar']++;
+            }
+        }
+        return $r;
+    }
+
     private function falhou(DestinoBackup $destino, string $id, string $caminho, string $erro, callable $log, array &$r): void
     {
         $this->repo->registrarFalha($id, $destino->nome(), $caminho, $erro);

@@ -386,6 +386,10 @@ $backup = function (int $segundos) use ($config, $db, $armazenamentos, $log, $tr
             $res['conferencia'] = ['erro' => $e->getMessage()];
             $log('conferência do Drive falhou: ' . $e->getMessage());
         }
+        try {
+            $mo = $servicoB->moverPorOrganizadora($gdrive, $pastaG, $log);
+            if ($mo['movidos'] || $mo['reenviar']) $log('backup gdrive, pasta da organizadora: ' . json_encode($mo));
+        } catch (\Throwable $e) { $log('backup gdrive, pasta da organizadora: ' . $e->getMessage()); }
         $rg = $servicoB->executar($gdrive, $armazenamentos, $pastaG, max(60, $fatia - (time() - $inicio)), $log, $paraleloG);
         if ($rg['enviados'] || $rg['falhas'] || $rg['parou']) $log('backup gdrive: ' . json_encode($rg, JSON_UNESCAPED_UNICODE));
         $res['gdrive'] = $rg;
@@ -830,6 +834,10 @@ switch ($cmd) {
         [$travaB, $motivo] = $travaEnvio();
         if (!$travaB) { $pulada((string)$motivo); break; }
         $repoB = new BackupRepository($db);
+        try {   // concursos de outra organizadora: pasta da organizadora ou "Outras bancas" (09/12/2026)
+            $mo = (new BackupService($repoB))->moverPorOrganizadora($gdrive->comTrava(), (string)$config->get('backup_gdrive.pasta', 'DizTudo'), $log);
+            if ($mo['movidos'] || $mo['reenviar']) $log('carga do Drive, pasta da organizadora: ' . json_encode($mo));
+        } catch (\Throwable $e) { $log('carga do Drive, pasta da organizadora: ' . $e->getMessage()); }
         $rg = (new BackupService($repoB))->executar($gdrive->comTrava(), $armazenamentos, (string)$config->get('backup_gdrive.pasta', 'DizTudo'),
             (int)($argv[2] ?? CARGA_SEGUNDOS), $log, max(1, (int)$config->get('backup_gdrive.paralelo', 6)));
         flock($travaB, LOCK_UN);
