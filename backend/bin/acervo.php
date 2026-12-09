@@ -783,6 +783,20 @@ switch ($cmd) {
             'log_backup' => $cauda($raizD . '/acervo_backup.log'),
             'log_disparo' => $cauda($raizD . '/acervo_disparo.log', 20),
         ];
+        // segunda rodada (09/12): processos do acervo, travas em /tmp, crontab e os logs mais recentes da pasta e da home
+        $ps = []; @exec('ps -eo pid=,etimes=,args= 2>/dev/null', $ps);
+        $diag['processos'] = array_values(array_map(fn($l) => mb_substr(trim($l), 0, 200), array_filter($ps, fn($l) => str_contains($l, 'acervo.php'))));
+        $diag['travas'] = [];
+        foreach (glob(sys_get_temp_dir() . '/diztudo_*.lock') ?: [] as $f) {
+            $h = @fopen($f, 'c+'); $livre = $h && flock($h, LOCK_EX | LOCK_NB); if ($h) { if ($livre) flock($h, LOCK_UN); fclose($h); }
+            $diag['travas'][basename($f)] = ['mtime' => date('c', (int)filemtime($f)), 'livre' => $livre];
+        }
+        $ct = []; @exec('crontab -l 2>&1', $ct);
+        $diag['crontab'] = array_map(fn($l) => mb_substr(preg_replace('~(token|key|senha|password|secret)[=:\s]*\S+~i', '$1=***', $l), 0, 250), $ct);
+        $logs = array_merge(glob($raizD . '/*.log') ?: [], glob(dirname($raizD, 3) . '/*.log') ?: []);
+        usort($logs, fn($a, $b) => filemtime($b) <=> filemtime($a));
+        $diag['logs_recentes'] = [];
+        foreach (array_slice($logs, 0, 8) as $f) $diag['logs_recentes'][$f] = ['mtime' => date('c', (int)filemtime($f)), 'fim' => $cauda($f, 12)];
         $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values ('diag_drive', 'ok', ?::jsonb)",
             [json_encode($diag, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)]);
         $log('diag-drive gravado');
