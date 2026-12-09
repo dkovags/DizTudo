@@ -16,8 +16,18 @@ def secao(texto):
         elif ANEXO_CP.match(l.strip()) and len(l.strip()) < 140: ini = i      # "ANEXO III – CONTEÚDOS PROGRAMÁTICOS (conforme ...)"
         elif re.match(r'^\s*ANEXO\s+[IVXl\d]+\s*$', l) and any(re.search(r'CONTE[ÚU]DO|PROGRAM[ÁA]TIC', x, re.I) and len(x.strip()) < 140 for x in linhas[i+1:i+3]): ini = i + 1
         elif re.match(r'^\s*ANEXO\s+[IVX\d]+\s*$', l.strip()) and i + 1 < len(linhas) and INICIO.match(linhas[i+1].strip()): ini = i + 1
+    numerado = None
+    if ini is None:
+        # Quadrix, Cebraspe e afins: item numerado do edital "18 DOS OBJETOS DE AVALIAÇÃO (HABILIDADES E CONHECIMENTOS)",
+        # que termina no item seguinte ("19 DAS DISPOSIÇÕES FINAIS")
+        for i, l in enumerate(linhas):
+            m = re.match(r'^\s*(\d{1,2})\.?\s+D[OA]S?\s+(OBJETOS\s+DE\s+AVALIA|CONTE[ÚU]DOS?\s+PROGRAM)', l.strip())
+            if m and len(l.strip()) < 120: ini, numerado = i, int(m.group(1))
     if ini is None:
         return F.secao(texto)
+    if numerado is not None:
+        fim = next((i for i in range(ini + 1, len(linhas)) if re.match(r'^\s*%d\.?\s+[%s]{3}' % (numerado + 1, MAI), linhas[i]) or F.FIM.match(linhas[i].strip())), len(linhas))
+        return linhas[ini + 1:fim]
     # edital com mais de um anexo de conteúdo (magistratura: Anexo I e Anexo II): começa no primeiro título de anexo em
     # maiúsculas, solto, fora do índice (depois de 30% do texto), e segue pelos anexos de conteúdo seguintes
     eh_cp = lambda l: (INICIO.match(l) and len(l) < 90) or (ANEXO_CP.match(l) and len(l) < 140)
@@ -39,7 +49,7 @@ def linhas_secao(texto):
 
 def candidata(l, seg, ant=''):
     if not l or re.fullmatch(r'\d{1,3}', l): return False
-    m = re.match(r'^(?:\d{1,2}(?:\.\d{1,2}){0,2}|[A-Z])[.)]?\s*([%s][%s ,/\-–&()]{3,120})(?::|$)' % (MAI, MAI), l) if re.match(r'^(?:\d|[A-Z][.)])', l) else None
+    m = re.match(r'^(?:\d{1,2}(?:\.\d{1,2}){0,4}|[A-Z])[.)]?\s*([%s][%s ,/\-–&()]{3,120})(?::|$)' % (MAI, MAI), l) if re.match(r'^(?:\d|[A-Z][.)])', l) else None
     if m and re.search(r'[%s]{4}' % MAI, m.group(1)): return True      # "1. DIREITO PENAL: 1.1 ...", "A) LEGISLAÇÃO"
     # "2. Noções de Direito" com "2.1. ..." na linha seguinte: título de matéria numerado em minúsculas (Polícia Civil SP)
     m = re.match(r'^(\d{1,2})\.?\s+([%s][^.;:]{2,80}?)\.?$' % MAI, l)

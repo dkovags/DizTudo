@@ -75,9 +75,9 @@ def montar(i):
             atual = [atual[0], nome_bloco(l), m.group(1) if m else '', True]; discs.append(atual); continue
         if r == 'D':
             m = re.match(r'^([^:]{3,200}?)(?::\s*|\.\s+|\s[–-]\s+)(.*)$', l)      # "Matéria: ...", "Matéria. ...", "Matéria – ..." 
-            ok = m and len(m.group(1)) <= 120 and re.match(r'^(?:\d{1,2}[.)]\s*|[A-Z][.)]\s*)?[%s]' % R.MAI, m.group(1)) and len(m.group(1).split()) <= 14
+            ok = m and len(m.group(1)) <= 120 and re.match(r'^(?:\d{1,2}(?:\.\d{1,2}){0,4}[.)]?\s+|\d{1,2}[.)]\s*|[A-Z][.)]\s*)?[%s]' % R.MAI, m.group(1)) and len(m.group(1).split()) <= 14
             nome, resto = (m.group(1), m.group(2)) if ok else (l, '')
-            nome = re.sub(r'^(?:\d{1,2}|[A-Z])[.)]\s*', '', nome.strip())
+            nome = re.sub(r'^(?:\d{1,2}(?:\.\d{1,2}){1,4}[.)]?\s+|\d{1,2}[.)]\s*|[A-Z][.)]\s*)', '', nome.strip())
             nome = re.sub(r'^[IVX]{1,4}\s*[-–.)]?\s+(?=[%s])' % R.MAI, '', nome)      # "IV Direito Penal", "I - DIREITO PENAL" 
             nome = re.sub(r'\s*\((?:[^()]*\b(?:PARA|EXCETO|SOMENTE|APENAS|COMUM|TODAS?|TODOS?)\b[^()]*)\)', '', nome, flags=re.I)
             nome = re.sub(r'^\(([^()]{3,})\)$', r'\1', nome.strip(' .:'))      # "(Direito Notarial e Registral)"
