@@ -13,7 +13,7 @@ final class SnapshotNeon
 {
     /** projeto => branch principal (o central e as seis bases de questões) */
     public const PROJETOS = [
-        'steep-truth-72186824' => 'br-wispy-heart-b6yy8o65',       // diztudo (central)
+        'lively-cherry-46934510' => 'br-winter-bar-b60xwh5c',      // diztudo-central (desde 09/12/2026; o antigo, steep-truth, foi suspenso por cota)
         'crimson-mud-97915994' => 'br-lively-silence-b629o84k',    // cebraspe
         'small-sun-21191105' => 'br-royal-unit-b6qicfoi',          // cebraspe_antigas
         'crimson-fog-89427472' => 'br-empty-recipe-b6rnv8sx',      // fcc

@@ -61,6 +61,8 @@ jobs:
           php -l backend/config/config.php > /dev/null
           # credenciais dos armazenamentos (config/armazenamentos.php do servidor), depois do registro único (migração 023)
           if [ -n "$DIZTUDO_ARMAZENAMENTOS" ]; then printf '%s' "$DIZTUDO_ARMAZENAMENTOS" > backend/config/armazenamentos.php; php -l backend/config/armazenamentos.php > /dev/null; fi
+          # central nova (09/12/2026): a conexão vem da API do Neon na hora, sem precisar trocar o segredo (só a saída, sem a conexão)
+          php backend/bin/trocar-central.php backend/config/config.php lively-cherry-46934510 br-winter-bar-b60xwh5c | grep -v postgresql || true
       - name: Processar a fila de ${{ matrix.banca }}
         id: operario
         env:

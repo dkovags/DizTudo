@@ -190,6 +190,7 @@ $db = App::conectar($config);
 // o cron só continua a restauração de onde parou. Só um processo por vez (trava em arquivo).
 $restauracao = new \DizTudo\Application\RestauracaoService($db, BackupService::gdrive($config, __DIR__ . '/../config') ?? new \stdClass(),
     __DIR__ . '/../migrations/restauracao');
+if ($cmd === 'operario' && $restauracao->pendente()) { $log('restauração da central em andamento: operário parado nesta rodada'); exit(0); }
 if ($cmd === 'restaurar' || $restauracao->pendente()) {
     $trava = fopen(__DIR__ . '/../restauracao.lock', 'c');
     if (!$trava || !flock($trava, LOCK_EX | LOCK_NB)) { $log('restauração: outro processo já está rodando'); exit(0); }

@@ -9,6 +9,23 @@ deployment:
     - /bin/cp backend/.htaccess $DEPLOYPATH
     - /bin/cp backend/config/config.example.php ${DEPLOYPATH}config/
     - /bin/sh -c "echo $(git rev-parse --short HEAD) $(date '+%F %T') > ${DEPLOYPATH}versao.txt"
+    # Central nova (09/12/2026, autorizada pelo Diego): troca o db.url do config.php pelo projeto Neon novo (conexão pela API
+    # do Neon, com cópia config.php.antes-central) e começa a restauração em segundo plano; o cron continua de onde parar.
+    # Uma vez só. Resultado no log privado e na tabela public.restauracao da base nova.
+    - >-
+      /bin/sh -c '
+      cd /home/kovagsco/public_html/api/diztudo || exit 1;
+      php_cli=$(command -v php) || exit 1;
+      umask 077;
+      base=/home/kovagsco/trocar-central;
+      if [ -d "$base-concluido" ]; then exit 0; fi;
+      { echo "--- $(date "+%F %T")";
+      "$php_cli" bin/trocar-central.php /home/kovagsco/public_html/api/diztudo/config/config.php lively-cherry-46934510 br-winter-bar-b60xwh5c;
+      codigo=$?;
+      echo "Código de saída: $codigo";
+      if [ "$codigo" -eq 0 ]; then /bin/mkdir -p "$base-concluido";
+        setsid nohup "$php_cli" bin/acervo.php restaurar 1500 >> /home/kovagsco/restauracao.log 2>&1 < /dev/null & fi;
+      } >> /home/kovagsco/trocar-central.log 2>&1'
     # Piloto autorizado do caderno 74687 (PD0021). Roda a cada deploy até dar certo, no máximo 5 tentativas no total;
     # cada tentativa acrescenta ao log privado a resposta detalhada da IA (HTTP, cota estourada, espera pedida).
     # Depois do sucesso, o marcador "concluido" impede repetição. Retirar esta etapa quando o piloto for conferido.
