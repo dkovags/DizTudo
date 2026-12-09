@@ -83,6 +83,15 @@ if ($cmd === 'decifrar-config') {   // php bin/acervo.php decifrar-config <arqui
     echo \DizTudo\Application\BackupDadosService::decifrar((string)file_get_contents($arq), trim((string)fgets(STDIN)));
     exit(0);
 }
+if ($cmd === 'backup-desmarcar') {   // sem trava nem banco: tira a marca do dia de uma tarefa de backup (roda de novo na manutenção)
+    $arq = __DIR__ . '/../backup_dados.json';
+    $m = json_decode((string)@file_get_contents($arq), true) ?: [];
+    $t = (string)($argv[2] ?? '');
+    $log("backup-desmarcar $t: " . ($m[$t] ?? 'sem marca'));
+    unset($m[$t]);
+    file_put_contents($arq, json_encode($m));
+    exit(0);
+}
 if ($cmd === 'pdftotext') {   // sem trava nem banco: instala o pdftotext do Xpdf (se faltar) e mostra o extrator em uso
     $log('pdftotext: ' . json_encode(\DizTudo\Infra\Pdf\InstaladorPdftotext::padrao()->garantir(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     $log('extrator: ' . ExtratorPdf::doServidor()->descricao());
