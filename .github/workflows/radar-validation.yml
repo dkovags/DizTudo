@@ -18,8 +18,16 @@ jobs:
       - run: python -m unittest discover -s backend/tests -p test_radar_mgi.py
       - run: |
           php -l backend/bin/radar-mgi.php
+          php -l backend/bin/radar-nacional-importar.php
+          php -l backend/bin/radar.php
+          php -l backend/src/Application/ColetaRadar.php
           php -l backend/bin/radar-inlabs.php
           php -l backend/src/Controller/RadarController.php
           php -l backend/src/Infra/Radar/Inlabs.php
 
+      - name: Verificar referências legadas nos componentes ativos
+        run: |
+          if grep -En 'diztudo\.radar_' backend/bin/radar*.php backend/src/Application/ColetaRadar.php backend/src/Controller/RadarController.php; then
+            echo 'Referência ao schema legado no código ativo'; exit 1
+          fi
       - run: node --input-type=module --check < js/ui/radar.js

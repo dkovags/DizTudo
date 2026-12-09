@@ -1,4 +1,13 @@
-# Radar DizTudo — MVP experimental
+# Radar DizTudo — validação no projeto central
+
+## Configuração vigente — 09/12/2026 (PD0026)
+- Destino exclusivo de teste: Neon `diztudo-central` (`lively-cherry-46934510`), branch `radar-validacao` (`br-sparkling-block-b6rtead8`), banco `neondb`, schema `radar`.
+- Instalação: aplicar somente `004_schema_central.sql` como dono, com papel `diztudo_api` existente. As migrações 001–003 abaixo são históricas; não aplicá-las na nova base. A 004 é independente, repetível e não move nem apaga tabelas antigas. Não executar em main/produção sem homologação.
+- As consultas dos coletores e API usam `radar.*`; a rota HTTP permanece `/radar`. Chaves MGI compatíveis com a reconstrução: ano explícito da aba + hash de órgão/ato, versão por SHA da planilha e identidade. Não somar vagas de atos/versões repetidas.
+- Reconstrução inicial: 73 certames, 84 atos, 190 cargos, 157 referências; 8 originais em staging (1.075.263 bytes), hashes válidos e nenhum documento armazenado órfão. Contagens são referência, não reconciliação individual. Referências de portais vindas de lotes e histórico requerem revalidação; autorizações antigas não significam concursos abertos.
+- Pendente: conciliar lacunas, confirmar referências oficiais, testar API autenticada e interface, configurar armazenamento definitivo e integrar conteúdo programático à taxonomia. Não ativar cron da aplicação nem promover dados até homologação. A automação de pesquisa usa exclusivamente a branch de validação.
+
+## Histórico do MVP e instruções anteriores (não aplicar à nova base sem adaptação)
 
 Branch separada; não publicar sem validação. Nenhuma IA é chamada.
 
