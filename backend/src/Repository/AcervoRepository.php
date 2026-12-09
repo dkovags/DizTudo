@@ -58,6 +58,13 @@ final class AcervoRepository
      * Grava o concurso e seus arquivos de uma vez. Arquivos novos entram nas filas conforme o tipo (PDF a guardar, texto a
      * extrair); arquivos já extraídos não mudam de descrição.
      */
+    /** id numérico do evento na banca (cabe em integer), ou null */
+    public static function idEvento(mixed $id): ?int
+    {
+        $t = trim((string)$id);
+        return ($t !== '' && ctype_digit($t) && strlen($t) <= 9) ? (int)$t : null;
+    }
+
     public function gravarEvento(array $evento, array $arquivos, string $banca = 'cebraspe'): void
     {
         $this->db->execute(
@@ -65,7 +72,9 @@ final class AcervoRepository
              values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, now())
              on conflict (banca, codigo) do update set id_evento = excluded.id_evento, nome = excluded.nome,
                nome_abreviado = excluded.nome_abreviado, ano = excluded.ano, fase = excluded.fase, cargos = excluded.cargos, atualizado_em = now()",
-            [$banca, $evento['codigo'], $evento['id_evento'], $evento['nome'], $evento['nome_abreviado'], $evento['ano'], $evento['fase'],
+            // id_evento é inteiro no banco; o site da FCC usa ids com letras ("trt2r124"): esses ficam só no código do
+            // evento ("portal-trt2r124"), e o id, nulo. Antes o insert falhava e o concurso não entrava (09/12/2026)
+            [$banca, $evento['codigo'], self::idEvento($evento['id_evento'] ?? null), $evento['nome'], $evento['nome_abreviado'], $evento['ano'], $evento['fase'],
                 Json::codificar($evento['cargos'])]);
         if (!$arquivos) return;
         $json = Json::codificar($arquivos);
