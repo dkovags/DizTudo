@@ -75,6 +75,14 @@ final class BackupService
             $caminhos = [];
             foreach ($lote as $a) $caminhos[(string)$a['id']] = RegrasBackup::caminho($raiz, $a);
             foreach ($this->repo->caminhosOcupados($nome, $caminhos) as $id => $_) $caminhos[$id] = RegrasBackup::comId($caminhos[$id], (string)$id);
+            // dois arquivos do mesmo lote com o mesmo caminho (maiúsculas e minúsculas contam igual, como no índice
+            // acervo_backups_caminho): o segundo leva o id. Sem isso o registro do lote quebrava no índice único e a carga
+            // morria sem gravar nada, repetindo o mesmo lote a cada rodada (09/12/2026)
+            $vistos = [];
+            foreach ($caminhos as $id => $c) {
+                if (isset($vistos[mb_strtolower($c)])) $caminhos[$id] = $c = RegrasBackup::comId($c, (string)$id);
+                $vistos[mb_strtolower($c)] = true;
+            }
             // leitura em paralelo, por depósito
             $porDeposito = [];
             $conteudo = [];
