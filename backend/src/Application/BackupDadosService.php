@@ -135,6 +135,13 @@ final class BackupDadosService
         return $nomes ? "Backups/Banco/Semanais/{$nomes[0]}" : null;
     }
 
+    /** A completa em $base tem os MD5 dos blocos da central (as anteriores a 09/12/2026 não têm)? */
+    public function temBlocos(string $base): bool
+    {
+        try { return is_array(json_decode($this->drive->baixar("{$this->raiz}/$base/central/_blocos.json"), true)); }
+        catch (\Throwable) { return false; }
+    }
+
     /**
      * Diferencial em relação à completa em $base (ver o comentário da classe). Bases sem _blocos.json na completa
      * (anteriores ao diferencial) ficam de fora, com aviso.

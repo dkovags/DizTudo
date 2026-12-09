@@ -88,7 +88,8 @@ $svcD->exportarBanco('Backups/Banco/Semanais/2026-12-07', $kExp['publica']);
 $man = json_decode($drive->arquivos['DizTudo/Backups/Banco/Semanais/2026-12-07/central/_blocos.json'], true);
 $ok($man['acervo_arquivos']['modo'] === 'faixa' && count($man['acervo_arquivos']['blocos']) === 13 && $man['pares']['modo'] === 'hash' && $man['pares']['n'] === 3
     && $man['semchave']['modo'] === 'inteira', 'completa grava os MD5 dos blocos (faixa, hash, inteira)', json_encode(array_map(fn($t) => [$t['modo'], $t['n'], count($t['blocos'])], $man)));
-$ok($svcD->ultimaCompleta() === 'Backups/Banco/Semanais/2026-12-07', 'base: a última semanal');
+$ok($svcD->ultimaCompleta() === 'Backups/Banco/Semanais/2026-12-07' && $svcD->temBlocos('Backups/Banco/Semanais/2026-12-07')
+    && !$svcD->temBlocos('Backups/Banco/Semanais/2026-11-30'), 'base: a última semanal, com os blocos');
 $d0 = $svcD->exportarDiferencial('Backups/Banco/Diferenciais/2026-12-08', 'Backups/Banco/Semanais/2026-12-07', $kExp['publica']);
 $ok($d0['tabelas'] === 0 && $d0['iguais'] === 5 && $d0['erros'] === [], 'sem mudança: diferencial vazio', json_encode($d0));
 $db->execute("update diztudo.acervo_arquivos set nome = 'mudou' where id = 5500");

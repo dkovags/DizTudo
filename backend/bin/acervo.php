@@ -287,8 +287,11 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
                 foreach ($destinos as $d) $r['apagadas'] += $svc->reter($d['reter'], $d['guarda']);
             } elseif ($t === 'diferencial') {   // nos outros dias: só os blocos que mudaram desde a última semanal
                 $base = $svc->ultimaCompleta();
-                if ($base === null) $r = ['erro' => 'sem exportação semanal para servir de base'];
-                else {
+                if ($base === null || !$svc->temBlocos($base)) {   // sem base com os blocos: uma completa agora vira a base (09/12/2026)
+                    $r = $svc->exportarBanco("Backups/Banco/Semanais/$hoje", $pub);
+                    $r['base_nova'] = "Backups/Banco/Semanais/$hoje";
+                    $r['apagadas'] = $svc->reter('Backups/Banco/Semanais', 8);
+                } else {
                     $r = $svc->exportarDiferencial("Backups/Banco/Diferenciais/$hoje", $base, $pub);
                     $r['apagadas'] = $svc->reter('Backups/Banco/Diferenciais', 7);
                 }
