@@ -8,9 +8,10 @@ use DizTudo\Infra\Db\Database;
 
 /**
  * Backups no Google Drive além dos PDFs (aprovados pelo Diego em 06/12/2026), disparados pela tarefa de manutenção:
- *   Banco (central e bases de questões, tabela por tabela em .csv.gz, mais as colunas de cada tabela): uma exportação por
- *   dia, às 2h → Backups/Banco/Diarias/<data> (guarda 7). A mesma exportação também vai para Backups/Banco/Semanais/<data>
- *   às segundas (guarda 8) e para Backups/Banco/Mensais/<mês> no dia 1 (guarda 12), sem ler o banco de novo.
+ *   Banco (central e bases de questões, tabela por tabela em .csv.gz, mais as colunas de cada tabela): exportação completa
+ *   só às segundas, a partir das 2h → Backups/Banco/Semanais/<data> (guarda 8), e no dia 1 → Backups/Banco/Mensais/<mês>
+ *   (guarda 12); quando os dois caem no mesmo dia, uma leitura só vale para as duas pastas. Nos outros dias, o snapshot
+ *   diário do Neon (SnapshotNeon), que não conta como transferência.
  *   Cada exportação lê o banco inteiro e conta na cota de transferência da Neon (5 GB por projeto por mês no plano gratuito):
  *   as quatro cópias de 6 em 6 horas e as exportações separadas da semanal e da mensal estouraram a cota da central em
  *   09/12/2026 e foram retiradas.
@@ -34,27 +35,27 @@ final class BackupDadosService
 
     /**
      * O que está na hora de fazer, pela marca (arquivo JSON com a última data de cada tarefa).
-     * @return list<string> tarefas: diaria, codigo, config
+     * @return list<string> tarefas: banco (segunda ou dia 1), codigo, config
      */
     public static function devidas(array $marca, \DateTimeImmutable $agora): array
     {
         $hoje = $agora->format('Y-m-d');
         $hora = (int)$agora->format('G');
         $r = [];
-        if ($hora >= 2 && ($marca['diaria'] ?? '') !== $hoje) $r[] = 'diaria';
+        if (($agora->format('N') === '1' || $agora->format('j') === '1') && $hora >= 2 && ($marca['banco'] ?? '') !== $hoje) $r[] = 'banco';
         if ($hora >= 3 && ($marca['codigo'] ?? '') !== $hoje) $r[] = 'codigo';
         if ($hora >= 3 && ($marca['config'] ?? '') !== $hoje) $r[] = 'config';
         return $r;
     }
 
     /**
-     * Pastas que recebem a exportação do dia: a diária e, na segunda e no dia 1, também a semanal e a mensal.
+     * Pastas que recebem a exportação do dia: a semanal (segunda) e a mensal (dia 1).
      * @return array<string, array{pasta:string, reter:string, guarda:int}>
      */
     public static function destinosDoDia(\DateTimeImmutable $agora): array
     {
         $hoje = $agora->format('Y-m-d');
-        $r = ['diaria' => ['pasta' => "Backups/Banco/Diarias/$hoje", 'reter' => 'Backups/Banco/Diarias', 'guarda' => 7]];
+        $r = [];
         if ($agora->format('N') === '1') $r['semanal'] = ['pasta' => "Backups/Banco/Semanais/$hoje", 'reter' => 'Backups/Banco/Semanais', 'guarda' => 8];
         if ($agora->format('j') === '1') $r['mensal'] = ['pasta' => 'Backups/Banco/Mensais/' . $agora->format('Y-m'), 'reter' => 'Backups/Banco/Mensais', 'guarda' => 12];
         return $r;

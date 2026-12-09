@@ -216,6 +216,37 @@ final class ClienteGoogleDrive implements DestinoBackup
         return true;
     }
 
+    /** Conteúdo de um arquivo, sem criar pastas no caminho (restauração). */
+    public function baixar(string $caminho): string
+    {
+        $id = null;
+        $pid = 'root';
+        $partes = explode('/', trim($caminho, '/'));
+        $nome = array_pop($partes);
+        foreach ($partes as $p) {
+            $pid = $this->listarId($pid, true)[$p] ?? throw new ErroBackup("pasta não encontrada no Drive: $p");
+        }
+        $id = $this->listarId($pid)[$nome] ?? throw new ErroBackup("arquivo não encontrado no Drive: $caminho");
+        for ($tentativa = 0; ; $tentativa++) {
+            $h = curl_init(self::API . "/files/$id?alt=media");
+            curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 300, CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $this->token()]]);
+            $corpo = (string)curl_exec($h);
+            $codigo = (int)curl_getinfo($h, CURLINFO_RESPONSE_CODE);
+            if ($codigo === 200) return $corpo;
+            if ($tentativa >= 3) throw new ErroBackup($this->erroHttp($codigo, $corpo, curl_error($h)));
+            sleep(2 ** $tentativa);
+        }
+    }
+
+    /** Nomes dos arquivos dentro de uma pasta, sem criá-la. @return list<string> */
+    public function listarSemCriar(string $pasta): array
+    {
+        $pid = 'root';
+        foreach (array_filter(explode('/', trim($pasta, '/'))) as $p) $pid = $this->listarId($pid, true)[$p] ?? throw new ErroBackup("pasta não encontrada no Drive: $p");
+        return array_keys($this->listarId($pid));
+    }
+
     /** Nomes dos arquivos e pastas dentro de uma pasta (para a retenção). @return list<string> */
     public function listar(string $pasta): array
     {

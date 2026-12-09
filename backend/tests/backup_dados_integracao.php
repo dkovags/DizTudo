@@ -16,13 +16,14 @@ $sp = new DateTimeZone('America/Sao_Paulo');
 
 // agenda
 $seg = new DateTimeImmutable('2026-12-07 04:30', $sp);   // segunda
-$ok(B::devidas([], $seg) === ['diaria', 'codigo', 'config'], 'segunda 4h30: uma exportação do banco (a diária), código, config', json_encode(B::devidas([], $seg)));
-$ok(B::devidas(['diaria' => '2026-12-07', 'codigo' => '2026-12-07', 'config' => '2026-12-07'], $seg) === [], 'nada repete no mesmo dia');
-$ok(B::devidas([], new DateTimeImmutable('2027-01-01 13:00', $sp)) === ['diaria', 'codigo', 'config'], 'dia 1, 13h: a diária, sem exportação mensal separada');
-$ok(B::devidas([], new DateTimeImmutable('2026-12-08 01:00', $sp)) === [] && B::devidas([], new DateTimeImmutable('2026-12-08 19:00', $sp)) === ['diaria', 'codigo', 'config'], 'sem cópias de 6 em 6 horas: nada antes das 2h, uma só depois');
-$ok(array_column(B::destinosDoDia($seg), 'pasta') === ['Backups/Banco/Diarias/2026-12-07', 'Backups/Banco/Semanais/2026-12-07']
-    && array_keys(B::destinosDoDia(new DateTimeImmutable('2027-02-01 03:00', $sp))) === ['diaria', 'semanal', 'mensal']
-    && array_keys(B::destinosDoDia(new DateTimeImmutable('2026-12-09 03:00', $sp))) === ['diaria'], 'a exportação do dia também vale de semanal (segunda) e de mensal (dia 1)');
+$ok(B::devidas([], $seg) === ['banco', 'codigo', 'config'], 'segunda 4h30: exportação do banco, código, config', json_encode(B::devidas([], $seg)));
+$ok(B::devidas(['banco' => '2026-12-07', 'codigo' => '2026-12-07', 'config' => '2026-12-07'], $seg) === [], 'nada repete no mesmo dia');
+$ok(B::devidas([], new DateTimeImmutable('2027-01-01 13:00', $sp)) === ['banco', 'codigo', 'config'], 'dia 1 (sexta), 13h: exportação mensal');
+$ok(B::devidas([], new DateTimeImmutable('2026-12-08 19:00', $sp)) === ['codigo', 'config'] && B::devidas([], new DateTimeImmutable('2026-12-07 01:00', $sp)) === [],
+    'terça: sem exportação do banco (só o snapshot do Neon); segunda antes das 2h: nada');
+$ok(array_column(B::destinosDoDia($seg), 'pasta') === ['Backups/Banco/Semanais/2026-12-07']
+    && array_keys(B::destinosDoDia(new DateTimeImmutable('2027-02-01 03:00', $sp))) === ['semanal', 'mensal']
+    && B::destinosDoDia(new DateTimeImmutable('2026-12-09 03:00', $sp)) === [], 'segunda: semanal; dia 1 que cai na segunda: as duas pastas com uma leitura');
 
 // snapshot do Neon às 15h, validade até 14h59 do dia seguinte
 $chamadas = [];

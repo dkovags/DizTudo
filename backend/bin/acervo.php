@@ -19,6 +19,7 @@ declare(strict_types=1);
 //                                          'trabalhar' a cada execução até não faltar nada; depois disso, só as janelas
 //   php bin/acervo.php textos [bancas] [segundos] – leva para o armazenamento os textos ainda guardados no banco (o
 //                                          'trabalhar' de cada banca também leva um pouco a cada execução)
+//   php bin/acervo.php restaurar [segundos] – continua a restauração da central numa base nova (public.restauracao)
 //   php bin/acervo.php manutencao – textos antigos para o armazenamento e órgãos dos eventos novos (o despachante dispara);
 //                                          instala o pdftotext do Xpdf em ~/bin se faltar
 //   php bin/acervo.php pdftotext – instala o pdftotext (se faltar) e mostra o extrator em uso
@@ -185,6 +186,19 @@ function processosPresos(string $args, int $seg): array
 
 $config = Config::carregar(__DIR__ . '/../config/config.php');
 $db = App::conectar($config);
+// Base nova em restauração (09/12/2026): enquanto public.restauracao não chegar a "concluida", nenhuma tarefa mexe no banco;
+// o cron só continua a restauração de onde parou. Só um processo por vez (trava em arquivo).
+$restauracao = new \DizTudo\Application\RestauracaoService($db, BackupService::gdrive($config, __DIR__ . '/../config') ?? new \stdClass(),
+    __DIR__ . '/../migrations/restauracao');
+if ($cmd === 'restaurar' || $restauracao->pendente()) {
+    $trava = fopen(__DIR__ . '/../restauracao.lock', 'c');
+    if (!$trava || !flock($trava, LOCK_EX | LOCK_NB)) { $log('restauração: outro processo já está rodando'); exit(0); }
+    if (BackupService::gdrive($config, __DIR__ . '/../config') === null) { $log('restauração: Google Drive não configurado'); exit(1); }
+    $seg = (int)($cmd === 'restaurar' ? ($argv[2] ?? 1500) : 240);
+    $r = $restauracao->executar($seg, $log);
+    $log('restauração: ' . json_encode($r, JSON_UNESCAPED_UNICODE));
+    exit($r['erros'] && $r['fase'] !== 'concluida' ? 1 : 0);
+}
 $repo = new AcervoRepository($db);
 // Armazenamento por banca (config.php e diztudo.acervo_armazenamentos): ver Depositos.
 ['armazenamentos' => $armazenamentos, 'disparar' => $disparar, 'prioridades' => $prioridadesRegistro] = Depositos::montar($config, $repo);
@@ -248,7 +262,7 @@ $backupsDados = function (callable $log) use ($config, $db, $basesQ): void {
     };
     foreach (\DizTudo\Application\BackupDadosService::devidas($marca, $agora) as $t) {
         try {
-            if ($t === 'diaria') {   // uma leitura do banco por dia; na segunda e no dia 1 a mesma exportação vale de semanal e de mensal
+            if ($t === 'banco') {   // exportação completa só na segunda e no dia 1 (uma leitura vale para as duas pastas)
                 $destinos = \DizTudo\Application\BackupDadosService::destinosDoDia($agora);
                 $r = $svc->exportarBanco(array_column($destinos, 'pasta'), $pub);
                 $r['destinos'] = array_keys($destinos);
