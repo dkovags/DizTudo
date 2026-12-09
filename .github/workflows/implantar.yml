@@ -1,9 +1,17 @@
-# Implanta no kovags.com pelo cPanel, só quando o Diego dispara (Actions → Implantar no cPanel → Run workflow).
+# Implanta no kovags.com pelo cPanel. Roda sozinha quando chega ao main uma mudança da API (backend/ ou .cpanel.yml) e
+# também à mão (Actions → Implantar no cPanel → Run workflow). Decisão do Diego (09/12/2026): a autorização fica no chat;
+# o Claude só envia mudança da API ao main depois do "sim" dele, porque o envio já é a publicação.
+# A interface (diztudo.kovags.com) não passa por aqui: o GitHub Pages publica sozinho.
 # Faz o mesmo que a tela Controle de Versão do Git: "Atualizar do remoto" e "Implementar comprometimento de HEAD".
 # Segredo necessário: CPANEL_TOKEN (cPanel → Tokens de API). Usuário e endereço não são segredo.
 name: Implantar no cPanel
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - '.cpanel.yml'
   workflow_dispatch:
     inputs:
       motivo:
