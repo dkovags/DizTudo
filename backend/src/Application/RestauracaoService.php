@@ -126,7 +126,9 @@ final class RestauracaoService
         $cab = fgetcsv($f, null, ',', '"', '');
         if (!$cab) { fclose($f); $this->marcar($tabela, 0, true); return ['linhas' => 0, 'completa' => true]; }
         $lista = implode(', ', array_map(fn($c) => '"' . str_replace('"', '""', $c) . '"', $cab));
-        $sql = "insert into diztudo.\"$tabela\" ($lista) select $lista from jsonb_populate_recordset(null::diztudo.\"$tabela\", ?::jsonb)";
+        // a exportação paginava por "order by 1" (09/12/2026): com escrita no banco durante a cópia, linhas podiam se repetir
+        // entre páginas; a repetida fica de fora
+        $sql = "insert into diztudo.\"$tabela\" ($lista) select $lista from jsonb_populate_recordset(null::diztudo.\"$tabela\", ?::jsonb) on conflict do nothing";
         $i = 0; $lote = []; $bytes = 0; $carregadas = 0;
         while (($l = fgetcsv($f, null, ',', '"', '')) !== false) {
             if ($l === [null]) continue;

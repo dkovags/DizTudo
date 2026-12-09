@@ -174,9 +174,14 @@ final class BackupDadosService
         $out = fopen('php://temp', 'w+');
         fputcsv($out, $colunas, ',', '"', '');
         $lista = implode(', ', array_map(fn($c) => '"' . str_replace('"', '""', $c) . '"', $colunas));
+        // ordem estável entre as páginas: a chave primária (com "order by 1", empates na primeira coluna podiam repetir ou
+        // pular linhas de uma página para outra); sem chave, todas as colunas
+        $pk = array_column($db->query("select a.attname from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+            where i.indrelid = ('diztudo.\"' || ? || '\"')::regclass and i.indisprimary order by array_position(i.indkey::int2[], a.attnum)", [$tabela]), 'attname');
+        $ordem = $pk ? implode(', ', array_map(fn($c) => '"' . str_replace('"', '""', $c) . '"', $pk)) : $lista;
         $n = 0;
         for ($offset = 0; ; $offset += self::LOTE) {
-            $linhas = $db->query("select $lista from diztudo.\"$tabela\" order by 1 limit " . self::LOTE . " offset $offset");
+            $linhas = $db->query("select $lista from diztudo.\"$tabela\" order by $ordem limit " . self::LOTE . " offset $offset");
             foreach ($linhas as $l) {
                 fputcsv($out, array_map(fn($v) => is_bool($v) ? ($v ? 't' : 'f') : (is_array($v) ? json_encode($v, JSON_UNESCAPED_UNICODE) : $v), array_values($l)), ',', '"', '');
                 $n++;
