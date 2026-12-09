@@ -60,3 +60,9 @@ Trabalhe em lotes pequenos, com transações idempotentes, commits apenas na bra
 
 ## 6. Primeiro comando para a próxima janela
 Leia este arquivo integralmente, consulte as contagens do item 3, inspecione os lotes e faça a reconciliação A.2–A.4. Priorize recuperar o artefato nacional temporário e reconstruir seu manifesto antes da expiração. Em seguida prossiga B, C, D e E conforme critérios e permissões. Atualize o handoff antes de encerrar. 
+
+## 7. Reconciliação do artefato nacional em 09/12/2026
+
+A.3 concluída para o lote nacional da execução 47777050146. Sobre a revisão 4ad4e72, o conector GitHub recuperou o artefato 16041266398. SHA-256 do ZIP conferido com o digest publicado: 9b46cf4e0822f90350c95a030886b37a08a0cdd9cc38e09851107803aa906281. Expiração informada pelo GitHub: 06/01/2027 às 08h04 UTC. Conferidos os 20 membros do ZIP, nomes, limites de tamanho, ausência de links simbólicos, manifesto, conteúdo PDF/HTML, tamanhos e SHA-256 dos 19 downloads. As 21 URLs correspondem a 26 pares de ato e URL distintos já cadastrados. No destino de validação indicado na seção 2, uma única instrução SQL inseriu o manifesto e os vínculos com proteção por chave única. Reconsulta ao lote interno 1 confirmou 24 vínculos temporários e 2 falhas de Guaraci (resposta sem PDF válido). Nenhuma promoção para armazenamento definitivo. As contagens anteriores de certames/atos/cargos/documentos eram 73/84/190/157, sem divergências de hash no staging.
+
+Retomar A.2 e A.4 pela comparação dos identificadores dos atos e pelas fontes primárias de Guaraci e do PNCP. Para o artefato acima, consultar radar.lotes_remotos por execucao='47777050146' e radar.itens_remotos por lote_id, dispensando nova carga do manifesto. Faltam B, C, D e os critérios E. O executor local não apresentou PHP no PATH nesta conferência. O registro correspondente no portal deve citar o SHA do commit que acrescenta esta seção.
