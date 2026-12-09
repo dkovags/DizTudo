@@ -21,6 +21,7 @@ Como escolher:
 5. Lei, decreto ou norma citada: o assunto que trata daquela norma ou da matéria dela.
 6. Use só códigos que estão nos arquivos do lote. Se o lote tem mais de uma disciplina e o mesmo código existe em duas, escreva `disciplina:código`.
 7. Não deixe tópico sem linha e não mude a numeração.
+8. Lote com mais de uma disciplina: a primeira é a do edital e as outras são vizinhas, que guardam parte da matéria (por exemplo, segurança da informação e redes para Noções de Informática; Matemática e Estatística para Raciocínio Lógico). Procure o assunto em todos os arquivos e use o mais específico, de qualquer uma delas. O código da primeira disciplina sozinho (`inf`, `rlm`) só serve para título genérico ou quando nenhum assunto de nenhum arquivo cobre o tópico.
 
 Exemplo de saída:
 ```

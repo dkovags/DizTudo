@@ -13,6 +13,10 @@ D=json.load(open('/home/claude/classif/disciplinas.json'))
 A=json.load(open('/home/claude/classif/assuntos.json'))
 VAL=collections.defaultdict(set)
 for d,c,*_ in A: VAL[d].add(c)
+# Disciplinas vizinhas (09/12/2026): o lote B de uma disciplina leva também os assuntos das vizinhas, porque o rótulo do
+# edital ("Noções de Informática", "Raciocínio Lógico") cobre matéria que a taxonomia guarda em outra disciplina.
+VIZ={'inf':['sgi','red','cdi'],'rlm':['mat','est','mfi'],'mat':['est','mfi'],'grh':['agr'],'cpu':['fin'],'pcv':['con'],
+     'bdd':['cdi'],'amb':['urb'],'ecv':['eam','eng'],'med':['mlg']}
 def norm(t):
     t=unicodedata.normalize('NFKC',t).lower()
     return re.sub(r'\s+',' ',t).strip(' .;:,')
@@ -69,7 +73,7 @@ def estado():
         for f in sorted(glob.glob(B+pasta+'/B*.json')):
             j=json.load(open(f)); ds=j['grupo'].split(',')
             if len(ds)!=1: continue                      # lotes antigos de várias disciplinas não entram
-            r,er=ler_out(f[:-5]+'.out',j['itens'],'B',ds)
+            r,er=ler_out(f[:-5]+'.out',j['itens'],'B',j.get('ds') or ds)   # lote mais novo vale sobre o mais antigo
             if pasta==PB:
                 for it in j['itens']: emb.add(ds[0]+'|'+it[1])
             if r is not None and not er:
@@ -88,6 +92,31 @@ def percorrer():
                 t=t.strip()[:300]
                 if (r,t) in visto: continue
                 visto.add((r,t)); yield r,t,ex
+
+def gravar_b(nome,g,parte):
+    ds=[g]+[v for v in VIZ.get(g,[]) if v in VAL]
+    with open(B+PB+f'/{nome}.txt','w') as f:
+        f.write('DISCIPLINAS: '+' '.join(ds)+'\nARQUIVOS: '+' '.join(f'{B}tax/{d}.txt' for d in ds)+'\n'); ult=None
+        for k,(n,(r,t)) in enumerate(parte,1):
+            if r!=ult: f.write(f'## {r}\n'); ult=r
+            f.write(f'{k:03d} {t}\n')
+    json.dump({'grupo':g,'ds':ds,'itens':[[g,n,r,t] for n,(r,t) in parte]},open(B+PB+f'/{nome}.json','w'),ensure_ascii=False)
+
+def reabrir(T):
+    """novos lotes B para o que foi respondido só com o código da disciplina, nas disciplinas com vizinhas ou assuntos novos"""
+    rd,rb,emd,emb=estado(); por=collections.defaultdict(collections.OrderedDict)
+    for pasta in ('lotes',PB):
+        for f in sorted(glob.glob(B+pasta+'/B*.json')):
+            j=json.load(open(f)); g=j['grupo']
+            if g not in VIZ or j.get('ds'): continue
+            for _,n,r,t in j['itens']:
+                if rb.get(g+'|'+n)==[[g,None]]: por[g].setdefault(n,(r,t))
+    px=1+max([int(os.path.basename(f)[1:5]) for f in glob.glob(B+PB+'/B*.json')] or [0]); nb=0
+    for g in sorted(por,key=lambda g:-len(por[g])):
+        lista=sorted(por[g].items(),key=lambda x:x[1][0])
+        for i in range(0,len(lista),T):
+            gravar_b(f'B{px:04d}',g,lista[i:i+T]); px+=1; nb+=1
+    print('reabertos:',{g:len(v) for g,v in por.items()},'lotes',nb)
 
 def preparar(T):
     rd,rb,emd,emb=estado()
@@ -122,12 +151,7 @@ def preparar(T):
         if len(lista)%T and len(lista)%T<25 and len(lista)>T: pass
         for i in range(0,len(lista),T):
             parte=lista[i:i+T]; nome=f'B{px:04d}'; px+=1; nb+=1; ib+=len(parte)
-            with open(B+PB+f'/{nome}.txt','w') as f:
-                f.write(f'DISCIPLINAS: {g}\nARQUIVOS: {B}tax/{g}.txt\n'); ult=None
-                for k,(n,(r,t)) in enumerate(parte,1):
-                    if r!=ult: f.write(f'## {r}\n'); ult=r
-                    f.write(f'{k:03d} {t}\n')
-            json.dump({'grupo':g,'itens':[[g,n,r,t] for n,(r,t) in parte]},open(B+PB+f'/{nome}.json','w'),ensure_ascii=False)
+            gravar_b(nome,g,parte)
     print(f'respostas: D {len(rd)}, B {len(rb)} | lotes novos: D {nd} ({len(paraD)} itens), B {nb} ({ib} itens)')
 
 def montar():
@@ -174,8 +198,9 @@ def montar():
 if __name__=='__main__':
     if sys.argv[1]=='preparar': preparar(int(sys.argv[2]) if len(sys.argv)>2 else 140)
     elif sys.argv[1]=='montar': montar()
+    elif sys.argv[1]=='reabrir': reabrir(int(sys.argv[2]) if len(sys.argv)>2 else 120)
     elif sys.argv[1]=='validar':
         l=sys.argv[2]; pasta=PD if l[0]=='D' else PB; j=json.load(open(B+f'{pasta}/{l}.json'))
-        r,er=ler_out(B+f'{pasta}/{l}.out',j['itens'],l[0],j.get('grupo','').split(','))
+        r,er=ler_out(B+f'{pasta}/{l}.out',j['itens'],l[0],j.get('ds') or j.get('grupo','').split(','))
         if er: print('ERRO:\n  '+'\n  '.join(er[:30])); sys.exit(1)
         print('OK',len(r),'itens;',sum(1 for x in r if not x),'com -')
