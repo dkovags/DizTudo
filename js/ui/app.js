@@ -10,7 +10,7 @@ import * as linha from './linha.js?v=6';
 import * as edital from './edital.js?v=8';
 import * as perfil from './perfil.js?v=8';
 import * as plano from './plano.js?v=8';
-import * as questoes from './questoes.js?v=8';
+import * as questoes from './questoes.js?v=9';
 import * as lacunas from './lacunas.js?v=4';
 import * as provas from './provas.js?v=8';
 

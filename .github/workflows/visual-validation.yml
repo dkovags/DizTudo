@@ -19,15 +19,16 @@ jobs:
           node --input-type=module --check < js/ui/disciplina.js
           node --input-type=module --check < js/ui/lacunas.js
           node --input-type=module --check < js/ui/questoes.js
+          node --input-type=module --check < js/ui/combo.js
           node --test tests/*.test.mjs
       - name: Navegação real em Chrome (estado local isolado)
         run: |
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=8"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=8"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=9"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=9"></script><script type="module">
           import { desenhar, linhasRotulo } from './js/ui/linha.js?v=6';
-          import { indicesPorFormato } from './js/ui/questoes.js?v=8';
+          import { indicesPorFormato } from './js/ui/questoes.js?v=9';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
           const go=id=>document.querySelector('.dt-nav button[data-tab="'+id+'"]').click();
@@ -36,8 +37,23 @@ jobs:
             check(!el('dtPrioridades').open,'prioridades recolhidas');
             check(Array.from(document.querySelectorAll('.dt-context')).every(d=>!d.open),'ajudas recolhidas');
             check(el('qNote').tagName==='DETAILS','aviso IA contextual');
-            check(document.querySelector('label[for="cadPai"]').textContent==='Assunto'&&document.querySelector('label[for="cadAss"]').textContent==='Conteúdo','nomes da hierarquia');
+            check(document.querySelector('label[for="cadPaiBusca"]').textContent==='Assunto'&&document.querySelector('label[for="cadAssBusca"]').textContent==='Conteúdo','nomes da hierarquia');
             check(el('incNivel').options[0].textContent==='Conteúdo'&&el('incNivel').options[1].textContent==='Assunto','nomes da incidência');
+            go('questoes');el('cadBox').hidden=false;el('cadPaiBox').hidden=false;
+            for(const id of ['cadDisc','cadPai','cadAss']){
+              const sel=el(id),original=sel.innerHTML,valor=sel.value;
+              sel.innerHTML='<option value="">Todos</option><option value="a">Direito Constitucional</option><option value="b">Licitações e contratos</option>';
+              sel.dispatchEvent(new Event('change'));
+              const inp=el(id+'Busca');inp.focus();inp.value='licitacoes';inp.dispatchEvent(new Event('input',{bubbles:true}));
+              check(el(id+'Opcoes').querySelectorAll('[role=option]').length===1,'busca sem acento '+id);
+              inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+              check(sel.value==='b'&&inp.value==='Licitações e contratos','seleção pelo teclado '+id);
+              inp.focus();inp.value='zzz';inp.dispatchEvent(new Event('input',{bubbles:true}));
+              check(el(id+'Opcoes').textContent==='Sem resultados','sem resultados '+id);
+              inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(inp.value==='Licitações e contratos','restaura seleção '+id);
+              sel.innerHTML=original;sel.value=valor;sel.dispatchEvent(new Event('change'));inp.blur();
+            }
+            el('cadBox').hidden=true;el('cadPaiBox').hidden=true;go('inicio');
             check(!el('inicio').hidden,'inicio');
             check(el('dtRespostas').textContent==='0','respostas vazias reais');
             go('edital');el('cargo').value='Teste de interface';el('prog').value='Português | 10: Interpretação; Concordância';el('prog').dispatchEvent(new Event('input'));el('aplicar').click();

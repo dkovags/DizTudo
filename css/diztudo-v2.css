@@ -18,3 +18,18 @@ body:has(.dt-shell){--bg:var(--dt-bg);--card:var(--dt-panel);--ink:light-dark(#2
 .dt-question-format{margin:12px 0 18px;max-width:320px}.dt-main #qFormatoMsg{margin:8px 0}.dt-main #qNote[hidden]{display:none}
 
 .dt-context{margin:6px 0 12px}.dt-context>summary{cursor:pointer;font-weight:600;color:var(--dt-accent);font-size:.9em}.dt-context>p{margin:6px 0;line-height:1.45}.dt-card.dt-context>summary{font-size:15px;color:var(--ink)}.dt-main p[id]:empty,.dt-main span[role=status]:empty{display:none}.dt-main .dt-tiles .dt-card h3{margin-bottom:14px}
+
+/* Campos compactos e busca nas listas da taxonomia. */
+.dt-main label{margin-bottom:2px;line-height:1.25}
+.dt-main .grid>div>label{margin-top:6px}
+.dt-main label+select,.dt-main label+.dt-combo{margin-top:0}
+.dt-combo{position:relative;min-width:0;width:100%}
+.dt-main select[hidden],.dt-combo-list[hidden]{display:none!important}
+.dt-main .dt-combo input{width:100%;min-height:42px;padding:9px 36px 9px 11px;margin:0;box-sizing:border-box;text-overflow:ellipsis}
+.dt-combo-toggle{position:absolute;right:1px;top:1px;bottom:1px;width:34px;border:0;background:transparent;color:var(--mute);font-size:20px;cursor:pointer;border-radius:6px}
+.dt-combo-list{position:absolute;left:0;right:0;top:calc(100% + 3px);z-index:9;max-height:240px;overflow-y:auto;background:var(--dt-panel);border:1px solid var(--dt-line);border-radius:9px;box-shadow:0 8px 24px #0003;padding:4px}
+.dt-combo-option,.dt-combo-empty{padding:9px 10px;line-height:1.35;font-size:14px;overflow-wrap:anywhere}
+.dt-combo-option{cursor:pointer;border-radius:5px;color:var(--ink)}
+.dt-combo-option:hover,.dt-combo-option.active{background:var(--dt-soft)}
+.dt-combo-option[aria-selected=true]{font-weight:700;color:var(--dt-accent)}
+.dt-combo-empty{color:var(--mute)}

@@ -7,6 +7,11 @@ import { itensReais } from '../dominio/provas.js';
 import { BANCO } from '../dados/catalogo.js';
 import { questoesDoCaderno } from '../dominio/caderno.js';
 
+import { montarCombo } from './combo.js?v=9';
+
+const combos=new Map();
+function sincronizarCombos(){for(const c of combos.values())c.sync();}
+let pedido=0;
 let QS = [];
 let limiteVisivel = Infinity;
 export function indicesPorFormato(lista, formato, limite=Infinity) {
@@ -20,8 +25,9 @@ function opcoes(itens) {
 function listarFolhas() {
   const pai = $('cadPai').value;
   const itens = Object.fromEntries(Object.entries(assuntosDoCargo).filter(([k]) =>
-    $('cadPaiBox').hidden || (pai && hierarquia[k]?.pai === pai)));
+    $('cadPaiBox').hidden || (Number(hierarquia[k]?.nivel)!==1 && (!pai || hierarquia[k]?.pai === pai))));
   $('cadAss').innerHTML = '<option value="">Todos</option>' + opcoes(itens);
+  sincronizarCombos();
 }
 
 function rTopicos(ctx, sel) {
@@ -52,12 +58,14 @@ function usarBanco(ctx) {
 }
 
 async function montarCaderno(ctx) {
+  const token=++pedido;
   const formato=$('qFormato').value, quantidade=+$('cadN').value;
   const q = new URLSearchParams({ banca: $('cadBanca').value, disciplina: $('cadDisc').value, assunto: $('cadAss').value || $('cadPai').value,
     anos: $('cadAnos').value, n: formato?'60':String(quantidade), criterio: $('cadCrit').value });
   $('cadMontar').disabled = true; $('cadMsg').textContent = 'Montando…';
   try {
     const r = await ctx.api.chamar('GET', '/acervo/caderno?' + q.toString());
+    if(token!==pedido)return;
     const atual = $('cadAss').value;
     const disciplina = $('cadDisc').value, pai = $('cadPai').value;
     if (r.disciplinas) $('cadDisc').innerHTML = opcoes(r.disciplinas);
@@ -69,16 +77,17 @@ async function montarCaderno(ctx) {
     $('cadPai').innerHTML = '<option value="">Todos</option>' + opcoes(pais);
     $('cadPai').value = pai in pais ? pai : '';
     listarFolhas();
-    $('cadAss').value = atual;
+    if(Array.from($('cadAss').options).some(o=>o.value===atual)) $('cadAss').value = atual;
+    sincronizarCombos();
     QS = questoesDoCaderno(r.questoes, ctx.topicos(), $('qTop').value);
     limiteVisivel=quantidade;
     $('cadMsg').textContent = QS.length ? '' : 'Nenhuma questão neste recorte. Altere os filtros.';
     $('qMsg').textContent = '';
     rLista(ctx);
   } catch (e) {
-    $('cadMsg').textContent = e.message || 'Não consegui montar o caderno.';
+    if(token===pedido)$('cadMsg').textContent = e.message || 'Não consegui montar o caderno.';
   }
-  $('cadMontar').disabled = false;
+  if(token===pedido)$('cadMontar').disabled = false;
 }
 
 async function gerar(ctx) {
@@ -128,11 +137,17 @@ function rLista(ctx) {
 export function montar(ctx) {
   $('banco').addEventListener('click', () => usarBanco(ctx));
   $('qFormato').addEventListener('change',()=>rLista(ctx));
+  for(const id of ['cadDisc','cadPai','cadAss']) combos.set(id,montarCombo($(id)));
   if (ctx.api) {
     $('cadBox').hidden = false;
     if (['cebraspe', 'fgv'].includes(ctx.S.banca)) $('cadBanca').value = ctx.S.banca;
     $('cadPai').addEventListener('change', listarFolhas);
-    $('cadDisc').addEventListener('change', () => { $('cadAss').value = ''; $('cadPai').value = ''; montarCaderno(ctx); });
+    $('cadDisc').addEventListener('change', () => {
+      hierarquia={};assuntosDoCargo={};
+      $('cadPai').innerHTML='<option value="">Todos</option>';
+      $('cadAss').innerHTML='<option value="">Todos</option>';
+      sincronizarCombos();montarCaderno(ctx);
+    });
     $('cadMontar').addEventListener('click', () => montarCaderno(ctx));
   }
   $('gerar').addEventListener('click', () => gerar(ctx));
