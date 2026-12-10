@@ -4,6 +4,9 @@
 # de 16/12/2026 também se desliga sozinho. Segredo: OCI_PRIVATE_KEY (chave de API). Chave SSH pública em infra/oracle.
 # O agendamento do GitHub atrasa ou pula execuções (nenhuma rodou na primeira hora): cada execução tenta de 5 em 5 minutos
 # por até 5h40, e um envio que mexa neste arquivo também começa uma rodada.
+# 10/12/2026 (autorizado pelo Diego): enquanto a A1 não sai, cria também as duas AMD Micro gratuitas (diztudo-micro-1 e -2,
+# VM.Standard.E2.1.Micro, 1/8 OCPU e 1 GB) para a coleta. Disco: o limite gratuito é 200 GB no total, por isso a A1 passa a
+# 100 GB e cada Micro fica com 50 GB.
 name: Oracle – criar máquina do banco
 
 on:
@@ -76,13 +79,27 @@ jobs:
             if [ -z "$sub" ] || [ "$sub" = "null" ]; then
               sub=$(oci network subnet create -c "$C" --vcn-id "$vcn" --cidr-block 10.0.0.0/24 --display-name diztudo-publica --dns-label publica --wait-for-state AVAILABLE --query 'data.id' --raw-output)
             fi
+            imgm=$(oci compute image list -c "$C" --operating-system "Oracle Linux" --operating-system-version 9 --shape VM.Standard.E2.1.Micro --sort-by TIMECREATED --sort-order DESC --limit 1 --query 'data[0].id' --raw-output)
+            for m in diztudo-micro-1 diztudo-micro-2; do
+              tem=$(oci compute instance list -c "$C" --display-name "$m" --query 'data[?"lifecycle-state"!=`TERMINATED`] | [0].id' --raw-output 2>/dev/null || true)
+              if [ -n "$tem" ] && [ "$tem" != "null" ]; then echo "$m já existe"; continue; fi
+              if saida=$(oci compute instance launch -c "$C" --availability-domain "$ad" --display-name "$m" --shape VM.Standard.E2.1.Micro \
+                    --image-id "$imgm" --subnet-id "$sub" --assign-public-ip true --boot-volume-size-in-gbs 50 \
+                    --ssh-authorized-keys-file infra/oracle/diztudo-bd.pub --query 'data.id' --raw-output 2>&1); then
+                oci compute instance get --instance-id "$saida" --wait-for-state RUNNING --max-wait-seconds 600 > /dev/null || true
+                ipm=$(oci compute instance list-vnics --instance-id "$saida" --query 'data[0]."public-ip"' --raw-output || true)
+                echo "::notice::Máquina $m criada. IP público: $ipm"
+              else
+                echo "$m: sem sucesso nesta tentativa"; echo "$saida" | grep -oE '"(code|message)": "[^"]*"' | head -2 || true
+              fi
+            done
             img=$(oci compute image list -c "$C" --operating-system "Oracle Linux" --operating-system-version 9 --shape VM.Standard.A1.Flex --sort-by TIMECREATED --sort-order DESC --limit 1 --query 'data[0].id' --raw-output)
             inst=""; fim=$(( $(date +%s) + 340*60 ))
             while :; do
             for cfg in '{"ocpus":2,"memoryInGBs":12}' '{"ocpus":1,"memoryInGBs":6}' '{"ocpus":4,"memoryInGBs":24}'; do
               echo "Tentando $cfg"
               if saida=$(oci compute instance launch -c "$C" --availability-domain "$ad" --display-name "$NOME" --shape VM.Standard.A1.Flex \
-                    --shape-config "$cfg" --image-id "$img" --subnet-id "$sub" --assign-public-ip true --boot-volume-size-in-gbs 150 \
+                    --shape-config "$cfg" --image-id "$img" --subnet-id "$sub" --assign-public-ip true --boot-volume-size-in-gbs 100 \
                     --ssh-authorized-keys-file infra/oracle/diztudo-bd.pub --query 'data.id' --raw-output 2>&1); then
                 inst="$saida"; echo "Criada com $cfg"; break
               fi
