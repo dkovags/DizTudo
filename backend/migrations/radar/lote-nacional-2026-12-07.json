@@ -1,0 +1,478 @@
+[
+  {
+    "key": "DF:METRO:2026",
+    "org": "Metrô-DF",
+    "uf": "DF",
+    "esfera": "D",
+    "events": [
+      {
+        "id": "PORT690",
+        "tipo": "autorizacao",
+        "title": "Portaria SEEC 690/2026",
+        "date": "2026-09-15",
+        "url": "https://www.sinj.df.gov.br/sinj/Norma/6f03acf3af334757870df5b7274fab55/seec_prt_690_2026.html",
+        "meta": {
+          "data_ato": "2026-09-14",
+          "vagas_conjunto": 224,
+          "cadastro_reserva": true,
+          "prazo_edital": "6 meses, prorrogável uma vez"
+        },
+        "docs": [
+          [
+            "https://agenciabrasilia.df.gov.br/documents/d/guest/dodf-171-15-09-2026-integra-pdf",
+            "DODF 171 — edição integral",
+            "pdf"
+          ]
+        ],
+        "cargos": [
+          [
+            "Analista Metroferroviário – Área Administrativa",
+            null,
+            null,
+            "Art. 1º; 224 vagas no conjunto, não distribuídas"
+          ],
+          [
+            "Analista Metroferroviário – Área Técnica",
+            null,
+            null,
+            "Art. 1º; 224 vagas no conjunto, não distribuídas"
+          ],
+          [
+            "Operador de Transporte Metroferroviário",
+            null,
+            null,
+            "Art. 1º; 224 vagas no conjunto, não distribuídas"
+          ],
+          [
+            "Profissional de Suporte Metroferroviário",
+            null,
+            null,
+            "Art. 1º; 224 vagas no conjunto, não distribuídas"
+          ],
+          [
+            "Profissional de Segurança Operacional Metroferroviário",
+            null,
+            null,
+            "Art. 1º; 224 vagas no conjunto, não distribuídas"
+          ],
+          [
+            "Técnico Metroferroviário",
+            null,
+            null,
+            "Art. 1º; 224 vagas no conjunto, não distribuídas"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "key": "CE:TJ:MAG:2026",
+    "org": "Tribunal de Justiça do Ceará",
+    "uf": "CE",
+    "esfera": "E",
+    "events": [
+      {
+        "id": "PORT2810",
+        "tipo": "comissao_formada",
+        "title": "Portaria 2.810/2026-GABPRESI",
+        "date": "2026-12-04",
+        "url": "https://djea-con.tjce.jus.br/materias/184691",
+        "meta": {
+          "data_ato": "2026-12-03",
+          "autorizacao": "2026-12-03",
+          "observacao": "Novo certame, distinto do Edital 91/2025."
+        },
+        "cargos": [
+          [
+            "Juiz substituto",
+            null,
+            null,
+            "Art. 1º da portaria; vagas não quantificadas"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "key": "PR:PM:SOLDADO:2027",
+    "org": "Polícia Militar do Paraná",
+    "uf": "PR",
+    "esfera": "E",
+    "events": [
+      {
+        "id": "PAGINA",
+        "tipo": "contratacao_iniciada",
+        "title": "Concurso Soldado PMPR 2027 — fase de contratação de banca",
+        "date": null,
+        "url": "https://www.pmpr.pr.gov.br/Pagina/Concursos-em-Andamento",
+        "meta": {
+          "data_referencia": "2026-12-07",
+          "data_evidencia_portal": "2026-10-19"
+        },
+        "cargos": [
+          [
+            "Aluno-Soldado de 3ª Classe",
+            1000,
+            null,
+            "Seção Concurso Soldado PMPR 2027; não reaproveitar requisitos do edital 2025"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "key": "RJ:PM:CFO:2027",
+    "org": "Polícia Militar do Estado do Rio de Janeiro",
+    "uf": "RJ",
+    "esfera": "E",
+    "events": [
+      {
+        "id": "CT478",
+        "tipo": "contrato_assinado",
+        "title": "Contrato 478/2026 — CFO 2027",
+        "date": "2026-11-06",
+        "url": "https://sepm.rj.gov.br/2026/11/contrato-n-478-2026-contratacao-de-banca-examinadora-objetivando-o-planejamento-organizacao-e-a-realizacao-das-1a-e-2a-etapas-do-concurso-publico-para-o-provimento-de-vagas-no-concurso-de-ad/",
+        "banca": "Fundação Cesgranrio",
+        "meta": {
+          "data_ato": "2026-10-07",
+          "valor_estimado": 722400,
+          "processo": "SEI-350009/019246/2026"
+        },
+        "docs": [
+          [
+            "https://sepm.rj.gov.br/wp-content/uploads/2026/11/SEI_142489079_Contrato_478-2.pdf",
+            "Contrato 478/2026",
+            "pdf"
+          ],
+          [
+            "https://sepm.rj.gov.br/wp-content/uploads/2026/11/IOERJTraceableFile6ace3c625f84d.pdf",
+            "Extrato DOERJ",
+            "pdf"
+          ]
+        ],
+        "cargos": [
+          [
+            "Admissão ao Curso de Formação de Oficiais (CFO 2027)",
+            null,
+            null,
+            "Objeto do contrato, cláusula 1.1; não equivale a quantidade de vagas"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "key": "SP:GUARACI:2026",
+    "org": "Prefeitura de Guaraci",
+    "uf": "SP",
+    "esfera": "M",
+    "events": [
+      {
+        "id": "CT20",
+        "tipo": "contrato_assinado",
+        "title": "Dispensa 20/2026 — Contrato 20/2026",
+        "date": "2026-11-23",
+        "url": "https://www.guaraci.sp.gov.br/portal/editais/0/4/1507/",
+        "banca": "Instituto Avança São Paulo",
+        "meta": {
+          "data_ato": "2026-11-18",
+          "valor_contrato": 120000,
+          "processo": "72/2026",
+          "observacao": "Distinto do processo seletivo temporário organizado pela Aplicativa"
+        },
+        "docs": [
+          [
+            "https://www.guaraci.sp.gov.br/portal/download/contratos/hRxPLz/",
+            "Contrato 20/2026",
+            "pdf"
+          ],
+          [
+            "https://www.guaraci.sp.gov.br/portal/download/compra-direta-anexos/KRjT-L/",
+            "Autorização da autoridade competente",
+            "pdf"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "key": "TO:GUARAI:EDUC:2026",
+    "org": "Prefeitura de Guaraí — Educação",
+    "uf": "TO",
+    "esfera": "M",
+    "events": [
+      {
+        "id": "CTEDUC",
+        "tipo": "contrato_assinado",
+        "title": "Contratação CONSEP para concurso do Magistério",
+        "date": "2026-11-07",
+        "url": "https://guarai.to.gov.br/transparencia/prefeitura-de-guarai-assina-contrato-para-realizacao-do-concurso-publico-da-educacao/",
+        "banca": "CONSEP",
+        "meta": {
+          "data_ato": "2026-11-06",
+          "observacao": "Previsão original de inscrições até primeira semana de dezembro; situação requer atualização."
+        },
+        "cargos": []
+      }
+    ]
+  },
+  {
+    "key": "TO:GUARAI:GERAL:2026",
+    "org": "Prefeitura de Guaraí — Quadro Geral",
+    "uf": "TO",
+    "esfera": "M",
+    "events": [
+      {
+        "id": "ESTUDOS",
+        "tipo": "planejamento",
+        "title": "Levantamentos para contratação de banca do Quadro Geral",
+        "date": "2026-11-07",
+        "url": "https://guarai.to.gov.br/transparencia/prefeitura-de-guarai-assina-contrato-para-realizacao-do-concurso-publico-da-educacao/",
+        "meta": {
+          "observacao": "Concurso distinto do Magistério; cargos ainda não identificados."
+        }
+      }
+    ]
+  },
+  {
+    "key": "PE:SMBV:2027",
+    "org": "Prefeitura de Santa Maria da Boa Vista",
+    "uf": "PE",
+    "esfera": "M",
+    "events": [
+      {
+        "id": "PORT193",
+        "tipo": "comissao_formada",
+        "title": "Portaria 193/2026 — comissão do concurso 2027",
+        "date": "2026-12-04",
+        "url": "https://santamariadaboavista.pe.gov.br/diario-oficial/190?exercicio=2026",
+        "meta": {
+          "data_ato": "2026-12-02",
+          "observacao": "Comissão realizará levantamento de cargos e vagas."
+        }
+      }
+    ]
+  },
+  {
+    "key": "PB:INGA:2027",
+    "org": "Prefeitura de Ingá",
+    "uf": "PB",
+    "esfera": "M",
+    "events": [
+      {
+        "id": "TAC",
+        "tipo": "planejamento",
+        "title": "TAC com MPPB para reorganização de pessoal e novo concurso",
+        "date": "2026-08-25",
+        "url": "https://www.mppb.mp.br/index.php/pt/comunicacao/noticias/20-patrimonio-publico/27738-mppb-e-municipio-de-inga-firmam-tac-para-reorganizar-quadro-de-pessoal-e-reduzir-contratacoes-temporarias",
+        "meta": {
+          "previsao_inscricoes": "2027-04",
+          "observacao": "TAC mencionado na notícia institucional; original pendente."
+        }
+      }
+    ]
+  },
+  {
+    "key": "GO:JATAI:CAMARA:2026",
+    "org": "Câmara Municipal de Jataí",
+    "uf": "GO",
+    "esfera": "M",
+    "events": [
+      {
+        "id": "CT023",
+        "tipo": "contrato_assinado",
+        "title": "Contrato 023/2026 — PA 640/2026",
+        "date": "2026-11-30",
+        "url": "https://www.jatai.go.leg.br/doc/12511",
+        "banca": "Instituto Consulpam",
+        "meta": {
+          "data_ato": "2026-11-26",
+          "valor_estimado": 221500,
+          "processo": "640/2026",
+          "vagas": 7,
+          "cadastro_reserva": 40
+        },
+        "docs": [
+          [
+            "https://www.jatai.go.leg.br/api/protocoloadm/documentoadministrativo/12541/texto_integral/",
+            "Contrato 023/2026",
+            "pdf"
+          ],
+          [
+            "https://www.jatai.go.leg.br/api/protocoloadm/documentoadministrativo/12514/texto_integral/",
+            "Termo de Referência 39/2026",
+            "pdf"
+          ],
+          [
+            "https://www.jatai.go.leg.br/api/protocoloadm/documentoadministrativo/12512/texto_integral/",
+            "ETP 8/2026",
+            "pdf"
+          ]
+        ],
+        "cargos": [
+          [
+            "Assistente Legislativo",
+            0,
+            5,
+            "Cláusula 2.2, p. 2"
+          ],
+          [
+            "Auxiliar Administrativo",
+            3,
+            15,
+            "Cláusula 2.2, p. 2"
+          ],
+          [
+            "Auxiliar de Contabilidade",
+            1,
+            5,
+            "Cláusula 2.2, p. 2"
+          ],
+          [
+            "Procurador Jurídico Legislativo",
+            2,
+            10,
+            "Cláusula 2.2, p. 2"
+          ],
+          [
+            "Almoxarife",
+            1,
+            5,
+            "Cláusula 2.2, p. 2"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "key": "F:AGU:AU:2026",
+    "org": "AGU — Advogado da União",
+    "esfera": "F",
+    "events": [
+      {
+        "id": "NORMA",
+        "tipo": "regulamento_publicado",
+        "title": "Resolução Normativa CSAGU/AGU nº 5 — Advogado da União",
+        "date": "2026-12-02",
+        "url": "https://www.gov.br/agu/pt-br/comunicacao/noticias/agu-publica-normas-dos-concursos-das-carreiras-juridicas-da-instituicao/",
+        "banca": "Cebraspe",
+        "meta": {
+          "data_ato": "2026-12-01",
+          "observacao": "Vagas autorizadas divulgadas pela AGU em 04/09/2026",
+          "fonte_vagas": "https://www.gov.br/agu/pt-br/comunicacao/noticias/agu-moderniza-concurso-para-carreiras-juridicas-e-passa-a-adotar-o-exame-nacional-da-advocacia-publica/"
+        },
+        "docs": [
+          [
+            "https://www.gov.br/agu/pt-br/comunicacao/noticias/agu-publica-normas-dos-concursos-das-carreiras-juridicas-da-instituicao/ResolucaoNormativaCSAGUAGUn.5de01.12.2026ConcursospublicosAUPFN.pdf/@@download/file",
+            "Resolução Normativa CSAGU/AGU nº 5",
+            "pdf"
+          ]
+        ],
+        "cargos": [
+          [
+            "Advogado da União",
+            50,
+            null,
+            "Comunicado AGU 04/09/2026; normas divulgadas 02/12/2026"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "key": "F:AGU:PFN:2026",
+    "org": "AGU — Procurador da Fazenda Nacional",
+    "esfera": "F",
+    "events": [
+      {
+        "id": "NORMA",
+        "tipo": "regulamento_publicado",
+        "title": "Resolução Normativa CSAGU/AGU nº 5 — Procurador da Fazenda Nacional",
+        "date": "2026-12-02",
+        "url": "https://www.gov.br/agu/pt-br/comunicacao/noticias/agu-publica-normas-dos-concursos-das-carreiras-juridicas-da-instituicao/",
+        "banca": "Cebraspe",
+        "meta": {
+          "data_ato": "2026-12-01",
+          "observacao": "Vagas autorizadas divulgadas pela AGU em 04/09/2026",
+          "fonte_vagas": "https://www.gov.br/agu/pt-br/comunicacao/noticias/agu-moderniza-concurso-para-carreiras-juridicas-e-passa-a-adotar-o-exame-nacional-da-advocacia-publica/"
+        },
+        "docs": [
+          [
+            "https://www.gov.br/agu/pt-br/comunicacao/noticias/agu-publica-normas-dos-concursos-das-carreiras-juridicas-da-instituicao/ResolucaoNormativaCSAGUAGUn.5de01.12.2026ConcursospublicosAUPFN.pdf/@@download/file",
+            "Resolução Normativa CSAGU/AGU nº 5",
+            "pdf"
+          ]
+        ],
+        "cargos": [
+          [
+            "Procurador da Fazenda Nacional",
+            50,
+            null,
+            "Comunicado AGU 04/09/2026; normas divulgadas 02/12/2026"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "key": "F:AGU:PF:2026",
+    "org": "AGU — Procurador Federal",
+    "esfera": "F",
+    "events": [
+      {
+        "id": "NORMA",
+        "tipo": "regulamento_publicado",
+        "title": "Portaria Normativa AGU nº 245 — Procurador Federal",
+        "date": "2026-12-02",
+        "url": "https://www.gov.br/agu/pt-br/comunicacao/noticias/agu-publica-normas-dos-concursos-das-carreiras-juridicas-da-instituicao/",
+        "banca": "Cebraspe",
+        "meta": {
+          "data_ato": "2026-12-01",
+          "observacao": "Vagas autorizadas divulgadas pela AGU em 04/09/2026",
+          "fonte_vagas": "https://www.gov.br/agu/pt-br/comunicacao/noticias/agu-moderniza-concurso-para-carreiras-juridicas-e-passa-a-adotar-o-exame-nacional-da-advocacia-publica/"
+        },
+        "docs": [
+          [
+            "https://www.gov.br/agu/pt-br/comunicacao/noticias/agu-publica-normas-dos-concursos-das-carreiras-juridicas-da-instituicao/PortariaNormativaAGUn.245de01.12.2026ConcursopublicoPF.pdf/@@download/file",
+            "Portaria Normativa AGU nº 245",
+            "pdf"
+          ]
+        ],
+        "cargos": [
+          [
+            "Procurador Federal",
+            50,
+            null,
+            "Comunicado AGU 04/09/2026; normas divulgadas 02/12/2026"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "key": "MGI:2026:5508:BCB",
+    "org": "Banco Central do Brasil",
+    "esfera": "F",
+    "events": [
+      {
+        "id": "PBC246",
+        "tipo": "regulamento_publicado",
+        "title": "Portaria Normativa AGU nº 246 — Procurador do BCB",
+        "date": "2026-12-02",
+        "url": "https://www.gov.br/agu/pt-br/comunicacao/noticias/agu-publica-normas-dos-concursos-das-carreiras-juridicas-da-instituicao/",
+        "banca": "Cebraspe",
+        "meta": {
+          "data_ato": "2026-12-01",
+          "escopo_banca": "Somente Procurador; não aplicar a Auditor/Técnico"
+        },
+        "docs": [
+          [
+            "https://www.gov.br/agu/pt-br/comunicacao/noticias/agu-publica-normas-dos-concursos-das-carreiras-juridicas-da-instituicao/PortariaNormativaAGUn.246de01.12.2026ConcursopublicoPBC.pdf/@@download/file",
+            "Portaria AGU 246/2026",
+            "pdf"
+          ]
+        ]
+      }
+    ]
+  }
+]

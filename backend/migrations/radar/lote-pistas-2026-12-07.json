@@ -1,0 +1,80 @@
+[
+  {
+    "key": "TO:TJ:SERVIDORES:2026",
+    "org": "Tribunal de Justiça do Tocantins – servidores",
+    "uf": "TO",
+    "esfera": "E",
+    "events": [
+      {
+        "id": "PORT1848",
+        "tipo": "planejamento",
+        "title": "Portaria 1.848/2026 – equipe de planejamento de contratação",
+        "date": "2026-06-11",
+        "url": "https://diario.tjto.jus.br/api/diario/7300eb3f92ae49e292ea27d584cbb0a7",
+        "meta": {
+          "data_ato": "2026-06-09",
+          "pagina": 32,
+          "processos": [
+            "26.0.000005917-9",
+            "26.0.000012074-9"
+          ],
+          "cadastro_reserva": true,
+          "evidencia": "Artigos 1º e 3º. Equipe deve elaborar ETP e TR ou projeto básico; cargos efetivos vagos, sem individualização. Histórico; notícia de substituição em novembro ainda a validar."
+        },
+        "docs": [
+          [
+            "https://diario.tjto.jus.br/api/diario/7300eb3f92ae49e292ea27d584cbb0a7",
+            "Diário da Justiça 6121, p. 32",
+            "pdf"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "key": "ES:PROCON:2025",
+    "org": "Procon-ES",
+    "uf": "ES",
+    "esfera": "E",
+    "events": [
+      {
+        "id": "IS62",
+        "tipo": "comissao_formada",
+        "title": "Instrução de Serviço 62/2025 – comissão organizadora",
+        "date": "2025-11-24",
+        "url": "https://procon.es.gov.br/media/Consurso-Publico/Declara%C3%A7%C3%A3o%20de%20Inexist%C3%AAncia%20de%20Concurso%20P%C3%BAblico.pdf?v=1781010969000",
+        "meta": {
+          "data_ato": "2025-11-21",
+          "data_documento_evidencia": "2026-05-21",
+          "evidencia": "Declaração institucional confirma a comissão e fase interna de contratação; não é a íntegra da instrução de serviço."
+        },
+        "docs": [
+          [
+            "https://procon.es.gov.br/media/Consurso-Publico/Declara%C3%A7%C3%A3o%20de%20Inexist%C3%AAncia%20de%20Concurso%20P%C3%BAblico.pdf?v=1781010969000",
+            "Declaração institucional sobre concurso",
+            "pdf"
+          ]
+        ]
+      },
+      {
+        "id": "PCA2026V2",
+        "tipo": "planejamento",
+        "title": "PCA 2026 V2 – contratação de banca",
+        "date": null,
+        "url": "https://procon.es.gov.br/media/PCAs/PLANO%20DE%20CONTRATA%C3%87%C3%83O%20ANUAL%20-%20PCA%202026%20-%20PROCON%20-%20V2.pdf",
+        "meta": {
+          "ano_pca": 2026,
+          "valor_estimado": 200000,
+          "evidencia": "Item GARH: Contratação de Banca para Concurso Público do PROCON; valor estimado, não contratado."
+        },
+        "docs": [
+          [
+            "https://procon.es.gov.br/media/PCAs/PLANO%20DE%20CONTRATA%C3%87%C3%83O%20ANUAL%20-%20PCA%202026%20-%20PROCON%20-%20V2.pdf",
+            "PCA 2026 V2",
+            "pdf"
+          ]
+        ]
+      }
+    ]
+  }
+]

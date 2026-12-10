@@ -1,0 +1,112 @@
+{
+  "nome": "Radar DizTudo",
+  "versao": 2,
+  "politica": {
+    "fonte_secundaria": "descoberta somente; não comprova situação, cargos ou vagas",
+    "validacao": "localizar ato ou documento oficial, registrar URL, data, evidência e versão; se não localizar, manter pista pendente",
+    "coleta": "respeitar termos, robots e limites de acesso; não contornar autenticação ou bloqueios; não reproduzir matérias integralmente",
+    "janela_dias": 7,
+    "fuso": "America/Sao_Paulo",
+    "horario": "07:00"
+  },
+  "fontes": [
+    {
+      "nome": "Folha Dirigida / Qconcursos",
+      "url": "https://folha.qconcursos.com/",
+      "prioridade": "alta"
+    },
+    {
+      "nome": "Estratégia Concursos",
+      "url": "https://concursos.estrategia.com/portal/noticias/",
+      "prioridade": "alta"
+    },
+    {
+      "nome": "Gran Cursos",
+      "url": "https://blog.grancursosonline.com.br/",
+      "prioridade": "alta"
+    },
+    {
+      "nome": "PCI Concursos",
+      "url": "https://www.pciconcursos.com.br/noticias/",
+      "prioridade": "alta"
+    }
+  ],
+  "pistas": [
+    {
+      "orgao": "TJTO",
+      "evento": "Portaria 3619/2026; planejamento da contratação",
+      "url": "https://concursos.estrategia.com/portal/concurso-tj-to/",
+      "estado": "parcialmente_validada",
+      "identificada_em": "2026-12-07",
+      "ultima_verificacao": "2026-12-07",
+      "resultado": "Portaria 1848/2026 confirmada; Portaria 3619/2026 ainda pendente.",
+      "fonte_primaria": "https://diario.tjto.jus.br/api/diario/7300eb3f92ae49e292ea27d584cbb0a7"
+    },
+    {
+      "orgao": "Receita Federal",
+      "evento": "Possível assinatura de contrato FGV; buscar contrato original",
+      "url": "https://concursos.estrategia.com/portal/",
+      "estado": "parcialmente_validada",
+      "identificada_em": "2026-12-07",
+      "ultima_verificacao": "2026-12-07",
+      "resultado": "Autorização da contratação direta em 23/11; assinatura não comprovada.",
+      "fonte_primaria": "https://www.gov.br/receitafederal/pt-br/assuntos/noticias/2026/novembro/comunicado-receita-federal-avanca-na-contratacao-da-fgv-para-organizacao-de-novo-concurso-da-carreira-tributaria-e-aduaneira"
+    },
+    {
+      "orgao": "INEA-RJ",
+      "evento": "Possível definição da FGV",
+      "url": "https://folha.qconcursos.com/n/concurso-inea-rj-fgv-2026",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07",
+      "ultima_verificacao": "2026-12-07",
+      "resultado": "Despacho noticiado de 02/12 e publicação 03/12; processo SEI-070002/013521/2026. Original pendente."
+    },
+    {
+      "orgao": "IFRJ",
+      "evento": "Movimentação contratual",
+      "url": "https://folha.qconcursos.com/n/concurso-ifrj-2026-banca-contratada",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07",
+      "ultima_verificacao": "2026-12-07",
+      "resultado": "Contrato ACCESS noticiado como assinado 16/09 e publicado 14/10; original PNCP pendente."
+    },
+    {
+      "orgao": "PM-RN",
+      "evento": "Possível contratação de banca para oficiais",
+      "url": "https://blog.grancursosonline.com.br/concursos/concursos/",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07",
+      "ultima_verificacao": "2026-12-07",
+      "resultado": "Portal oficial encontrado para concurso de praças; não confundir com oficiais.",
+      "fonte_primaria": "https://www.transparencia.rn.gov.br/concursos?ano=2026"
+    },
+    {
+      "orgao": "Procon-ES",
+      "evento": "Verificar contratação de banca",
+      "url": "https://folha.qconcursos.com/n/concursos-previstos-dezembro-2026",
+      "estado": "parcialmente_validada",
+      "identificada_em": "2026-12-07",
+      "ultima_verificacao": "2026-12-07",
+      "resultado": "Comissão IS 62/2025 e PCA 2026 de R$ 200 mil confirmados; banca contratada não comprovada.",
+      "fonte_primaria": "https://procon.es.gov.br/concurso_publico-2"
+    },
+    {
+      "orgao": "TJMG",
+      "evento": "Planejamento de contratação 2027",
+      "url": "https://folha.qconcursos.com/n/concurso-tj-mg-2027-previsao-contratacao-banca",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07",
+      "ultima_verificacao": "2026-12-07",
+      "resultado": "Previsão do sindicato para primeiro semestre de 2027; ato oficial pendente."
+    },
+    {
+      "orgao": "TCE-RJ",
+      "evento": "Previsão orçamentária 2027",
+      "url": "https://folha.qconcursos.com/n/concurso-tce-rj-orcamento-para-2027",
+      "estado": "a_verificar",
+      "identificada_em": "2026-12-07",
+      "ultima_verificacao": "2026-12-07",
+      "resultado": "Previsão de recursos noticiada; conferir deliberação integral e vigência."
+    }
+  ]
+}

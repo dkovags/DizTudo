@@ -1,0 +1,259 @@
+{
+  "projeto": "PD0026",
+  "etapa": "D",
+  "natureza": "amostra preliminar de curadoria, não homologada",
+  "data": "2026-12-09",
+  "metodo": "Páginas físicas 1 e 2 de cada PDF do artefato 16038733788; pdftotext -layout e conferência visual das quatro páginas; hashes confrontados com staging. Identidades taxonômicas verificadas no Neon de validação. Não são uma extração integral.",
+  "taxonomia_observada": {
+    "disciplinas_ativas": 103,
+    "assuntos_ativos": 3482,
+    "assuntos_elegiveis_ativos": 2845,
+    "aliases": 208
+  },
+  "programas": [
+    {
+      "cargo": "Auditor-Fiscal",
+      "documento_id": 153,
+      "sha256": "c437b171b2933dd733f72b825a80f1da5feb7fea3c633e32d644b6e13b4b42db",
+      "bytes": 137891,
+      "versao": "provisório retificado",
+      "modulo": "MÓDULO I – CONHECIMENTOS BÁSICOS",
+      "vigencia": "não definitiva",
+      "topicos": [
+        {
+          "disciplina_fonte": "Língua Portuguesa",
+          "numero": "7.2",
+          "pagina": 1,
+          "texto": "Acentuação gráfica.",
+          "pai_fonte": "7. Ortografia e acentuação gráfica.",
+          "candidatos": [
+            {
+              "disciplina": "por",
+              "codigo": "p04s02",
+              "nome": "Acentuação gráfica",
+              "elegivel": true
+            }
+          ],
+          "estado": "candidato_exato"
+        },
+        {
+          "disciplina_fonte": "Língua Portuguesa",
+          "numero": "6.4",
+          "pagina": 1,
+          "texto": "Concordância nominal e verbal.",
+          "pai_fonte": "6. Sintaxe.",
+          "candidatos": [
+            {
+              "disciplina": "por",
+              "codigo": "p07",
+              "nome": "Concordância verbal e nominal",
+              "elegivel": false
+            },
+            {
+              "disciplina": "por",
+              "codigo": "p07s03",
+              "nome": "Concordância nominal",
+              "elegivel": true
+            },
+            {
+              "disciplina": "por",
+              "codigo": "p07s01",
+              "nome": "Concordância verbal com sujeito simples e composto",
+              "elegivel": true
+            }
+          ],
+          "estado": "curadoria_cobertura_parcial"
+        },
+        {
+          "disciplina_fonte": "Língua Portuguesa",
+          "numero": "8",
+          "pagina": 1,
+          "texto": "Emprego do sinal indicativo de crase.",
+          "pai_fonte": null,
+          "candidatos": [
+            {
+              "disciplina": "por",
+              "codigo": "p09",
+              "nome": "Crase",
+              "elegivel": false
+            }
+          ],
+          "estado": "curadoria_desdobrar_pai"
+        },
+        {
+          "disciplina_fonte": "Raciocínio Lógico-Matemático e Estatística",
+          "numero": "1.1.2",
+          "pagina": 1,
+          "texto": "Conectivos.",
+          "pai_fonte": "1.1. Lógica.",
+          "candidatos": [
+            {
+              "disciplina": "rlm",
+              "codigo": "rlm01s02",
+              "nome": "Conectivos lógicos",
+              "elegivel": true
+            }
+          ],
+          "estado": "candidato_contextual"
+        },
+        {
+          "disciplina_fonte": "Raciocínio Lógico-Matemático e Estatística",
+          "numero": "2.2.3",
+          "pagina": 2,
+          "texto": "Teorema de Bayes.",
+          "pai_fonte": "2.2. Probabilidade.",
+          "candidatos": [
+            {
+              "disciplina": "est",
+              "codigo": "est02s04",
+              "nome": "Teorema de Bayes",
+              "elegivel": true
+            }
+          ],
+          "estado": "candidato_exato"
+        },
+        {
+          "disciplina_fonte": "Direito Constitucional",
+          "numero": "6",
+          "pagina": 2,
+          "texto": "Poder constituinte.",
+          "pai_fonte": null,
+          "candidatos": [
+            {
+              "disciplina": "con",
+              "codigo": "c01s02",
+              "nome": "Poder constituinte",
+              "elegivel": true
+            }
+          ],
+          "estado": "candidato_exato"
+        }
+      ]
+    },
+    {
+      "cargo": "Analista-Tributário",
+      "documento_id": 154,
+      "sha256": "9bbf5c3a52aa37d38d8e5210bd81a8bdc264a679e6bfdc5637371e848313550e",
+      "bytes": 101566,
+      "versao": "provisório",
+      "modulo": "MÓDULO I – CONHECIMENTOS BÁSICOS",
+      "vigencia": "não definitiva",
+      "topicos": [
+        {
+          "disciplina_fonte": "Língua Portuguesa",
+          "numero": "7.2",
+          "pagina": 1,
+          "texto": "Acentuação gráfica.",
+          "pai_fonte": "7. Ortografia e acentuação gráfica.",
+          "candidatos": [
+            {
+              "disciplina": "por",
+              "codigo": "p04s02",
+              "nome": "Acentuação gráfica",
+              "elegivel": true
+            }
+          ],
+          "estado": "candidato_exato"
+        },
+        {
+          "disciplina_fonte": "Língua Portuguesa",
+          "numero": "6.4",
+          "pagina": 1,
+          "texto": "Concordância nominal e verbal.",
+          "pai_fonte": "6. Sintaxe.",
+          "candidatos": [
+            {
+              "disciplina": "por",
+              "codigo": "p07",
+              "nome": "Concordância verbal e nominal",
+              "elegivel": false
+            },
+            {
+              "disciplina": "por",
+              "codigo": "p07s03",
+              "nome": "Concordância nominal",
+              "elegivel": true
+            },
+            {
+              "disciplina": "por",
+              "codigo": "p07s01",
+              "nome": "Concordância verbal com sujeito simples e composto",
+              "elegivel": true
+            }
+          ],
+          "estado": "curadoria_cobertura_parcial"
+        },
+        {
+          "disciplina_fonte": "Língua Portuguesa",
+          "numero": "8",
+          "pagina": 1,
+          "texto": "Emprego do sinal indicativo de crase.",
+          "pai_fonte": null,
+          "candidatos": [
+            {
+              "disciplina": "por",
+              "codigo": "p09",
+              "nome": "Crase",
+              "elegivel": false
+            }
+          ],
+          "estado": "curadoria_desdobrar_pai"
+        },
+        {
+          "disciplina_fonte": "Raciocínio Lógico-Matemático e Estatística",
+          "numero": "1.1.2",
+          "pagina": 1,
+          "texto": "Conectivos.",
+          "pai_fonte": "1.1. Lógica.",
+          "candidatos": [
+            {
+              "disciplina": "rlm",
+              "codigo": "rlm01s02",
+              "nome": "Conectivos lógicos",
+              "elegivel": true
+            }
+          ],
+          "estado": "candidato_contextual"
+        },
+        {
+          "disciplina_fonte": "Raciocínio Lógico-Matemático e Estatística",
+          "numero": "2.2.3",
+          "pagina": 2,
+          "texto": "Teorema de Bayes.",
+          "pai_fonte": "2.2. Probabilidade.",
+          "candidatos": [
+            {
+              "disciplina": "est",
+              "codigo": "est02s04",
+              "nome": "Teorema de Bayes",
+              "elegivel": true
+            }
+          ],
+          "estado": "candidato_exato"
+        },
+        {
+          "disciplina_fonte": "Direito Constitucional",
+          "numero": "6",
+          "pagina": 2,
+          "texto": "Poder constituinte.",
+          "pai_fonte": null,
+          "candidatos": [
+            {
+              "disciplina": "con",
+              "codigo": "c01s02",
+              "nome": "Poder constituinte",
+              "elegivel": true
+            }
+          ],
+          "estado": "candidato_exato"
+        }
+      ]
+    }
+  ],
+  "observacoes": [
+    "A numeração reinicia por disciplina; incluir disciplina, versão e documento na chave do tópico.",
+    "Conservar grafia e numeração fonte (Auditor apresenta espaços anômalos como 1. 1.3. e 2. 3.3.), não corrigir silenciosamente.",
+    "Um bloco fonte pode corresponder a várias disciplinas canônicas: RLM e Estatística.",
+    "Não promover pai não elegível a folha, não duplicar questões, não escrever na taxonomia. Revisar cobertura dos vínculos N:N e registrar incerteza."
+  ]
+}
