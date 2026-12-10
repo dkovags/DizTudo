@@ -7,7 +7,7 @@ const PROJ = Math.SQRT1_2;
 
 // Abreviação apenas visual: não modifica os nomes nem identificadores do edital.
 export function linhasRotulo(nome) {
-  return String(nome).trim().split(/\s+e\s+/i).map((parte,i)=>{
+  return String(nome).trim().split(/\s+e\s+/i).map(parte=>{
     const p=parte.trim()
       .replace(/\bLíngua Portuguesa\b/gi,'Português')
       .replace(/\bLíngua Inglesa\b/gi,'Inglês')
@@ -20,14 +20,17 @@ export function linhasRotulo(nome) {
       .replace(/\bReconhecimento\b/gi,'Reconh.')
       .replace(/\bAprendizado de Máquina\b/gi,'Aprend. de Máquina')
       .replace(/\bNoções de\b/gi,'Noções de');
-    return (i?'e ':'')+p;
-  }).flatMap(parte=>{
+    return p;
+  }).flatMap((parte,i,partes)=>{
     const out=[];let atual='';
     for(const palavra of parte.split(/\s+/)){
-      if(atual && atual!=='e' && (atual+' '+palavra).length>25){out.push(atual);atual=palavra;}
+      if(atual && (atual+' '+palavra).length>25){out.push(atual);atual=palavra;}
       else atual+=(atual?' ':'')+palavra;
     }
-    if(atual)out.push(atual);return out;
+    if(atual)out.push(atual);
+    // A barra encerra a parte anterior à conjunção; quebras por largura não recebem barra.
+    if(i<partes.length-1&&out.length)out[out.length-1]+=' /';
+    return out;
   });
 }
 
