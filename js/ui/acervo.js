@@ -40,7 +40,7 @@ function rAlvo(ctx) {
     ? (a.modo === 'realizados' ? `estudo até ${isoParaBR(ctx.S.prova)} (${a.dias} dias a partir da escolha)` : `prova em ${isoParaBR(ctx.S.prova)}`)
     : 'informe a data da prova abaixo';
   $('acAlvo').textContent = `Concurso-alvo: ${a.nome} (${NOMES_ACERVO[a.banca] || a.banca}) · ${quando}.`;
-  $('provaRot').textContent = a.modo === 'realizados' ? 'Data-alvo (fim do prazo de estudo)' : 'Data da prova';
+
 }
 
 async function buscar(ctx, mais = false) {

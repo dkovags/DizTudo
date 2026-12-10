@@ -10,7 +10,7 @@ import * as acervo from './acervo.js?v=13';
 import * as incidencia from './incidencia.js';
 import * as resumos from './resumos.js';
 
-let rascunho=null, token=0, ocupado=false, fonteAcervo=null;
+let rascunho=null, token=0, fonteAcervo=null;
 function listaDisciplinas(node, ds){
   node.innerHTML=ds.map(d=>'<details class="mc-disc"><summary><span>'+esc(d.nome)+'</span><small>'+d.top.length+' tópicos</small></summary><ul>'+d.top.map(t=>'<li>'+esc(t.nome)+'</li>').join('')+'</ul></details>').join('');
 }
@@ -27,15 +27,16 @@ function mostrarPainel(ctx){
 function fluxo(ctx,modo){
   $('mcFluxo').hidden=!modo;$('mcOrigens').hidden=modo!=='menu';
   $('mcBusca').hidden=modo!=='busca';$('mcImport').hidden=modo!=='import';$('mcRevisao').hidden=modo!=='revisao';
-  if(modo)$('mcTitulo').textContent=({menu:'Adicionar concurso',busca:'Buscar concurso',import:'Importar edital',revisao:'Conferir preparação'})[modo];
+  if(modo){$('mcTitulo').textContent=({menu:'Adicionar concurso',busca:'Buscar concurso',import:'Importar edital',revisao:'Conferir preparação'})[modo];if(ctx.aba==='edital')$('mcFluxo').scrollIntoView({block:'start',behavior:'auto'});}
 }
 function novoRascunho(ctx,editar=false){
-  ++token;ocupado=false;fonteAcervo=null;ctx.editalAcervo=null;
+  ++token;fonteAcervo=null;ctx.editalAcervo=null;
   const S=ctx.S;
   rascunho={alvo:editar?S.alvo:null,cargo:editar?S.cargo:'',banca:S.banca,prova:editar?S.prova:'',link:editar?S.link:'',cargoAlvo:editar?S.cargoAlvo:'',prog:editar?S.prog:''};
   for(const id of ['cargo','banca','prova','link','cargoAlvo','prog'])$(id).value=rascunho[id]||'';
-  $('bruto').value='';$('arqMsg').textContent='';$('mcImportMsg').textContent='';$('extrMsg').textContent='';$('editalMsg').textContent='';
+  $('bruto').value='';$('arq').value='';$('arqMsg').textContent='';$('mcImportMsg').textContent='';$('extrMsg').textContent='';$('editalMsg').textContent='';
   $('mcCargoOpcoes').hidden=true;$('mcCargoManual').hidden=true;$('mcTexto').open=false;$('mcAvancado').open=false;
+  $('provaRot').textContent=rascunho.alvo?.modo==='realizados'?'Data-alvo':'Data da prova';
   $('arqBtn').disabled=false;$('extrair').disabled=false;$('mcConfirmarCargo').disabled=false;rLink();estadoAplicar(ctx);
 }
 function estadoAplicar(ctx) {
@@ -45,6 +46,7 @@ function estadoAplicar(ctx) {
   $('aplicar').textContent='Confirmar preparação';
   $('irPerfil').hidden=true;
   listaDisciplinas($('mcPrev'),ds);
+  $('mcPrev').querySelectorAll('.mc-disc small').forEach((n,i)=>{n.textContent+=' · '+ds[i].q+' questões';});
 }
 
 function resumo(disc) {
@@ -123,7 +125,7 @@ export function montar(ctx) {
     const atual=++token;fonteAcervo=null;ctx.editalAcervo=null;
     $('arqBtn').disabled = true;
     try {
-      const txt = await lerTexto(f, (i, n) => { $('arqMsg').textContent = `Lendo página ${i} de ${n}…`; });
+      const txt = await lerTexto(f, (i, n) => { if(atual===token)$('arqMsg').textContent = `Lendo página ${i} de ${n}…`; });
       if(atual!==token)return;
       if (semTexto(txt)) throw { code: 'vazio' };
       $('bruto').value = txt;
@@ -187,7 +189,7 @@ async function lerAcervo(ctx,atual){
   const cargo=$('cargoAlvo').value.trim();
   const r=escolherConcurso(c,modo,{hoje:hoje(),dias,cargoFiltro:cargo,bancas:BANCAS});
   rascunho.alvo=r.alvo;
-  $('cargo').value=r.cargo;$('banca').value=r.banca||ctx.S.banca;$('prova').value=r.prova||'';$('cargoAlvo').value=cargo;
+  $('cargo').value=r.cargo;$('banca').value=r.banca||ctx.S.banca;$('prova').value=r.prova||'';$('cargoAlvo').value=cargo;$('provaRot').textContent=modo==='realizados'?'Data-alvo':'Data da prova';
   $('mcImportMsg').textContent='Lendo edital…';
   if(!c.edital){$('mcImportMsg').textContent='Edital não disponível no acervo. Envie o PDF.';return;}
   try{
