@@ -22,7 +22,7 @@ function blocoHTML(S, d, b, j) {
   const au = proxAula(S, b.t.id);
   const mat = au ? `<br><span class="k">Material: ${linkSeguro(au.link) ? `<a href="${esc(au.link)}" target="_blank" rel="noopener">${esc(au.titulo)}</a>` : esc(au.titulo)}</span>` : '';
   const atr = b.de ? `<span class="atr">Atrasado de ${dm(deISO(b.de))}</span> · ` : '';
-  return `<div class="blk"><span class="t" title="Ordem do bloco no dia">${j + 1}º</span><span><span class="dot" style="background:${cor(b.t.i)}"></span>${esc(b.t.t.nome)}<br><span class="k">${atr}${b.tipo} · ${b.dur} min</span>${mat}</span><input type="checkbox" data-done="${esc(b.id)}" data-top="${esc(b.t.id)}" data-day="${d.key}" ${S.done[b.id] ? 'checked' : ''} aria-label="Concluído"></div>`;
+  return `<div class="blk"><span class="t" title="Ordem do bloco no dia">${j + 1}º</span><span><span class="dot" style="background:${cor(b.t.i)}"></span>${esc(b.t.t.nome)}<br><span class="plan-disc">${esc(b.t.d.nome)}</span><br><span class="k">${atr}${b.tipo} · ${b.dur} min</span>${mat}</span><input type="checkbox" data-done="${esc(b.id)}" data-top="${esc(b.t.id)}" data-day="${d.key}" ${S.done[b.id] ? 'checked' : ''} aria-label="Concluído"></div>`;
 }
 
 function diaHTML(S, d) {
@@ -32,9 +32,29 @@ function diaHTML(S, d) {
   const aviso = d.prova ? '<p class="no">Dia da prova</p>'
     : d.vespera ? '<p class="small mute">Véspera · revisão leve</p>' : '';
   const corpo = d.blocos.length ? d.blocos.map((b, j) => blocoHTML(S, d, b, j)).join('') : (d.prova ? '' : '<p class="small mute">Sem horas disponíveis.</p>');
-  return `<div class="day${d.vespera ? ' vespera' : ''}${d.previsao ? ' previsao' : ''}"><h3>${DIAS[d.dia.getDay()]} ${dm(d.dia)}${marcas}</h3>${aviso}${corpo}</div>`;
+  return `<div class="day${d.vespera ? ' vespera' : ''}${d.previsao ? ' previsao' : ''}"><h3>${DIAS[d.dia.getDay()]} ${dm(d.dia)}${marcas}<small class="plan-day-hours">${num(d.blocos.reduce((a,b)=>a+b.dur,0)/60)}h</small></h3>${aviso}${corpo}</div>`;
 }
 
+// Relatório em fluxo contínuo, independente dos cards da interface.
+export function relatorioSemanal(S,P,vis,indice){
+  const data=d=>d.toLocaleDateString('pt-BR');
+  const periodo=vis.length?data(vis[0].dia)+' a '+data(vis[vis.length-1].dia):'Sem período disponível';
+  const blocos=vis.flatMap(d=>d.blocos);
+  const concluidos=blocos.filter(b=>S.done[b.id]).length;
+  const total=num(minutos(vis)/60);
+  const banca=BANCAS[S.banca]?.nome||'A definir';
+  const dias=vis.map(d=>{
+    const dia=DIAS[d.dia.getDay()]+' '+data(d.dia);
+    const notas=[d.prova?'Dia da prova':'',d.vespera?'Véspera · revisão leve':'',d.previsao?'Previsão':''].filter(Boolean).join(' · ');
+    const linhas=d.blocos.map((b,j)=>{
+      const au=proxAula(S,b.t.id);
+      const atr=b.de?' · Atrasado de '+dm(deISO(b.de)):'';
+      return '<tr><td class="pr-ord">'+(j+1)+'</td><td><b>'+esc(b.t.t.nome)+'</b><div class="pr-disc">'+esc(b.t.d.nome)+'</div>'+(au?'<div class="pr-disc">Material: '+esc(au.titulo)+'</div>':'')+'</td><td>'+esc(b.tipo+atr)+'</td><td class="pr-min">'+b.dur+'</td><td class="pr-check"><span class="pr-square">'+(S.done[b.id]?'✓':'')+'</span></td></tr>';
+    }).join('');
+    return '<tbody><tr class="pr-day"><th colspan="5">'+esc(dia)+' <span>'+esc(notas)+'</span><small>'+num(d.blocos.reduce((a,b)=>a+b.dur,0)/60)+'h</small></th></tr>'+(linhas||'<tr><td colspan="5" class="pr-disc">'+(d.prova?'Dia da prova':'Sem atividades previstas')+'</td></tr>')+'</tbody>';
+  }).join('');
+  return '<header class="pr-header"><div class="pr-brand">DizTudo <span>• Plano de estudos</span></div><h1>Plano semanal</h1><p class="pr-cargo">'+esc(S.cargo||'Concurso a definir')+'</p><p>'+esc(banca)+(S.prova?' · Prova: '+esc(isoParaBR(S.prova)):'')+'</p><p class="pr-periodo">'+esc(periodo)+' · Semana '+(indice+1)+' de '+P.semanas+'</p></header><div class="pr-resumo"><span><b>'+total+'h</b> planejadas</span><span><b>'+blocos.length+'</b> atividades</span><span><b>'+concluidos+'/'+blocos.length+'</b> concluídas</span></div>'+(vis.length?'<table class="pr-table"><colgroup><col style="width:7%"><col style="width:43%"><col style="width:31%"><col style="width:10%"><col style="width:9%"></colgroup><thead><tr><th>Nº</th><th>Conteúdo / disciplina</th><th>Atividade</th><th>Min.</th><th>Feito</th></tr></thead>'+dias+'</table>':'<p>Não há atividades planejadas para este período.</p>');
+}
 function rAtrasos(ctx, tops) {
   const S = ctx.S;
   const pend = listarAtrasados(S, tops, hoje());
@@ -88,24 +108,28 @@ export function montar(ctx) {
       if (S.estudos[top]) S.estudos[top] = S.estudos[top].filter(x => x !== day);
     }
     ctx.salvar();
+    atualizarResumo(ctx);
   });
   $('imprimir').addEventListener('click', () => {
-    const S = ctx.S, vis = semana(planoAtual(ctx), semIdx);
-    const f = d => d.dia.toLocaleDateString('pt-BR');
-    $('printTit').innerHTML = `<h2>Plataforma DizTudo – Plano DizTudo</h2><p>${esc(S.cargo || '')} · ${esc(BANCAS[S.banca].nome)}${S.prova ? ' · prova em ' + isoParaBR(S.prova) : ''}</p><p>Semana de ${f(vis[0])} a ${f(vis[vis.length - 1])} · gerado em ${new Date().toLocaleDateString('pt-BR')} · ${esc(FORMULAS[S.foco || 'fraco'].split(':')[0])}</p>`;
+    const S=ctx.S,P=planoAtual(ctx),vis=semana(P,semIdx);
+    $('printTit').innerHTML=relatorioSemanal(S,P,vis,semIdx);
     if (ctx.modo === 'prototipo') { $('impMsg').textContent = 'Aqui no Claude a impressão é bloqueada. Abra o DizTudo no portal (pessoal.kovags.com/diztudo) e use este botão lá.'; return; }
     try { window.print(); } catch (e) { $('impMsg').textContent = 'O navegador não permitiu abrir a impressão. Use Ctrl+P (ou Compartilhar > Imprimir no celular).'; }
   });
 }
 
+function atualizarResumo(ctx,P=planoAtual(ctx),vis=semana(P,semIdx)){
+  const blocos=vis.flatMap(d=>d.blocos), feitos=blocos.filter(b=>ctx.S.done[b.id]).length;
+  $('kpis').innerHTML='<div><b>'+num(minutos(vis)/60)+'h</b>Planejadas na semana</div><div><b>'+feitos+'/'+blocos.length+'</b>Atividades concluídas</div>';
+  $('printTit').innerHTML=relatorioSemanal(ctx.S,P,vis,semIdx);
+}
 export function render(ctx) {
   const S = ctx.S;
   const P = planoAtual(ctx);
   semIdx = Math.max(0, Math.min(semIdx, P.semanas - 1));
   const vis = semana(P, semIdx);
-  const pend = rAtrasos(ctx, P.tops);
-  const mediaDom = P.tops.reduce((a, t) => a + t.p, 0) / Math.max(1, P.tops.length);
-  $('kpis').innerHTML = `<div><b>${P.falta != null ? P.falta : '–'}</b>dias até a prova</div><div><b>${P.semanas}</b>semanas planejadas</div><div><b>${num(minutos(vis) / 60)}h</b>nesta semana</div>${pend.length ? `<div><b>${pend.length}</b>${pend.length > 1 ? 'blocos atrasados' : 'bloco atrasado'}</div>` : ''}<div><b>${P.tops.length}</b>tópicos no edital</div><div><b>${pct(mediaDom)}</b>domínio médio estimado</div>`;
+  rAtrasos(ctx, P.tops);
+  atualizarResumo(ctx,P,vis);
   $('foco').value = S.foco || 'fraco';
   $('formula').textContent = FORMULAS[S.foco || 'fraco'];
   const I = ctx.incid();
