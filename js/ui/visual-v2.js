@@ -46,13 +46,13 @@ async function resumoRadar(ctx){
   if(radarCarregado||radarPendente)return;
   if(!ctx.api){set('dtRadar','Radar disponível no portal conectado à API.');return;}
   radarPendente=true;set('dtRadar','Consultando oportunidades…');
-  try{const r=await ctx.api.chamar('GET','/radar/concursos?situacao=&pagina=1');const situ={indicio_pre_edital:'Indício pré-edital',situacao_a_verificar:'Situação a verificar',edital_publicado:'Edital publicado',cancelado:'Cancelado',suspenso:'Suspenso',revogado:'Revogado'};$('dtRadar').innerHTML=r.certames.slice(0,3).map(c=>item(c.orgao,c.titulo,situ[c.situacao]||'Situação a verificar')).join('')||'<p class="mute">Nenhuma oportunidade encontrada.</p>';radarCarregado=true;}catch(e){set('dtRadar',e.status===503?'Radar DizTudo em homologação. Consulte o módulo para acompanhar sua disponibilidade.':'Consulta indisponível no momento. Abra o Radar para tentar novamente.');}finally{radarPendente=false;}
+  try{const r=await ctx.api.chamar('GET','/radar/concursos?situacao=&pagina=1');const situ={indicio_pre_edital:'Indício pré-edital',situacao_a_verificar:'Situação a verificar',edital_publicado:'Edital publicado',cancelado:'Cancelado',suspenso:'Suspenso',revogado:'Revogado'};$('dtRadar').innerHTML=r.certames.slice(0,3).map(c=>item(c.orgao,c.titulo,situ[c.situacao]||'Situação a verificar')).join('')||'<p class="mute">Nenhuma oportunidade encontrada.</p>';radarCarregado=true;}catch(e){set('dtRadar',e.status===503?'Radar em homologação.':'Radar indisponível.');}finally{radarPendente=false;}
 }
 export function inicio(ctx){
   const d=dados(ctx),S=d.S;set('dtAlvo',S.cargo||S.alvo?.nome||'Escolha seu concurso');set('dtDias',d.p.falta==null?'–':Math.max(0,d.p.falta));set('dtDiasNote',S.alvo?.modo==='realizados'?'dias até a data-alvo':'dias até a prova');
   const b=$('dtContinue');b.dataset.go=S.disc.length?'plano':'edital';b.textContent=S.disc.length?'Continuar estudando →':'Escolher concurso →';
   set('dtHoras',dur(d.feitos));set('dtHorasNote','Disponibilidade semanal: '+dur(d.meta));set('dtRespostas',d.n);set('dtAcertos',d.n?Math.round(100*d.ok/d.n)+'%':'–');set('dtLacunas',d.lac);
-  const blocos=d.p.dias[0]?.blocos||[];$('dtAgenda').innerHTML=blocos.length?blocos.map(b=>item(b.t.d.nome,b.t.t.nome+' · '+b.dur+' min',S.done[b.id]?'Concluído':b.tipo)).join(''):'<p class="mute">'+(S.disc.length?'Nenhum bloco previsto para hoje.':'Aplique um edital e configure sua disponibilidade.')+'</p>';
+  const blocos=d.p.dias[0]?.blocos||[];$('dtAgenda').innerHTML=blocos.length?blocos.map(b=>item(b.t.d.nome,b.t.t.nome+' · '+b.dur+' min',S.done[b.id]?'Concluído':b.tipo)).join(''):'<p class="mute">'+(S.disc.length?'Nenhum bloco previsto para hoje.':'Selecione um concurso.')+'</p>';
   resumoRadar(ctx);
 }
 export function desempenho(ctx){

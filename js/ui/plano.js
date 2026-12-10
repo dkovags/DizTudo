@@ -30,7 +30,7 @@ function diaHTML(S, d) {
     + (d.esp ? ' <span class="small mute" style="font-weight:400">horário especial</span>' : '')
     + (d.previsao ? ' <span class="small mute" style="font-weight:400">previsão</span>' : '');
   const aviso = d.prova ? '<p class="no">Dia da prova</p>'
-    : d.vespera ? '<p class="small mute">Véspera: só revisão leve dos tópicos de maior peso, sem conteúdo novo. Descanse à noite.</p>' : '';
+    : d.vespera ? '<p class="small mute">Véspera · revisão leve</p>' : '';
   const corpo = d.blocos.length ? d.blocos.map((b, j) => blocoHTML(S, d, b, j)).join('') : (d.prova ? '' : '<p class="small mute">Sem horas disponíveis.</p>');
   return `<div class="day${d.vespera ? ' vespera' : ''}${d.previsao ? ' previsao' : ''}"><h3>${DIAS[d.dia.getDay()]} ${dm(d.dia)}${marcas}</h3>${aviso}${corpo}</div>`;
 }
@@ -48,8 +48,8 @@ function rAtrasos(ctx, tops) {
     const nomes = [...new Set(pend.map(b => b.t.t.nome))];
     const desde = pend.map(b => b.data).sort()[0];
     html += `<p><b>${pend.length} ${pend.length > 1 ? 'blocos atrasados' : 'bloco atrasado'}</b> (${num(h)} h) desde ${isoParaBR(desde)}: ${nomes.slice(0, 5).map(esc).join(', ')}${nomes.length > 5 ? ` e mais ${nomes.length - 5}` : ''}.</p>
-      <p class="small mute">Redistribuir põe esses blocos nos próximos dias, a partir de hoje, sem passar de ${Math.round(ATRASO_MAX_FRACAO * 100)}% do tempo de cada dia, para o conteúdo novo continuar andando. Os mais prioritários entram primeiro.</p>
-      <div class="row"><button class="btn red" type="button" id="redistribuir">Redistribuir nos próximos dias</button><button class="btn alt" type="button" id="descartar">Descartar</button></div>`;
+      <details class="dt-context small mute"><summary>ⓘ Redistribuição</summary><p>Até ${Math.round(ATRASO_MAX_FRACAO * 100)}% do tempo diário, por prioridade.</p></details>
+      <div class="row"><button class="btn red" type="button" id="redistribuir">Redistribuir</button><button class="btn alt" type="button" id="descartar">Descartar</button></div>`;
   }
   if (fila) html += `<p class="small mute"${pend.length ? ' style="margin-top:10px"' : ''}>${fila} ${fila > 1 ? 'blocos atrasados ainda esperam' : 'bloco atrasado ainda espera'} vaga; ${fila > 1 ? 'entram' : 'entra'} nos dias seguintes, conforme o tempo livre.</p>`;
   box.innerHTML = html;
@@ -62,7 +62,7 @@ export function montar(ctx) {
   $('foco').addEventListener('change', () => { ctx.S.foco = $('foco').value; ctx.replanejar(); render(ctx); });
   $('recalc').addEventListener('click', () => {
     ctx.replanejar(); semIdx = 0; render(ctx);
-    $('recalcMsg').textContent = 'Próximos 7 dias recalculados com as prioridades de hoje. O que você já fez hoje foi mantido.';
+    $('recalcMsg').textContent = 'Plano recalculado. Conclusões preservadas.';
   });
   $('atrasos').addEventListener('click', e => {
     const b = e.target.closest('button');
@@ -109,13 +109,12 @@ export function render(ctx) {
   $('foco').value = S.foco || 'fraco';
   $('formula').textContent = FORMULAS[S.foco || 'fraco'];
   const I = ctx.incid();
-  $('incSrc').textContent = I ? `Incidência calculada a partir de ${I.tot} itens classificados de ${I.np} provas reais.` : 'Incidência estimada pelos asteriscos do edital. Importe provas reais na aba Provas para calcular a incidência de verdade.';
-  $('fase').textContent = (P.reta ? 'Fase: reta final – mais revisões e questões, menos teoria nova.' : 'Fase: construção de base – teoria seguida de questões, com revisões em 1, 7 e 30 dias.') + ' A véspera da prova é só revisão.'
-    + (Object.keys(S.prof).length ? '' : ' Enquanto você não responde questões, o domínio vem da autoavaliação da aba Perfil; ajuste-a para o plano refletir o que você sabe menos.');
+  $('incSrc').textContent = I ? `Incidência calculada a partir de ${I.tot} itens classificados de ${I.np} provas reais.` : 'Incidência estimada pelo edital. Importe provas para refinar.';
+  $('fase').textContent = (P.reta ? 'Reta final' : 'Construção de base') + (Object.keys(S.prof).length ? '' : ' · Domínio estimado pela autoavaliação');
   $('semLabel').textContent = vis.length ? `Semana ${semIdx + 1} de ${P.semanas} · ${dm(vis[0].dia)} a ${dm(vis[vis.length - 1].dia)}` : '';
   $('semAnt').disabled = semIdx <= 0;
   $('semProx').disabled = semIdx >= P.semanas - 1;
-  $('semNota').textContent = S.prova ? '' : 'Informe a data da prova na aba Edital para o plano ir até ela. Sem data, mostro 4 semanas.';
+  $('semNota').textContent = S.prova ? '' : 'Sem data da prova · plano de 4 semanas.';
   $('semana').innerHTML = vis.map(d => diaHTML(S, d)).join('');
   $('prioBody').innerHTML = [...P.tops].sort((a, b) => b.prio - a.prio).map(t => `<tr><td>${esc(t.t.nome)}${t.inc > 1.2 ? ' <span class="small mute">alta incidência</span>' : ''}</td><td><span class="dot" style="background:${cor(t.i)}"></span>${esc(t.d.nome)}</td><td class="n">${pct(t.p)}</td><td class="n">${t.prio.toFixed(2)}</td></tr>`).join('');
 }

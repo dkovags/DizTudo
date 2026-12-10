@@ -7,16 +7,16 @@ import { BANCAS } from '../dominio/bancas.js';
 import { isoParaBR, hoje } from '../dominio/datas.js';
 import { liberarFuturo } from '../dominio/plano.js';
 import * as linha from './linha.js?v=6';
-import * as edital from './edital.js';
-import * as perfil from './perfil.js';
-import * as plano from './plano.js';
-import * as questoes from './questoes.js?v=7';
+import * as edital from './edital.js?v=8';
+import * as perfil from './perfil.js?v=8';
+import * as plano from './plano.js?v=8';
+import * as questoes from './questoes.js?v=8';
 import * as lacunas from './lacunas.js?v=4';
-import * as provas from './provas.js';
+import * as provas from './provas.js?v=8';
 
-import * as radar from './radar.js';
+import * as radar from './radar.js?v=8';
 
-import * as visual from './visual-v2.js?v=4';
+import * as visual from './visual-v2.js?v=8';
 import * as disciplina from './disciplina.js?v=4';
 const TELAS = { edital, perfil, plano, questoes, lacunas, provas, radar, disciplina,
   inicio: { montar: visual.montar, render: visual.inicio },
@@ -64,8 +64,8 @@ export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null 
   ctx.render = () => {
     const S = ctx.S;
     $('sub').textContent = S.disc.length
-      ? [S.cargo || 'Cargo não informado', BANCAS[S.banca].nome, S.prova ? 'prova em ' + isoParaBR(S.prova) : ''].filter(Boolean).join(' · ')
-      : 'Comece pelo edital do seu concurso em Meus concursos.';
+      ? [BANCAS[S.banca].nome, S.prova ? 'Prova: ' + isoParaBR(S.prova) : ''].filter(Boolean).join(' · ')
+      : '';
     visual.mapa(ctx);
     TELAS[ctx.aba].render(ctx);
     ctx.desenhar();

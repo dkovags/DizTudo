@@ -5,7 +5,7 @@ import { parseEdital, contarTopicos, buscarEditais } from '../dominio/edital.js'
 import { isoParaBR } from '../dominio/datas.js';
 import { EDITAIS, EXEMPLO } from '../dados/catalogo.js';
 import { lerTexto, semTexto } from '../servicos/pdf.js';
-import * as acervo from './acervo.js';
+import * as acervo from './acervo.js?v=8';
 import * as incidencia from './incidencia.js';
 import * as resumos from './resumos.js';
 
@@ -46,23 +46,23 @@ export function montar(ctx) {
 
   $('prog').addEventListener('input', () => {
     estadoAplicar(ctx);
-    if (!$('aplicar').disabled) $('editalMsg').textContent = 'Há alterações no conteúdo. Clique em Aplicar edital para usá-las.';
+    if (!$('aplicar').disabled) $('editalMsg').textContent = 'Alterações não aplicadas.';
   });
   $('irPerfil').addEventListener('click', () => { ctx.abrir('perfil'); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 
   $('aplicar').addEventListener('click', () => {
     const d = parseEdital($('prog').value, S().disc);
-    if (!d.length) { $('editalMsg').textContent = 'Nenhuma linha no formato esperado (Disciplina | nº de questões: tópico; tópico). Confira o texto.'; return; }
+    if (!d.length) { $('editalMsg').textContent = 'Formato inválido. Confira o conteúdo programático.'; return; }
     Object.assign(S(), { prog: $('prog').value, cargo: $('cargo').value.trim(), banca: $('banca').value, prova: $('prova').value, disc: d });
     ctx.replanejar();
-    $('editalMsg').textContent = `Edital aplicado: ${resumo(d)}. O plano, as questões e a linha de disciplinas já usam este edital.`;
+    $('editalMsg').textContent = `Edital aplicado: ${resumo(d)}.`;
     ctx.render(); estadoAplicar(ctx);
   });
 
   $('exemplo').addEventListener('click', () => {
     $('prog').value = EXEMPLO;
     if (!$('cargo').value) $('cargo').value = 'Analista Judiciário – Área Judiciária (exemplo)';
-    $('editalMsg').textContent = 'Exemplo preenchido. Clique em Aplicar edital.';
+    $('editalMsg').textContent = 'Exemplo pronto. Aplique o edital.';
     estadoAplicar(ctx);
   });
 
@@ -75,7 +75,7 @@ export function montar(ctx) {
     S().disc = parseEdital(e.prog, S().disc);
     $('cargo').value = S().cargo; $('banca').value = e.banca; $('prova').value = e.prova; $('prog').value = e.prog;
     ctx.replanejar();
-    $('editalMsg').textContent = `Edital aplicado: ${resumo(S().disc)}. Confira e ajuste se precisar.`;
+    $('editalMsg').textContent = `Edital aplicado: ${resumo(S().disc)}.`;
     ctx.render(); estadoAplicar(ctx);
   });
 
@@ -94,7 +94,7 @@ export function montar(ctx) {
       $('bruto').value = txt;
       $('arqMsg').textContent = `${f.name}: ${Math.round(txt.length / 1000)} mil caracteres lidos.${ctx.ia.disponivel ? ' Agora clique em Extrair estrutura com IA.' : ''}`;
     } catch (e) {
-      $('arqMsg').textContent = e && e.code === 'vazio' ? 'O PDF parece ser imagem escaneada, sem texto. Tente outra versão do edital.' : 'Não consegui ler o arquivo.';
+      $('arqMsg').textContent = e && e.code === 'vazio' ? 'PDF sem texto. Envie uma versão pesquisável.' : 'Não consegui ler o arquivo.';
     }
     $('arqBtn').disabled = false; $('arq').value = '';
   });
@@ -115,7 +115,7 @@ export function montar(ctx) {
         ctx.api.chamar('POST', '/acervo/editais/' + encodeURIComponent(ea.id) + '/estrutura',
           { cargo: S().cargoAlvo || r.cargo || '', disciplinas: r.disciplinas }).catch(() => {});
       }
-      $('extrMsg').textContent = 'Pronto. Confira o campo acima e clique em Aplicar edital.';
+      $('extrMsg').textContent = 'Confira e aplique o edital.';
     } catch (e) { $('extrMsg').textContent = 'Não consegui extrair. Tente colar só o anexo de conteúdos.'; }
     $('extrair').disabled = false;
   });

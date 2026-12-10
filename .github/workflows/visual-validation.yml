@@ -25,14 +25,17 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=7"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=7"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=8"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=8"></script><script type="module">
           import { desenhar, linhasRotulo } from './js/ui/linha.js?v=6';
-          import { indicesPorFormato } from './js/ui/questoes.js?v=7';
+          import { indicesPorFormato } from './js/ui/questoes.js?v=8';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
           const go=id=>document.querySelector('.dt-nav button[data-tab="'+id+'"]').click();
           try {
             check(el('gate').hidden,'gate local');
+            check(!el('dtPrioridades').open,'prioridades recolhidas');
+            check(Array.from(document.querySelectorAll('.dt-context')).every(d=>!d.open),'ajudas recolhidas');
+            check(el('qNote').tagName==='DETAILS','aviso IA contextual');
             check(!el('inicio').hidden,'inicio');
             check(el('dtRespostas').textContent==='0','respostas vazias reais');
             go('edital');el('cargo').value='Teste de interface';el('prog').value='Português | 10: Interpretação; Concordância';el('prog').dispatchEvent(new Event('input'));el('aplicar').click();

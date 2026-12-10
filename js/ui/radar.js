@@ -47,6 +47,6 @@ export function montar(ctx){
   $('radarMais').addEventListener('click',()=>{pagina++;buscar(ctx,true);});
 }
 export function render(ctx){
-  if(!ctx.api){$('radarMsg').textContent='Radar DizTudo disponível no portal conectado à API.';$('radarBuscar').disabled=true;return;}
+  if(!ctx.api){$('radarMsg').textContent='Radar indisponível sem conexão à API.';$('radarBuscar').disabled=true;return;}
   if(!carregado)buscar(ctx);
 }

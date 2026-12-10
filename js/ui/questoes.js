@@ -39,12 +39,12 @@ function usarBanco(ctx) {
   const t = ctx.achar($('qTop').value);
   if (t) {
     const re = itensReais(ctx.P, t.id);
-    if (re.length) { QS = re; $('qMsg').textContent = `${re.length} itens reais disponíveis neste tópico.`; rLista(ctx); return; }
+    if (re.some(q=>!formato||q.tipo===formato)) { QS = re; $('qMsg').textContent = `${re.length} itens reais disponíveis neste tópico.`; rLista(ctx); return; }
   }
-  if(formato==='ME'){QS=[];$('qMsg').textContent='Não há múltipla escolha no banco de exemplo. Use o acervo ou gere questões.';rLista(ctx);return;}
+  if(formato==='ME'){QS=[];$('qMsg').textContent='Banco de exemplo: apenas C/E.';rLista(ctx);return;}
   const nome = t ? t.t.nome.toLowerCase() : '';
   let qs = BANCO.filter(q => q.top === nome);
-  $('qMsg').textContent = qs.length ? 'Sem itens de provas reais neste tópico; usando o banco de exemplo.' : 'Sem itens reais nem de exemplo para este tópico; mostrando o banco de exemplo inteiro.';
+  $('qMsg').textContent = qs.length ? 'Banco de exemplo do tópico.' : 'Banco de exemplo geral.';
   if (!qs.length) qs = BANCO;
   const tops = ctx.topicos();
   QS = qs.map(q => { const tt = tops.find(x => x.t.nome.toLowerCase() === q.top); return { ...q, alternativas: [], tipo: 'CE', top: tt ? tt.id : $('qTop').value, origem: 'Banco de exemplo' }; });
@@ -72,7 +72,7 @@ async function montarCaderno(ctx) {
     $('cadAss').value = atual;
     QS = questoesDoCaderno(r.questoes, ctx.topicos(), $('qTop').value);
     limiteVisivel=quantidade;
-    $('cadMsg').textContent = QS.length ? 'Caderno carregado.' : 'Nenhuma questão neste recorte. Altere os filtros.';
+    $('cadMsg').textContent = QS.length ? '' : 'Nenhuma questão neste recorte. Altere os filtros.';
     $('qMsg').textContent = '';
     rLista(ctx);
   } catch (e) {
@@ -104,7 +104,7 @@ function rLista(ctx) {
   const lista=visiveis.map(({q})=>q);
   const msg=$('qFormatoMsg');
   msg.hidden=!QS.length;
-  msg.textContent=lista.length?lista.length+' questões exibidas de '+QS.length+' carregadas.':'Nenhuma questão deste formato no caderno carregado.';
+  msg.textContent=lista.length?lista.length+' questões · '+QS.length+' carregadas':'Sem questões deste formato no caderno.';
   const C = lista.filter(q => resp(q) && q.resp === q.gabarito).length;
   const E = lista.filter(q => resp(q) && q.resp !== q.gabarito).length;
   const cebr = lista.length && lista.every(q=>q.tipo==='CE');
@@ -168,7 +168,7 @@ export function montar(ctx) {
     const re=itensReais(ctx.P,id);
     QS=re;limiteVisivel=+$('qN').value;
     $('cadMsg').textContent='';
-    $('qMsg').textContent=QS.length?re.length+' itens reais disponíveis neste tópico.':'Tópico selecionado. Use as opções de questões reais ou de geração por IA, se disponíveis.';
+    $('qMsg').textContent=QS.length?re.length+' itens reais disponíveis neste tópico.':'Tópico selecionado.';
     rLista(ctx);
     $('qTop').focus({preventScroll:true});
   };

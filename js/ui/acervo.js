@@ -71,7 +71,7 @@ async function escolher(ctx, c) {
   if (c.editalUrl && linkSeguro(c.editalUrl)) { S.link = c.editalUrl; $('link').value = c.editalUrl; }
   ctx.replanejar(); ctx.render(); rAlvo(ctx);
   if (!c.edital) {
-    $('acMsg').textContent = 'Concurso escolhido. O edital ainda não tem texto no acervo: envie o PDF ou cole o conteúdo abaixo.';
+    $('acMsg').textContent = 'Edital sem texto. Envie o PDF ou cole o conteúdo.';
     return;
   }
   $('acMsg').textContent = 'Lendo o edital do acervo…';
@@ -82,15 +82,15 @@ async function escolher(ctx, c) {
     ctx.editalAcervo = { id: c.edital, cargo };
     // outro candidato já extraiu este edital para este cargo: usa a estrutura gravada, sem gastar IA
     if (e.estrutura && aplicarEstrutura(ctx, e.estrutura)) {
-      $('acMsg').textContent = 'Edital carregado com o conteúdo programático já extraído para este cargo. Confira e clique em Aplicar edital.';
+      $('acMsg').textContent = 'Confira e aplique o edital.';
       $('bruto').scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     if (ctx.ia.disponivel) {
-      $('acMsg').textContent = 'Edital carregado. Extraindo o conteúdo programático com IA…';
+      $('acMsg').textContent = 'Extraindo conteúdo programático…';
       $('extrair').click();
     } else {
-      $('acMsg').textContent = 'Edital carregado no campo "Texto do edital". Sem IA disponível, monte o conteúdo programático a partir dele.';
+      $('acMsg').textContent = 'Texto carregado. Preencha o conteúdo programático.';
     }
     $('bruto').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (err) {

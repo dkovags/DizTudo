@@ -34,8 +34,8 @@ async function importar(ctx, arquivos) {
       } else {
         if (!ctx.ia.disponivel) {
           msg.textContent = ctx.modo === 'portal'
-            ? 'Separar os itens dos cadernos exige a IA, que ainda não está ligada nesta versão. Gabaritos já podem ser importados.'
-            : 'Para separar os itens dos cadernos, autorize a IA da página (gere uma questão na aba Questões) e tente de novo.';
+            ? 'IA indisponível. Apenas gabaritos podem ser importados.'
+            : 'Autorize a IA para importar provas.';
           falhas++; continue;
         }
         const pr = await lerCaderno(ctx, pages, f.name, aviso);
@@ -44,7 +44,7 @@ async function importar(ctx, arquivos) {
       }
       parear(ctx.P);
       if (ctx.salvarP()) ok++;
-      else { msg.textContent = 'O armazenamento do navegador ficou cheio. Remova algumas provas para importar outras.'; break; }
+      else { msg.textContent = 'Armazenamento cheio. Remova provas para continuar.'; break; }
     } catch (e) {
       if (e && e.code === 'not_granted') { msg.textContent = 'A IA não foi autorizada nesta visualização.'; break; }
       falhas++;

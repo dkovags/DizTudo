@@ -47,14 +47,14 @@
 
   <section class="tx-sec" id="sec-graf">
     <h2>Disciplinas com mais ocorrências</h2>
-    <p class="small mute">As 20 primeiras pela soma de ocorrências nos editais dos pares confirmados.</p>
+    
     <div class="tx-leg"><span><i style="background:var(--roxo2)"></i>Pares revistos antes</span><span><i style="background:var(--green)"></i>Pares revistos na Etapa 3</span></div>
     <div class="tx-graf" id="graf"></div>
   </section>
 
   <section class="tx-sec" id="sec-disc">
     <h2>Todas as disciplinas</h2>
-    <p class="small mute">Linhas em verde têm conceitos criados na Etapa 3. Um par com chaves de duas disciplinas conta nas duas. Clique no título da coluna para ordenar.</p>
+    <details class="small mute"><summary>ⓘ Leitura da tabela</summary><p>Verde: conceitos da Etapa 3. Pares multidisciplinares contam em cada disciplina. Clique nos títulos para ordenar.</p></details>
     <div class="tx-filtros">
       <select id="fArea" aria-label="Área"><option value="">Todas as áreas</option></select>
       <input id="fDisc" type="search" placeholder="Filtrar por código ou nome" aria-label="Filtrar disciplinas">
@@ -64,13 +64,13 @@
 
   <section class="tx-sec" id="sec-can">
     <h2>Unificações canônico/alias</h2>
-    <p class="small mute">O mesmo assunto em duas disciplinas. Na importação, o alias vira só um vínculo em <i>assunto_disciplina</i> e os pares dele passam para o canônico, sem duplicar questões.</p>
+    <details class="small mute"><summary>ⓘ Como funciona</summary><p>O alias aponta para o conceito canônico, sem duplicar questões.</p></details>
     <div class="tx-box"><table class="tx-tab" id="tCan"></table></div>
   </section>
 
   <section class="tx-sec" id="sec-novos">
     <h2>Conceitos criados na Etapa 3</h2>
-    <p class="small mute">Conceitos com 0 pares são pais criados para agrupar folhas.</p>
+    <details class="small mute"><summary>ⓘ Conceitos sem pares</summary><p>São pais usados para agrupar folhas.</p></details>
     <div class="tx-filtros">
       <select id="fNovosDisc" aria-label="Disciplina"><option value="">Todas as disciplinas</option></select>
       <input id="fNovos" type="search" placeholder="Filtrar por nome" aria-label="Filtrar conceitos novos">
@@ -80,7 +80,7 @@
 
   <section class="tx-sec" id="sec-gen">
     <h2>Pares só no nível da disciplina</h2>
-    <p class="small mute">Títulos genéricos de edital (por exemplo, “Matemática Financeira” dentro de um bloco maior), ligados à disciplina inteira.</p>
+    <details class="small mute"><summary>ⓘ Sobre os pares</summary><p>Tópicos genéricos de edital ligados à disciplina inteira.</p></details>
     <div class="tx-box"><table class="tx-tab" id="tGen"></table></div>
   </section>
 

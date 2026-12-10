@@ -55,7 +55,7 @@ export function montar(ctx) {
     S().horasDia[k] = Math.max(0, Math.min(16, +v || 0));
     ctx.replanejar();
     $('excData').value = ''; $('excH').value = '';
-    $('excMsg').textContent = 'Data adicionada. O plano já considera esse horário.';
+    $('excMsg').textContent = 'Horário atualizado.';
     rExcecoes(S());
   });
   $('excList').addEventListener('click', e => {
@@ -73,7 +73,7 @@ export function montar(ctx) {
   });
 
   $('matAdd').addEventListener('click', () => {
-    if (!S().disc.length) { $('matMsg').textContent = 'Aplique o edital antes, para o DizTudo saber os tópicos.'; return; }
+    if (!S().disc.length) { $('matMsg').textContent = 'Aplique um edital primeiro.'; return; }
     const disc = $('matDisc').value;
     const aulas = lerIndice($('matTxt').value, $('matLink').value.trim(), novoId);
     if (!aulas.length) { $('matMsg').textContent = 'Não encontrei aulas no texto. Cole uma aula por linha.'; return; }
@@ -83,7 +83,7 @@ export function montar(ctx) {
     S().materiais.push({ id: novoId(), nome: $('matNome').value.trim() || disc || 'Curso', disc, aulas });
     ctx.salvar();
     $('matTxt').value = ''; $('matNome').value = ''; $('matLink').value = '';
-    $('matMsg').textContent = `${aulas.length} aulas importadas, ${assoc} associadas automaticamente pelo título. Confira abaixo e corrija o que precisar.`;
+    $('matMsg').textContent = `${aulas.length} aulas · ${assoc} associadas.`;
     rMaterial(ctx);
   });
 
