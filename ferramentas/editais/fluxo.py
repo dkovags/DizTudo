@@ -18,9 +18,10 @@ for d,c,*_ in A: VAL[d].add(c)
 VIZ={'inf':['sgi','red','cdi','gti','dev','bdd','gpu','eng','com'],'rlm':['mat','est','mfi'],'mat':['est','mfi','edu','rlm'],'grh':['agr'],'cpu':['fin'],
      'pcv':['con'],'bdd':['cdi','sgi','red'],'amb':['urb','eam','bio'],'ecv':['eam','eng','sgt','aqu'],'med':['mlg'],
      'adm':['con','fin','eti','gpu','eco','dec'],'civ':['emp','cdc','ntr','est2','eca','urb','dig'],'agr':['grh','gpu','fin','fmc','adm'],
-     'por':['lin','art','edu'],'atu':['atr','pre'],'atr':['est','pre']}
+     'por':['lin','art','edu'],'atu':['atr','pre'],'geo':['glg'],'glg':['geo','eam'],'atr':['est','pre']}
 # Códigos que mudaram de disciplina (09/12/2026, pedido do Diego): respostas antigas são traduzidas na montagem
-MAPA={('est','est09'):('atr',None),('est','est09s01'):('atr','atr01s01'),('est','est09s02'):('atr','atr01s02'),
+# eng04 de eam renumerado para eamn04; Geologia (glg) criada (09/12/2026, pedido do Diego)
+MAPA={('eam','eng04'):('eam','eamn04'),('eam','eng04s01'):('eam','eamn04s01'),('eam','eng04s02'):('eam','eamn04s02'),('eam','eng04s03'):('eam','eamn04s03'),('eam','eng04s04'):('eam','eamn04s04'),('eam','eng04s05'):('eam','eamn04s05'),('est','est09'):('atr',None),('est','est09s01'):('atr','atr01s01'),('est','est09s02'):('atr','atr01s02'),
       ('est','est09s03'):('atr','atr02s01'),('est','est09s04'):('atr','atr02s02'),('est','est09s05'):('atr','atr02s03'),
       ('con','c17'):('dec',None),('con','c17s01'):('dec','dec01s01'),('con','c17s02'):('dec','dec02s01'),('con','c17s03'):('dec','dec02s02')}
 def mapear(ch):
