@@ -1,0 +1,163 @@
+# Handoff: migração das bases do DizTudo para a Oracle Cloud
+
+De Claude para Codex, 10/12/2026. Leia antes o `AGENTS.md`, cujas regras de aprovação, segredos e deploy valem para tudo o que está aqui.
+
+## 1. Objetivo
+
+Tirar as bases do DizTudo do Neon gratuito, onde cada branch tem limite de 1 GB e a central já está em 791 MB, e levá-las para um PostgreSQL 17 próprio numa VM *Always Free* da Oracle (região sa-saopaulo-1). Requisitos: custo zero, sem perda de dados e com caminho de volta em cada etapa.
+
+**Entram:**
+
+| Base | Projeto Neon | Tamanho (10/12) | Chave no `config.php` |
+|---|---|---|---|
+| Central | lively-cherry-46934510 (branch br-winter-bar-b60xwh5c) | 791 MB | `db.url` |
+| Grupo A (Vunesp, Cesgranrio, IBFC, Quadrix, Consulplan) | weathered-silence-06572564 | 319 MB | `questoes_bases.grupo_a` |
+| Cebraspe (últimos 10 anos) | crimson-mud-97915994 | 263 MB | `questoes_bases.cebraspe` |
+| FCC | crimson-fog-89427472 | 215 MB | `questoes_bases.fcc` |
+| FGV | steep-king-99318951 | 141 MB | `questoes_bases.fgv` |
+| Grupo B (Funrio e bancas novas) | bitter-leaf-49520552 | 104 MB | `questoes_bases.grupo_b` |
+| Cebraspe antigas | small-sun-21191105 | 35 MB | `questoes_bases.cebraspe_antigas` |
+
+O total é de cerca de 1,9 GB, todas em PostgreSQL 17. As seis bases de questões têm as mesmas 9 tabelas, a extensão `pg_trgm` em `public` e o papel `diztudo_api` (leitura e escrita só no schema `diztudo`). A central tem 62 tabelas e só `plpgsql`.
+
+**Não entram:**
+
+- Os projetos `diztudo-arquivos-*` e `diztudo-acervo-*` (us-east-1, PG 18). São o armazenamento S3 dos PDFs (`ClienteS3`, chaves `armazenamento*` do config) e continuam no Neon por enquanto.
+- `steep-truth-72186824` (proibido), `splitapp`, `diacerto*`, `pdtic` e "POO 2026.2 JDBC".
+
+**Regra:** nada é apagado no Neon. As bases antigas ficam sem escrita, como cópia fria, por 30 dias depois do corte. A exclusão só acontece com pedido explícito do Diego.
+
+## 2. O que já foi verificado
+
+| Item | Resultado | Onde ver |
+|---|---|---|
+| PHP do cPanel | 8.2.36 (`/opt/alt/php82`, CloudLinux) | `diztudo.backup_execucoes`, tarefa `diag_portas` (central) |
+| Extensões | O Diego ativou `pdo_pgsql` e `pgsql` em 10/12. Teste de conexão direta (só leitura) com a central: ok, 76 ms | mesma tabela, chave `pdo_central` |
+| Portas de saída do cPanel | Todas abertas: 5432, 5433, 6543, 443, 80, 8443, 3306, 22, 2083 | mesma tabela |
+| Latência do cPanel | 1 ms até a OCI São Paulo e 5 ms até o Neon sa-east-1 | mesma tabela |
+| *Driver* atual | `db.driver = neon_http` (SQL por HTTPS). Existia porque faltava `pdo_pgsql`, o que já está resolvido | `backend/config/config.example.php` |
+
+O *driver* vale para tudo: `App::conectar` e `BasesQuestoes::doConfig` leem o mesmo `db.driver`. Com `pdo`, o `PdoDatabase` conecta tanto no Neon quanto em qualquer outro PostgreSQL, porque só acrescenta `options=endpoint` quando o *host* termina em `.neon.tech`. Por isso dá para trocar o *driver* antes de trocar os *hosts*.
+
+## 3. Situação da VM na Oracle (bloqueio atual)
+
+- **Workflow:** `.github/workflows/oracle-criar-maquina.yml`, agendado de 15 em 15 minutos até 16/12/2026. Cada rodada tenta por até 5h40.
+- **O que ele cria:**
+  - a rede (VCN, sub-rede pública e *internet gateway*), se ainda não existir;
+  - as Micro `diztudo-micro-1` e `-2` (VM.Standard.E2.1.Micro, 50 GB de disco cada);
+  - a A1 `diztudo-bd` (Ampere; tenta 2 OCPU e 12 GB, depois 1 e 6, depois 4 e 24, com 100 GB de disco).
+- **Credenciais:** segredo `OCI_PRIVATE_KEY` (chave de API). A chave SSH pública está em `infra/oracle/diztudo-bd.pub`. A chave privada correspondente não está no repositório; confirme com o Diego onde está antes de depender de SSH.
+- **Resultado em 10/12:** nenhuma VM foi criada.
+  - A A1 e as Micro retornaram "Out of host capacity".
+  - A configuração de 4 OCPU retornou LimitExceeded.
+  - A rodada 48485674757 terminou cancelada por tempo. Confira se ainda há rodadas agendadas.
+- **O que mais ajuda:** o Diego converter a conta para *Pay As You Go*. Ela continua gratuita dentro dos limites do *Always Free*, tem prioridade de capacidade e elimina o risco de a Oracle recuperar instâncias ociosas. Só ele pode fazer isso, porque envolve cartão. Sugira também um alerta de orçamento de US$ 1.
+
+## 4. Arquitetura de destino
+
+- **Sistema e banco:** Oracle Linux 9 (a imagem que o workflow usa) ou Ubuntu 24.04, com PostgreSQL 17 do repositório oficial PGDG.
+- **Organização:** um cluster com um *database* por base: `central`, `q_fcc`, `q_grupo_a`, `q_grupo_b`, `q_cebraspe`, `q_cebraspe_antigas` e `q_fgv`. O schema `diztudo` é mantido. Nesta etapa a API não muda; só mudam as URLs.
+- **Extensão:** `pg_trgm` no schema `public` das bases de questões.
+- **Papéis:**
+  - `diztudo_api`, com os mesmos privilégios de hoje (leitura e escrita no schema `diztudo`, uso das sequências);
+  - um dono por *database*, usado na carga;
+  - autenticação `scram-sha-256`;
+  - senhas geradas na VM e levadas ao `config.php` do servidor por um passo de deploy, no padrão de `backend/bin/trocar-central.php`. Elas nunca passam pelo chat nem pelo Git.
+- **Rede:**
+  - porta 5432 aberta só para o IP de saída do cPanel (está em `diag_portas.ip_saida`), na *Security List* da OCI e no *firewall* da VM;
+  - `hostssl` no `pg_hba.conf`. Um certificado autoassinado basta para `sslmode=require`; Let's Encrypt em `db.kovags.com` permite `verify-full`.
+- **SSH:** só por chave. Para operar sem SSH de fora, a recomendação é um *runner* autohospedado do GitHub Actions na VM, só com conexões de saída e com *workflows* `runs-on: self-hosted` disparados por push em `main` (nunca por *pull request*). O repositório é público, então isso precisa do "sim" do Diego; o ideal é torná-lo privado antes (decisão pendente).
+- **Se só as Micro saírem (1 GB de RAM):** `shared_buffers` de 256 MB, `work_mem` de 4 MB, `max_connections` de 40 e swap de 2 GB. Quando a A1 sair, muda-se de máquina com o mesmo procedimento da fase 3.
+
+## 5. Plano por fases
+
+Cada fase termina num portão, com o "sim" do Diego no chat.
+
+### F1 – Preparar a VM (configuração persistente: precisa de aprovação)
+
+1. Instalar o PostgreSQL 17 e configurar TLS, `pg_hba`, *firewall*, papéis e os *databases* vazios.
+2. Configurar o backup:
+   - `pg_dump -Fc` diário de cada *database* às 03:30, enviado ao *Object Storage* da OCI (20 GB gratuitos), com retenção de 7 cópias diárias e 4 semanais;
+   - teste automático de restauração uma vez por mês.
+3. Opcional, se o Diego quiser perder no máximo minutos em vez de um dia: pgBackRest com WAL contínuo no *Object Storage*.
+
+**Aceite:** o cPanel conecta na VM com `sslmode=require` (repita o padrão do `diag-portas`, só leitura) e um backup completo é restaurado num *database* de teste.
+
+### F2 – Trocar o *driver* para `pdo`, ainda no Neon (deploy: precisa de aprovação)
+
+Um passo único de deploy:
+
+- troca `db.driver` de `neon_http` para `pdo` no `config.php` do servidor, com cópia `config.php.antes-pdo` e conferência de que o resto do arquivo continua igual (padrão do `trocar-central.php`);
+- usa as URLs *pooled* do Neon com `sslmode=require`;
+- faz testes de fumaça na API, em leitura e escrita.
+
+**Motivo:** isola a mudança de *driver* da mudança de *host*. O `NeonHttpDatabase` tinha a restrição de "leituras antes de escritas dentro da transação"; o PDO não tem.
+
+**Volta:** restaurar `config.php.antes-pdo`.
+
+### F3 – Ensaio (sem parar nada)
+
+1. Na VM, `pg_dump -Fc` de cada base do Neon e `pg_restore` local. Use `--no-owner --no-privileges` e recrie os *grants*.
+2. Valide cada base:
+   - contagem de linhas de todas as tabelas, comparando Neon com VM;
+   - *checksum* das tabelas-chave com `md5(string_agg(... order by pk))`: `questoes`, `questoes_texto`, `classificacoes`, `cadernos` e os 3 gabaritos nas bases; `classificacoes_prontas`, `acervo_arquivos`, `acervo_eventos` e `usuarios` na central;
+   - *sequences* (`last_value` maior ou igual ao maior id), índices, *constraints*, *triggers* e extensões.
+3. Meça o tempo de cada base para dimensionar a janela de corte.
+
+### F4 – Corte, uma base por vez (cada corte precisa de aprovação)
+
+A ordem começa pela menor: `cebraspe_antigas`, depois `grupo_b`, `fgv`, `fcc`, `cebraspe`, `grupo_a` e, por último, a central.
+
+1. Congelar a escrita:
+   - pausar a coleta (`acervo-operarios.yml`, por push que comente o *schedule*) e o cron do servidor;
+   - se a API tiver rotas de escrita na base, ligar um modo de manutenção.
+2. Fazer o *dump* final, restaurar e validar como na F3.
+3. Trocar a URL da base no `config.php` por um passo de deploy, com cópia `config.php.antes-oracle-<base>`.
+4. Rodar os testes de fumaça e reabrir a escrita.
+
+**Volta:** restaurar a cópia do `config.php`. O Neon ficou intacto e sem escrita.
+
+### F5 – Estabilização (7 dias)
+
+- Monitorar disco, memória, conexões, backups e erros da API.
+- Trocar `SnapshotNeon` (snapshot diário pela API do Neon) pelo backup da VM.
+- Desativar o que depende da API do Neon para as bases migradas (`trocar-central.php`).
+
+### F6 – Desligar o Neon
+
+Depois de 30 dias, e só com pedido explícito do Diego.
+
+### F7 – Consolidar as 7 bases numa só (projeto separado, depois da F6)
+
+- **Motivo:** a divisão só existia pelo limite de 1 GB.
+- **Problema:** cada base tem a própria numeração. `questoes.id`, `textos_base.id` e `discursivas.id` repetem valores entre bases; `cadernos` usa `arquivo_id`, que é único na central.
+- **Método aprovado pelo Diego:**
+  1. Criar a tabela única com `id` *identity* e colunas `base` e `id_antigo`.
+  2. Inserir base por base, sem o id.
+  3. Inserir as tabelas filhas (`questoes_texto`, gabaritos, `classificacoes`) ligando o par (`base`, `id_antigo`) ao id novo. O mesmo vale para `textos_base`.
+  4. Validar contagens e órfãos.
+- **Antes de começar:** verificar se algo fora das bases guarda o id da questão (estado dos usuários na central, `js/dominio/*`).
+- **Código a adaptar:** `RegrasBases`, `BasesService`, `BasesQuestoes` e as cópias de prontas.
+
+## 6. Classificação das questões (contexto)
+
+- A tabela `diztudo.classificacoes_prontas` da central guarda 116.534 classificações por hash (fonte `claude:haiku-5.5`).
+  - O servidor copia essas linhas para `diztudo.classificacoes` das bases (`QuestoesRepository::carregadosComProntas`).
+  - O `RecargaService` converte as classificações das bases em prontas antes de recarregar.
+- A FCC está classificada até o caderno 155999. As outras bancas não começaram.
+- A carga está **parada a pedido do Diego**. Os arquivos de trabalho ficaram no ambiente do Claude, não no repositório, e o Codex não precisa deles: as prontas vão junto com a central na migração.
+- **Regra do Diego enquanto a central estiver no Neon:** ao chegar a 850 MB, as classificações novas passam a ser gravadas direto nas bases (juntando pelo hash com `diztudo.questoes`), e as prontas já aplicadas saem da central. Depois da migração, o limite deixa de existir.
+- **Pendente:** um job de importação de classificações por arquivo (a "opção 3"), a ser escrito só depois que a carga terminar.
+
+## 7. Itens soltos
+
+- **Passo `diag-portas`:** o `.cpanel.yml` ainda tem o passo único (marcas `diag-portas-20261210*`). Ele não roda de novo por causa da marca de concluído e pode ser removido num próximo deploy aprovado. O comando `diag-portas` em `backend/bin/acervo.php` pode ficar como ferramenta.
+- **Caderno 155509 (FCC):** a extração gravou o gabarito como se fossem 10 questões.
+- **Documentos de apoio:** `docs/passagem.md` (estado geral) e `docs/backlog.md`.
+
+## 8. Pendências do Diego
+
+1. Converter a conta da Oracle para *Pay As You Go*, o que mais ajuda a destravar a VM.
+2. Informar onde está a chave privada SSH de `infra/oracle/diztudo-bd.pub`.
+3. Decidir se o repositório vira privado antes do *runner* autohospedado.
+4. Aprovar a F1 quando a VM existir.
