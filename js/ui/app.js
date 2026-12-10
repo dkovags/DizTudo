@@ -6,20 +6,21 @@ import { incidencia } from '../dominio/provas.js';
 import { BANCAS } from '../dominio/bancas.js';
 import { isoParaBR, hoje } from '../dominio/datas.js';
 import { liberarFuturo } from '../dominio/plano.js';
-import * as linha from './linha.js?v=3';
+import * as linha from './linha.js?v=4';
 import * as edital from './edital.js';
 import * as perfil from './perfil.js';
 import * as plano from './plano.js';
-import * as questoes from './questoes.js';
-import * as lacunas from './lacunas.js';
+import * as questoes from './questoes.js?v=4';
+import * as lacunas from './lacunas.js?v=4';
 import * as provas from './provas.js';
 
 import * as radar from './radar.js';
 
-import * as visual from './visual-v2.js';
-const TELAS = { edital, perfil, plano, questoes, lacunas, provas, radar,
+import * as visual from './visual-v2.js?v=4';
+import * as disciplina from './disciplina.js?v=4';
+const TELAS = { edital, perfil, plano, questoes, lacunas, provas, radar, disciplina,
   inicio: { montar: visual.montar, render: visual.inicio },
-  desempenho: { montar() {}, render(ctx) { lacunas.render(ctx); visual.desempenho(ctx); } },
+  desempenho: { montar() {}, render(ctx) { visual.desempenho(ctx); } },
   acervo: { montar() {}, render(ctx) { edital.render(ctx); } },
   admin: { montar() {}, render() {} },
 };
@@ -44,6 +45,7 @@ export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null 
 
   ctx.abrir = aba => {
     if (!Object.hasOwn(TELAS, aba)) aba = 'inicio';
+    if (aba === 'disciplina' && !ctx.S.disc[ctx.disciplinaIdx]) aba = 'desempenho';
     ctx.aba = aba;
     document.querySelectorAll('.dt-nav button[data-tab], .dt-bottom button[data-tab]').forEach(b => b.setAttribute('aria-current', b.dataset.tab === aba ? 'page' : 'false'));
     document.querySelectorAll('#dtMain > section').forEach(s => { s.hidden = s.id !== aba; });
@@ -51,6 +53,14 @@ export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null 
     ctx.render();
   };
 
+  ctx.abrirDisciplina = (idx, filtro = 'todos') => {
+    if (!Number.isInteger(idx) || !ctx.S.disc[idx]) return;
+    if (ctx.aba !== 'disciplina') ctx.disciplinaOrigem = ['inicio','lacunas','desempenho'].includes(ctx.aba) ? ctx.aba : 'desempenho';
+    ctx.disciplinaIdx = idx;
+    $('dtDiscFilter').value = filtro;
+    ctx.abrir('disciplina');
+    $('dtDiscTitle').focus({preventScroll:true});
+  };
   ctx.render = () => {
     const S = ctx.S;
     $('sub').textContent = S.disc.length

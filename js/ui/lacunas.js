@@ -6,21 +6,25 @@ import { avaliados, listarLacunas, erroMaisComum, LIMIAR_LACUNA } from '../domin
 export function montar(ctx) {
   $('bkDesc').textContent = ctx.repo.descricao;
   $('lacList').addEventListener('click', e => {
-    const b = e.target.closest('[data-ref]');
-    if (b) ctx.reforcar(b.dataset.ref);
+    const b = e.target.closest('[data-lac-disc]');
+    if (b) ctx.abrirDisciplina(Number(b.dataset.lacDisc), 'lacunas');
   });
   $('copiar').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(JSON.stringify(ctx.S)); $('bkMsg').textContent = 'Backup copiado.'; }
-    catch (e) { $('bk').value = JSON.stringify(ctx.S); $('bkMsg').textContent = 'Copie o texto do campo abaixo.'; }
+    catch (e) { $('dtRestore').open = true; $('bk').value = JSON.stringify(ctx.S); $('bk').select(); $('bkMsg').textContent = 'Copie o texto selecionado.'; }
   });
   $('restaurar').addEventListener('click', () => {
     try {
       const x = JSON.parse($('bk').value);
-      if (!x.disc) throw 0;
+      if (!x || !Array.isArray(x.disc) || !x.prof || !Array.isArray(x.horas) || !x.done) throw 0;
+      if (!confirmar($('restaurar'), 'Confirmar restauração')) return;
       ctx.S = x; ctx.salvar();
       ctx.repo.flush().then(() => location.reload());
     } catch (e) { $('bkMsg').textContent = 'Backup inválido.'; }
   });
+  $('bk').addEventListener('input', () => { delete $('restaurar').dataset.c; $('restaurar').textContent = 'Restaurar backup'; });
+  $('dtRestore').addEventListener('toggle', () => { if (!$('dtRestore').open) { delete $('restaurar').dataset.c; $('restaurar').textContent = 'Restaurar backup'; } });
+  $('dtReset').addEventListener('toggle', () => { if (!$('dtReset').open) { delete $('zerar').dataset.c; $('zerar').textContent = 'Zerar desempenho'; } });
   $('zerar').addEventListener('click', () => {
     const b = $('zerar');
     if (!confirmar(b, 'Confirmar: zerar?')) return;
@@ -32,17 +36,7 @@ export function montar(ctx) {
 }
 
 export function render(ctx) {
-  const S = ctx.S, tops = ctx.topicos(), av = avaliados(S, tops), lac = listarLacunas(S, tops);
-  $('lacList').innerHTML = lac.length
-    ? lac.map(t => {
-      const er = erroMaisComum(S.prof[t.id]);
-      return `<div class="blk" style="grid-template-columns:1fr auto"><span><span class="dot" style="background:${cor(t.i)}"></span><b>${esc(t.t.nome)}</b> <span class="small mute">${esc(t.d.nome)} · domínio ${pct(t.p)}${er ? ' · ' + ERROS[er] : ''}</span></span><button class="btn red" type="button" data-ref="${esc(t.id)}">Reforçar</button></div>`;
-    }).join('')
-    : `<p class="mute">${av.length ? 'Nenhuma lacuna detectada até agora.' : 'Responda questões para o sistema identificar lacunas.'}</p>`;
-  $('desBody').innerHTML = av.length
-    ? av.sort((a, b) => a.p - b.p).map(t => {
-      const P = S.prof[t.id], er = erroMaisComum(P);
-      return `<tr><td>${esc(t.t.nome)}</td><td class="n">${P.n}</td><td class="n">${P.ok}</td><td><div class="bar" title="${pct(t.p)}"><b style="width:${pct(t.p)};background:${t.p < LIMIAR_LACUNA ? 'var(--red)' : 'var(--green)'}"></b></div></td><td>${er ? ERROS[er] : '–'}</td></tr>`;
-    }).join('')
-    : '<tr><td colspan="5" class="mute">Sem respostas ainda.</td></tr>';
+  const S=ctx.S,tops=ctx.topicos(),lac=listarLacunas(S,tops);
+  const grupos=S.disc.map((d,i)=>({d,i,lac:lac.filter(t=>t.d===d)})).filter(g=>g.lac.length).sort((a,b)=>a.lac[0].p-b.lac[0].p);
+  $('lacList').innerHTML=grupos.length?grupos.map(g=>'<button type="button" class="dt-disc-row" data-lac-disc="'+g.i+'"><span><span class="dot" style="background:'+cor(g.i)+'"></span><b>'+esc(g.d.nome)+'</b><small>'+g.lac.length+(g.lac.length===1?' lacuna':' lacunas')+'</small></span><span aria-hidden="true">›</span></button>').join(''):'<div class="dt-empty"><p>'+(!tops.length?'Selecione um edital para começar.':tops.some(t=>S.prof[t.id]?.n>0)?'Nenhuma lacuna identificada.':'Responda questões para identificar seus pontos de revisão.')+'</p><button class="btn alt" type="button" data-go="'+(tops.length?'questoes':'edital')+'">'+(tops.length?'Resolver questões':'Selecionar concurso')+'</button></div>';
 }

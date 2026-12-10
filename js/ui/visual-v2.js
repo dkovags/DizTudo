@@ -3,7 +3,7 @@ import { $, esc, pct } from './util.js';
 import { gerarPlano, horasDoDia } from '../dominio/plano.js';
 import { hoje, ds, somarDias } from '../dominio/datas.js';
 import { listarLacunas, dominioMedido } from '../dominio/proficiencia.js';
-const NOMES={inicio:'Visão geral',radar:'Radar DizTudo',edital:'Meus concursos',plano:'Plano DizTudo',questoes:'Questões',lacunas:'Revisão e lacunas',desempenho:'Desempenho',acervo:'Acervo',provas:'Provas reais',perfil:'Meu perfil',admin:'Administração'};
+const NOMES={inicio:'Visão geral',radar:'Radar DizTudo',edital:'Meus concursos',plano:'Plano DizTudo',questoes:'Questões',lacunas:'Revisão e lacunas',desempenho:'Desempenho',acervo:'Acervo',provas:'Provas reais',perfil:'Meu perfil',admin:'Administração',disciplina:'Disciplina'};
 const norm=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 export const abaInicial=()=>Object.hasOwn(NOMES,location.hash.slice(1))?location.hash.slice(1):'inicio';
 let menuAberto=false;
@@ -18,16 +18,17 @@ export function montar(ctx){
   window.addEventListener('hashchange',()=>{const id=abaInicial();if(id!==ctx.aba)ctx.abrir(id);});
   $('dtSearch').addEventListener('submit',e=>{e.preventDefault();const q=norm($('dtQuery').value);if(!q)return;if(norm('Taxonomia').includes(q)&&q.length>=3){location.assign('taxonomia/');return;}const id=Object.keys(NOMES).find(k=>norm(NOMES[k])===q)||Object.keys(NOMES).find(k=>norm(NOMES[k]).includes(q));if(id){$('dtQuery').value='';ctx.abrir(id);}else{$('dtQuery').setCustomValidity('Módulo não encontrado.');$('dtQuery').reportValidity();}});
   $('dtQuery').addEventListener('input',()=> $('dtQuery').setCustomValidity(''));
+  $('dtPerfDisc').addEventListener('click', e=>{const b=e.target.closest('[data-open-disc]');if(b)ctx.abrirDisciplina(Number(b.dataset.openDisc));});
 }
 export function navegar(ctx){
-  $('dtCrumb').textContent=NOMES[ctx.aba]||'DizTudo';
+  $('dtCrumb').textContent=ctx.aba==='disciplina'?(ctx.S.disc[ctx.disciplinaIdx]?.nome||'Disciplina'):(NOMES[ctx.aba]||'DizTudo');
   if(location.hash!=='#'+ctx.aba)history.replaceState(null,'',location.pathname+location.search+'#'+ctx.aba);
   if(menuAberto)menu(false);window.scrollTo(0,0);
 }
 export function mapa(ctx){
   const dest={inicio:'dtMapHome',lacunas:'dtMapLacunas',desempenho:'dtMapPerf'}[ctx.aba];
   const node=$('dtMap');if(dest){$(dest).append(node);node.hidden=false;}else node.hidden=true;
-  const has=ctx.S.disc.length>0;$('fig').hidden=$('figLeg').hidden=!has;$('dtMapEmpty').hidden=has;
+  const has=ctx.S.disc.length>0;$('dtMapScroll').hidden=$('fig').hidden=$('figLeg').hidden=!has;$('dtMapEmpty').hidden=has;
 }
 const dur=m=>Math.floor(m/60)+'h'+(m%60?' '+String(m%60).padStart(2,'0'):'');
 function dados(ctx){
@@ -52,10 +53,10 @@ export function inicio(ctx){
   const b=$('dtContinue');b.dataset.go=S.disc.length?'plano':'edital';b.textContent=S.disc.length?'Continuar estudando →':'Escolher concurso →';
   set('dtHoras',dur(d.feitos));set('dtHorasNote','Disponibilidade semanal: '+dur(d.meta));set('dtRespostas',d.n);set('dtAcertos',d.n?Math.round(100*d.ok/d.n)+'%':'–');set('dtLacunas',d.lac);
   const blocos=d.p.dias[0]?.blocos||[];$('dtAgenda').innerHTML=blocos.length?blocos.map(b=>item(b.t.d.nome,b.t.t.nome+' · '+b.dur+' min',S.done[b.id]?'Concluído':b.tipo)).join(''):'<p class="mute">'+(S.disc.length?'Nenhum bloco previsto para hoje.':'Aplique um edital e configure sua disponibilidade.')+'</p>';
-  $('dtDisc').innerHTML=disciplinas(d);resumoRadar(ctx);
+  resumoRadar(ctx);
 }
 export function desempenho(ctx){
   const d=dados(ctx);const m=[['Taxa de acerto',d.n?Math.round(100*d.ok/d.n)+'%':'–'],['Questões respondidas',d.n],['Tópicos avaliados',d.avaliados],['Lacunas',d.lac]];
   $('dtPerfMetrics').innerHTML=m.map(([t,v])=>'<div class="dt-card dt-metric"><div class="dt-label">'+t+'</div><strong>'+v+'</strong></div>').join('');
-  $('dtPerfDisc').innerHTML=disciplinas(d);
+  $('dtPerfDisc').innerHTML=d.S.disc.length?d.S.disc.map((x,i)=>{const m=dominioMedido(d.S,d.tops,x);return '<button type="button" class="dt-disc-row" data-open-disc="'+i+'"><span>'+esc(x.nome)+'</span><b>'+(m==null?'–':pct(m))+'</b><span aria-hidden="true">›</span></button>';}).join(''):'<button class="btn alt" data-go="edital" type="button">Selecionar concurso</button>';
 }

@@ -142,6 +142,18 @@ export function montar(ctx) {
       ctx.salvar(); rLista(ctx);
     }
   });
+  // Abre um tópico sem chamar IA automaticamente e sem misturar questões de outros tópicos.
+  ctx.praticarTopico = id => {
+    if (!ctx.achar(id)) return;
+    ctx.abrir('questoes');
+    rTopicos(ctx,id);
+    const re=itensReais(ctx.P,id);
+    QS=re.slice(0,+$('qN').value);
+    $('cadMsg').textContent='';
+    $('qMsg').textContent=QS.length?re.length+' itens reais disponíveis neste tópico.':'Tópico selecionado. Use as opções de questões reais ou de geração por IA, se disponíveis.';
+    rLista(ctx);
+    $('qTop').focus({preventScroll:true});
+  };
   // Usado pela aba Lacunas: abre as questões já no tópico fraco.
   ctx.reforcar = id => {
     ctx.abrir('questoes');

@@ -6,6 +6,14 @@ const R = 24, Y = 34, PASSO = 74, TAM = 13, ANGULO = 45;
 const PROJ = Math.SQRT1_2;
 
 export function montar(ctx) {
+  const svg = $('metro');
+  const abrir = e => {
+    const g = e.target.closest('.dt-estacao[data-disciplina]');
+    if (!g) return;
+    ctx.abrirDisciplina(Number(g.dataset.disciplina));
+  };
+  svg.addEventListener('click', abrir);
+  svg.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { if (!e.target.closest('.dt-estacao')) return; e.preventDefault(); abrir(e); } });
   // Observar a janela de rolagem, não o SVG que cresce com o número de disciplinas.
   new ResizeObserver(() => desenhar(ctx)).observe($('dtMapScroll'));
   if (document.fonts?.ready) document.fonts.ready.then(() => desenhar(ctx));
@@ -40,7 +48,7 @@ export function desenhar(ctx) {
   disc.forEach((d,i) => {
     const cx=x(i), m=dominioMedido(ctx.S,tops,d), valor=m==null?'–':pct(m);
     const descricao=nomes[i]+': '+(m==null?'ainda sem respostas':valor+' de domínio medido');
-    s += '<g class="dt-estacao" aria-label="'+esc(descricao)+'"><title>'+esc(descricao)+'</title>'
+    s += '<g class="dt-estacao" role="button" tabindex="0" data-disciplina="'+i+'" aria-label="'+esc(descricao+' — abrir disciplina')+'"><title>'+esc(descricao+' — abrir disciplina')+'</title>'
       + '<circle cx="'+cx+'" cy="'+Y+'" r="'+R+'" fill="var(--bg)" stroke="'+cor(i)+'" stroke-width="6"/>'
       + '<text class="dt-estacao-valor" x="'+cx+'" y="'+Y+'" text-anchor="middle" dominant-baseline="central" font-family="Figtree, sans-serif" font-weight="800" font-size="14" fill="currentColor">'+valor+'</text>'
       + '<line x1="'+cx+'" y1="'+(Y+R+3)+'" x2="'+cx+'" y2="'+(yNome-6)+'" stroke="currentColor" stroke-opacity=".4" stroke-width="1.5"/>'

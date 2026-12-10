@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -16,14 +16,17 @@ jobs:
           node --input-type=module --check < js/ui/app.js
           node --input-type=module --check < js/ui/visual-v2.js
           node --input-type=module --check < js/ui/linha.js
+          node --input-type=module --check < js/ui/disciplina.js
+          node --input-type=module --check < js/ui/lacunas.js
+          node --input-type=module --check < js/ui/questoes.js
           node --test tests/*.test.mjs
       - name: Navegação real em Chrome (estado local isolado)
         run: |
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=3"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=3"></script><script type="module">
-          import { desenhar } from './js/ui/linha.js?v=3';
+          s=s.replace('<script type="module" src="js/main.js?v=4"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=4"></script><script type="module">
+          import { desenhar } from './js/ui/linha.js?v=4';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
           const go=id=>document.querySelector('.dt-nav button[data-tab="'+id+'"]').click();
@@ -37,6 +40,21 @@ jobs:
             go('inicio');check(el('dtHoras').textContent!=='0h','horas concluídas');
             for(const id of ['questoes','lacunas','desempenho','acervo','perfil','admin','radar']){go(id);check(!el(id).hidden,'tela '+id);}
             check(el('radarMsg').textContent.includes('API'),'radar modo local');
+            go('inicio');
+            const estacao=el('metro').querySelector('.dt-estacao');
+            check(estacao.getAttribute('role')==='button'&&estacao.getAttribute('tabindex')==='0','estação acessível');
+            estacao.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+            check(!el('disciplina').hidden&&el('dtDiscTitle').textContent==='Português','entrar na disciplina');
+            check(el('dtDiscTopics').querySelectorAll('article').length===2,'assuntos reais');
+            check(el('dtDiscTopics').textContent.includes('Ainda não avaliado'),'sem domínio fictício');
+            el('dtDiscFilter').value='lacunas';el('dtDiscFilter').dispatchEvent(new Event('change'));
+            check(el('dtDiscTopics').querySelectorAll('article').length===0,'filtro lacunas');
+            el('dtVerTodos').click();el('dtDiscTopics').querySelector('[data-praticar]').click();
+            check(!el('questoes').hidden&&el('qTop').value.startsWith('Português::'),'questões do tópico');
+            go('lacunas');check(!el('lacunas').contains(el('bk')),'backup fora de revisão');
+            go('perfil');check(el('perfil').contains(el('bk'))&&!el('dtSettings').open&&!el('dtRestore').open,'backup recolhido no perfil');
+            go('desempenho');el('dtPerfDisc').querySelector('[data-open-disc]').click();check(!el('disciplina').hidden,'abrir pelo desempenho');
+            el('dtDiscBack').click();check(!el('desempenho').hidden,'voltar ao desempenho');
             go('inicio');
             const nomes=['Língua Portuguesa','Língua Inglesa','Direito Administrativo','Direito Constitucional','Tecnologia da Informação','Linguística','Reconhecimento de Padrões e Aprendizado de Máquina'];
             const disc=nomes.map(nome=>({nome}));
