@@ -14,6 +14,21 @@ function sincronizarCombos(){for(const c of combos.values())c.sync();}
 let pedido=0;
 let QS = [];
 let limiteVisivel = Infinity;
+let modoQuestao = null;
+let pedidoIA=0;
+const sessoes=new Map();
+function trocarModo(ctx,modo){
+  if(modoQuestao!==modo){
+    if(modoQuestao){sessoes.set(modoQuestao,{QS,limiteVisivel,contexto:$('qContexto').textContent});}
+    ++pedido;++pedidoIA;$('cadMontar').disabled=false;$('gerar').disabled=false;$('cadMsg').textContent='';$('qMsg').textContent='';
+    const s=sessoes.get(modo);QS=s?.QS||[];limiteVisivel=s?.limiteVisivel??Infinity;$('qContexto').textContent=s?.contexto||'';
+    modoQuestao=modo;
+  }
+  $('qModoReal').setAttribute('aria-pressed',String(modo==='real'));$('qModoIA').setAttribute('aria-pressed',String(modo==='ia'));
+  $('cadBox').hidden=modo!=='real'||!ctx.api;$('qIAPanel').hidden=modo!=='ia';
+  $('qContexto').hidden=!$('qContexto').textContent;
+  rLista(ctx);
+}
 export function indicesPorFormato(lista, formato, limite=Infinity) {
   return lista.map((q,i)=>({q,i})).filter(({q})=>!formato||q.tipo===formato).slice(0,limite);
 }
@@ -79,7 +94,9 @@ async function montarCaderno(ctx) {
     listarFolhas();
     if(Array.from($('cadAss').options).some(o=>o.value===atual)) $('cadAss').value = atual;
     sincronizarCombos();
-    QS = questoesDoCaderno(r.questoes, ctx.topicos(), $('qTop').value);
+    // O conteúdo escolhido para IA não é um filtro nem um vínculo válido para o acervo.
+    QS = questoesDoCaderno(r.questoes, ctx.topicos(), null);
+    $('qContexto').textContent='';$('qContexto').hidden=true;
     limiteVisivel=quantidade;
     $('cadMsg').textContent = QS.length ? '' : 'Nenhuma questão neste recorte. Altere os filtros.';
     $('qMsg').textContent = '';
@@ -93,15 +110,19 @@ async function montarCaderno(ctx) {
 async function gerar(ctx) {
   const t = ctx.achar($('qTop').value);
   if (!t || !ctx.ia.disponivel) return;
+  const token=++pedidoIA;
   $('gerar').disabled = true; $('qMsg').textContent = 'Gerando questões…';
   try {
     const banca=BANCAS[ctx.S.banca], formato=$('qFormato').value;
     const perfil=formato?{...banca,tipo:formato,estilo:banca.estilo+'; para esta geração, o formato obrigatório prevalece: '+(formato==='CE'?'Certo/Errado':'múltipla escolha')}:banca;
-    QS = await ctx.ia.gerarQuestoes({ banca: perfil, cargo: ctx.S.cargo, topico: t, n: +$('qN').value });
+    const novas = await ctx.ia.gerarQuestoes({ banca: perfil, cargo: ctx.S.cargo, topico: t, n: +$('qN').value });
+    if(token!==pedidoIA)return;
+    QS=novas;$('qContexto').textContent='';$('qContexto').hidden=true;
     limiteVisivel=+$('qN').value;
     $('qMsg').textContent = QS.length ? '' : 'Não veio nenhuma questão válida. Tente de novo.';
     rLista(ctx);
   } catch (e) {
+    if(token!==pedidoIA)return;
     $('qMsg').textContent = e && e.code === 'rate_limited' ? 'Muitas solicitações; aguarde um pouco.' : e && e.code === 'not_granted' ? 'Geração por IA não autorizada nesta visualização.' : 'Falha ao gerar. Tente de novo.';
   }
   $('gerar').disabled = false;
@@ -135,6 +156,10 @@ function rLista(ctx) {
 }
 
 export function montar(ctx) {
+  $('banco').hidden=ctx.modo!=='prototipo';
+  $('qModoReal').hidden=!ctx.api;
+  $('qModoReal').addEventListener('click',()=>trocarModo(ctx,'real'));
+  $('qModoIA').addEventListener('click',()=>trocarModo(ctx,'ia'));
   $('banco').addEventListener('click', () => usarBanco(ctx));
   $('qFormato').addEventListener('change',()=>rLista(ctx));
   for(const id of ['cadDisc','cadPai','cadAss']) combos.set(id,montarCombo($(id)));
@@ -166,8 +191,8 @@ export function montar(ctx) {
     if (b.dataset.r && !q.resp) {
       q.resp = b.dataset.r;
       const t = ctx.achar(q.top);
-      registrarResposta(ctx.S, q.top, t ? t.p : 0.3, q.resp, q.gabarito);
-      ctx.salvar(); rLista(ctx); ctx.desenhar();
+      if(t){registrarResposta(ctx.S, q.top, t.p, q.resp, q.gabarito);ctx.salvar();}
+      rLista(ctx); ctx.desenhar();
     }
     if (b.dataset.e) {
       classificarErro(ctx.S, q.top, q.erro, b.dataset.e);
@@ -181,17 +206,19 @@ export function montar(ctx) {
     ctx.abrir('questoes');
     rTopicos(ctx,id);
     const re=itensReais(ctx.P,id);
+    trocarModo(ctx,re.length?'real':'ia');
     QS=re;limiteVisivel=+$('qN').value;
+    $('qContexto').textContent=re.length?'Questões importadas · '+ctx.achar(id).t.nome:'';$('qContexto').hidden=!re.length;
     $('cadMsg').textContent='';
     $('qMsg').textContent=QS.length?re.length+' itens reais disponíveis neste tópico.':'Tópico selecionado.';
     rLista(ctx);
-    $('qTop').focus({preventScroll:true});
+    if(!re.length)$('qTop').focus({preventScroll:true});
   };
   // Usado pela aba Lacunas: abre as questões já no tópico fraco.
   ctx.reforcar = id => {
     ctx.abrir('questoes');
-    rTopicos(ctx, id);
-    if (ctx.ia.disponivel) gerar(ctx); else usarBanco(ctx);
+    trocarModo(ctx,'ia');rTopicos(ctx, id);
+    if (ctx.ia.disponivel) gerar(ctx); else if(ctx.modo==='prototipo')usarBanco(ctx);
   };
 }
 
@@ -201,5 +228,6 @@ export function aoMudarIA(ctx) {
 
 export function render(ctx) {
   rTopicos(ctx);
+  if(!modoQuestao)trocarModo(ctx,ctx.api?'real':'ia');
   rLista(ctx);
 }

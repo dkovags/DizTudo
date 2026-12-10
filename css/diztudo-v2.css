@@ -33,3 +33,5 @@ body:has(.dt-shell){--bg:var(--dt-bg);--card:var(--dt-panel);--ink:light-dark(#2
 .dt-combo-option:hover,.dt-combo-option.active{background:var(--dt-soft)}
 .dt-combo-option[aria-selected=true]{font-weight:700;color:var(--dt-accent)}
 .dt-combo-empty{color:var(--mute)}
+
+.dt-question-modes{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border:1px solid var(--dt-line);border-radius:10px;background:var(--dt-panel);max-width:520px}.dt-question-modes button{border:0;border-radius:7px;min-height:42px;padding:8px;color:var(--mute);background:transparent;font:700 14px Figtree,sans-serif;cursor:pointer}.dt-question-modes button[aria-pressed=true]{background:var(--dt-soft);color:var(--dt-accent)}.dt-main #qIAPanel[hidden],.dt-main #questoes button[hidden],.dt-main #qContexto[hidden]{display:none!important}.dt-main #cadBox .dt-cardhead h3{margin:0}.dt-main #qIAPanel{margin-bottom:14px}

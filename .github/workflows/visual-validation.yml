@@ -26,9 +26,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=10"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=10"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=11"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=11"></script><script type="module">
           import { desenhar, linhasRotulo } from './js/ui/linha.js?v=6';
-          import { indicesPorFormato } from './js/ui/questoes.js?v=10';
+          import { indicesPorFormato } from './js/ui/questoes.js?v=11';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
           const go=id=>document.querySelector('.dt-nav button[data-tab="'+id+'"]').click();
@@ -39,7 +39,7 @@ jobs:
             check(el('qNote').tagName==='DETAILS','aviso IA contextual');
             check(document.querySelector('label[for="cadPaiBusca"]').textContent==='Assunto'&&document.querySelector('label[for="cadAssBusca"]').textContent==='Conteúdo','nomes da hierarquia');
             check(el('incNivel').options[0].textContent==='Conteúdo'&&el('incNivel').options[1].textContent==='Assunto','nomes da incidência');
-            go('questoes');el('cadBox').hidden=false;el('cadPaiBox').hidden=false;
+            go('questoes');check(!el('qIAPanel').hidden,'modo local IA');el('qModoReal').click();check(el('qIAPanel').hidden,'tópico fora do modo real');el('qModoIA').click();check(!el('qIAPanel').hidden,'tópico no modo IA');el('cadBox').hidden=false;el('cadPaiBox').hidden=false;
             for(const id of ['cadDisc','cadPai','cadAss']){
               const sel=el(id),original=sel.innerHTML,valor=sel.value;
               sel.innerHTML='<option value="">Todos</option><option value="a">Direito Constitucional</option><option value="b">Licitações e contratos</option>';
