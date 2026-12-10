@@ -133,6 +133,32 @@ jobs:
           </script>''')
           s=s.replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
           Path('test-ui-local.html').write_text(s)
+          for papel in ('estudante','administrador'):
+              admin='true' if papel=='administrador' else 'false'
+              t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
+              t=t.replace('<script type="module" src="js/main.js?v=15"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=15';
+          const el=id=>document.getElementById(id);
+          const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+          try{
+            const admin=ADMIN_FLAG;
+            const repo={salvar:()=>true,flush:async()=>{},descricao:'Teste'};
+            const api={chamar:async()=>({certames:[],itens:[],conteudos:[]})};
+            const ctx=iniciarApp({repo,modo:'portal',dados:null,provas:[],api,usuario:{admin}});
+            el('gate').hidden=true;
+            const btn=document.querySelector('[data-tab="admin"]');
+            check(btn.hidden===!admin&&el('dtAdminGrupo').hidden===!admin,'menu pelo papel');
+            check(!!el('dtModules').querySelector('[value="Taxonomia"]')===admin,'busca pelo papel');
+            ctx.abrir('admin');check(ctx.aba===(admin?'admin':'inicio'),'rota protegida');
+            ctx.abrir('perfil');check(el('pfBackupLocal').hidden,'backup indisponível no portal');
+            check(el('pfExportar')&&!el('pfExportar').hidden,'exportação disponível');
+            const antes=JSON.stringify(ctx.S);el('bk').value=JSON.stringify({disc:[],prof:{},horas:[],done:{}});
+            el('restaurar').click();el('restaurar').click();check(JSON.stringify(ctx.S)===antes,'restauração não ativa no portal');
+            document.body.dataset.uiTest='passed';
+          }catch(e){document.body.dataset.uiTest='failed';document.body.dataset.uiError=e.message;}
+          </script>'''.replace('ADMIN_FLAG',admin))
+              Path('test-ui-'+papel+'.html').write_text(t)
+
           PY
           python3 -m http.server 8765 >/tmp/diztudo-ui-server.log 2>&1 &
           for i in {1..20}; do curl -fsS http://localhost:8765/test-ui-local.html >/dev/null && break; sleep 1; done
@@ -142,3 +168,9 @@ jobs:
           google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --virtual-time-budget=7000 --window-size=390,844 --dump-dom http://localhost:8765/test-ui-local.html >/tmp/diztudo-mobile.html
           grep -o 'data-ui-[^>]*' /tmp/diztudo-mobile.html | head -c 1000 || true
           grep -q 'data-ui-test="passed"' /tmp/diztudo-mobile.html
+          for papel in estudante administrador; do
+            google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --virtual-time-budget=7000 --window-size=390,844 --dump-dom "http://localhost:8765/test-ui-$papel.html" > "/tmp/diztudo-$papel.html"
+            grep -o 'data-ui-[^>]*' "/tmp/diztudo-$papel.html" | head -c 1000 || true
+            grep -q 'data-ui-test="passed"' "/tmp/diztudo-$papel.html"
+          done
+
