@@ -2,9 +2,9 @@
 // – protótipo no Claude: navegador (localStorage) e IA da página;
 // – portal: API PHP em kovags.com/api/diztudo (padrão do SplitApp), que guarda os dados e chama a IA;
 // – portal antes da virada: versão anterior (Data API do Neon), sem IA.
-import { iniciarApp } from './ui/app.js?v=11';
+import { iniciarApp } from './ui/app.js?v=12';
 import { criarRepositorioLocal } from './dados/repositorio-local.js';
-import { criarIA } from './servicos/ia.js';
+import { criarIA } from './servicos/ia.js?v=12';
 import { apiEscolhida, criarClienteApi } from './dados/api.js';
 
 const noClaude = !!(window.claude && typeof window.claude.use === 'function');

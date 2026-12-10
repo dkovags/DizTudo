@@ -94,6 +94,12 @@ final class AcervoController
         return Response::json($d + ['filtros' => $f]);
     }
 
+    /** Catálogo ativo, autenticado, sem questões, dados pessoais ou alterações de estado. */
+    public function taxonomia(Request $r, Contexto $c): Response
+    {
+        return Response::json(RegrasQuestoes::catalogoNavegacao());
+    }
+
     /** GET /acervo/caderno?banca=&disciplina=&assunto=&anos=&n=&criterio=recorrentes|assuntos → questões reais com gabarito */
     public function caderno(Request $r, Contexto $c): Response
     {

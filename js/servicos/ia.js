@@ -24,7 +24,25 @@ export function criarIA(sample) {
   return {
     disponivel: true,
 
-    async gerarQuestoes({ banca, cargo, topico, n }) {
+    async gerarQuestoes({ banca, cargo, topico, roteiro, n }) {
+      if(Array.isArray(roteiro)){
+        const slots=roteiro.slice(0,Math.min(10,n));
+        if(!slots.length)return [];
+        const tipo=banca.tipo==='CE'?'CE':'ME';
+        const linhas=slots.map((r,i)=>({id:i+1,disciplina:r.discNome,assunto:r.paiNome||null,conteudo:r.nome,nivel:r.top&&r.top.p<0.4?'fácil a médio':'médio a difícil'}));
+        const formato=tipo==='CE'?'Afirmação Certo/Errado; alternativas vazias; gabarito C ou E.':'Cinco alternativas sem letras no texto; gabarito A a E.';
+        const prompt='Elabore questões inéditas de concurso no estilo de '+banca.nome+'. Cargo de referência: '+(cargo||'não especificado')+'. '+formato+' Uma questão por id do roteiro JSON, sem repetir questões, estritamente no conteúdo indicado. Cite fundamentação verificável pertinente (legal quando aplicável). Responda somente JSON {"questoes":[{"id":1,"enunciado":"...","alternativas":[],"gabarito":"...","fundamentacao":"...","comentario":"...","pegadinha":"..."}]}. Roteiro: '+JSON.stringify(linhas);
+        const r=await sample.json(prompt,{modelTier:'default'});
+        const ids=new Set(), validos=gabaritosValidos(tipo), out=[];
+        for(const q of Array.isArray(r?.questoes)?r.questoes:[]){
+          const id=Number(q?.id),g=String(q?.gabarito??'').trim().toUpperCase(),slot=slots[id-1];
+          if(!Number.isInteger(id)||!slot||ids.has(id)||typeof q.enunciado!=='string'||!q.enunciado.trim()||!validos.includes(g))continue;
+          if(tipo==='ME'&&(!Array.isArray(q.alternativas)||q.alternativas.length!==5||q.alternativas.some(a=>typeof a!=='string'||!a.trim())))continue;
+          if(tipo==='CE'&&Array.isArray(q.alternativas)&&q.alternativas.length)continue;
+          ids.add(id);out.push({...q,alternativas:tipo==='CE'?[]:q.alternativas,gabarito:g,tipo,top:slot.top?.id??null,origem:'Inédita (IA) · '+slot.discNome+' · '+slot.nome});
+        }
+        return out;
+      }
       const nivel = topico.p < 0.4 ? 'fácil a médio' : 'médio a difícil';
       const prompt = `Você elabora questões de concursos públicos brasileiros. Crie ${n} questões INÉDITAS no estilo da banca ${banca.nome}: ${banca.estilo}.
 Cargo: ${cargo}. Disciplina: ${topico.d.nome}. Tópico: ${topico.t.nome}. Nível: ${nivel}.

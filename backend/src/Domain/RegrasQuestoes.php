@@ -97,6 +97,27 @@ final class RegrasQuestoes
         return self::taxonomia()[1];
     }
 
+    /** Catálogo de navegação: uma entrada por conteúdo elegível, com seu assunto pai quando existente. */
+    public static function catalogoNavegacao(): array
+    {
+        $ds = self::disciplinas();
+        $as = self::assuntos();
+        $hs = self::hierarquia();
+        $linhas = [];
+        foreach ($as as $d => $nomes) {
+            if (!isset($ds[$d])) continue;
+            foreach ($nomes as $a => $nome) {
+                $m = $hs[$d][$a] ?? [];
+                if (($m['elegivel'] ?? true) === false || (int)($m['nivel'] ?? 2) === 1) continue;
+                $pai = $m['pai'] ?? null;
+                $linhas[] = ['disciplina' => (string)$d, 'assunto' => $pai !== null && isset($nomes[$pai]) ? (string)$pai : null,
+                    'nomeAssunto' => $pai !== null ? ($nomes[$pai] ?? null) : null,
+                    'conteudo' => (string)$a, 'nomeConteudo' => (string)$nome];
+            }
+        }
+        return ['disciplinas' => $ds, 'conteudos' => $linhas, 'versao' => self::versaoTaxonomia()];
+    }
+
     /**
      * Versão da taxonomia em uso (disciplinas e assuntos, do banco ou das constantes): 12 caracteres do sha1 da lista.
      * Gravada em cada caderno classificado, para saber o que reclassificar quando a lista mudar.

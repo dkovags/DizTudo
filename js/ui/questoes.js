@@ -8,8 +8,10 @@ import { BANCO } from '../dados/catalogo.js';
 import { questoesDoCaderno } from '../dominio/caderno.js';
 
 import { montarCombo } from './combo.js?v=10';
+import { montarCatalogo, recorte, opcoesNivel, planejarQuestoes } from '../dominio/navegacao-ia.js?v=12';
 
 const combos=new Map();
+let catalogoRemoto=null, carregandoCatalogo=null, catalogoIA=[];
 function sincronizarCombos(){for(const c of combos.values())c.sync();}
 let pedido=0;
 let QS = [];
@@ -27,6 +29,7 @@ function trocarModo(ctx,modo){
   $('qModoReal').setAttribute('aria-pressed',String(modo==='real'));$('qModoIA').setAttribute('aria-pressed',String(modo==='ia'));
   $('cadBox').hidden=modo!=='real'||!ctx.api;$('qIAPanel').hidden=modo!=='ia';
   $('qContexto').hidden=!$('qContexto').textContent;
+  if(modo==='ia')carregarCatalogo(ctx);
   rLista(ctx);
 }
 export function indicesPorFormato(lista, formato, limite=Infinity) {
@@ -45,19 +48,36 @@ function listarFolhas() {
   sincronizarCombos();
 }
 
-function rTopicos(ctx, sel) {
-  const S = ctx.S;
-  const cur = sel || $('qTop').value;
-  $('qTop').innerHTML = S.disc.map(d => `<optgroup label="${esc(d.nome)}">${d.top.map(t => `<option value="${esc(tid(d, t))}">${esc(t.nome)}</option>`).join('')}</optgroup>`).join('');
-  const tops = ctx.topicos();
-  if (cur && tops.some(t => t.id === cur)) $('qTop').value = cur;
-  else if (tops.length) $('qTop').value = [...tops].sort((a, b) => b.prio - a.prio)[0].id;
+function preencherNivel(id, pares, valor=''){
+  const s=$(id);s.innerHTML='<option value="">Todos</option>'+pares.map(([v,n])=>'<option value="'+esc(v)+'">'+esc(n)+'</option>').join('');
+  s.value=Array.from(s.options).some(o=>o.value===valor)?valor:'';
+  combos.get(id)?.sync();
+}
+function rTopicos(ctx, sel){
+  const antigo={disc:$('qDisc').value,pai:$('qPai').value,top:$('qTop').value};
+  catalogoIA=montarCatalogo(catalogoRemoto,ctx.topicos());
+  const alvo=sel?catalogoIA.find(r=>r.top?.id===sel):null;
+  preencherNivel('qDisc',opcoesNivel(catalogoIA,'disc'),alvo?.disc??antigo.disc);
+  preencherNivel('qPai',opcoesNivel(recorte(catalogoIA,$('qDisc').value),'pai',$('qDisc').value),alvo?.pai??antigo.pai);
+  preencherNivel('qTop',opcoesNivel(recorte(catalogoIA,$('qDisc').value,$('qPai').value),'top',$('qDisc').value),alvo?.id??antigo.top);
+}
+function atualizarFiltrosIA(nivel){
+  if(nivel==='disc')preencherNivel('qPai',opcoesNivel(recorte(catalogoIA,$('qDisc').value),'pai',$('qDisc').value));
+  preencherNivel('qTop',opcoesNivel(recorte(catalogoIA,$('qDisc').value,$('qPai').value),'top',$('qDisc').value));
+}
+function carregarCatalogo(ctx){
+  if(!ctx.api||catalogoRemoto||carregandoCatalogo)return;
+  carregandoCatalogo=ctx.api.chamar('GET','/acervo/taxonomia').then(r=>{
+    if(!r||!Array.isArray(r.conteudos))throw new Error('Catálogo inválido');
+    const t=catalogoIA.find(x=>x.id===$('qTop').value)?.top?.id;
+    catalogoRemoto=r;rTopicos(ctx,t);
+  }).catch(()=>{if(modoQuestao==='ia')$('qMsg').textContent='Taxonomia indisponível. Usando conteúdos do edital.';}).finally(()=>{carregandoCatalogo=null;});
 }
 
 function usarBanco(ctx) {
   limiteVisivel=+$('qN').value;
   const formato=$('qFormato').value;
-  const t = ctx.achar($('qTop').value);
+  const t = catalogoIA.find(r=>r.id===$('qTop').value)?.top;
   if (t) {
     const re = itensReais(ctx.P, t.id);
     if (re.some(q=>!formato||q.tipo===formato)) { QS = re; $('qMsg').textContent = `${re.length} itens reais disponíveis neste tópico.`; rLista(ctx); return; }
@@ -68,7 +88,7 @@ function usarBanco(ctx) {
   $('qMsg').textContent = qs.length ? 'Banco de exemplo do tópico.' : 'Banco de exemplo geral.';
   if (!qs.length) qs = BANCO;
   const tops = ctx.topicos();
-  QS = qs.map(q => { const tt = tops.find(x => x.t.nome.toLowerCase() === q.top); return { ...q, alternativas: [], tipo: 'CE', top: tt ? tt.id : $('qTop').value, origem: 'Banco de exemplo' }; });
+  QS = qs.map(q => { const tt = tops.find(x => x.t.nome.toLowerCase() === q.top); return { ...q, alternativas: [], tipo: 'CE', top: tt ? tt.id : null, origem: 'Banco de exemplo' }; });
   rLista(ctx);
 }
 
@@ -108,16 +128,22 @@ async function montarCaderno(ctx) {
 }
 
 async function gerar(ctx) {
-  const t = ctx.achar($('qTop').value);
-  if (!t || !ctx.ia.disponivel) return;
+  if(!ctx.ia.disponivel)return;
+  if(carregandoCatalogo)await carregandoCatalogo;
+  if(modoQuestao!=='ia')return;
+  const escolhidos=recorte(catalogoIA,$('qDisc').value,$('qPai').value,$('qTop').value);
+  const n=+$('qN').value;
+  const roteiro=planejarQuestoes(escolhidos,n);
+  if(!roteiro.length){$('qMsg').textContent='Nenhum conteúdo disponível neste recorte.';return;}
+  const contextoIA=['Inéditas (IA)',$('qDisc').selectedOptions[0]?.text,$('qPai').selectedOptions[0]?.text,$('qTop').selectedOptions[0]?.text].filter(x=>x&&x!=='Todos').join(' · ');
   const token=++pedidoIA;
   $('gerar').disabled = true; $('qMsg').textContent = 'Gerando questões…';
   try {
     const banca=BANCAS[ctx.S.banca], formato=$('qFormato').value;
     const perfil=formato?{...banca,tipo:formato,estilo:banca.estilo+'; para esta geração, o formato obrigatório prevalece: '+(formato==='CE'?'Certo/Errado':'múltipla escolha')}:banca;
-    const novas = await ctx.ia.gerarQuestoes({ banca: perfil, cargo: ctx.S.cargo, topico: t, n: +$('qN').value });
+    const novas = await ctx.ia.gerarQuestoes({ banca: perfil, cargo: ctx.S.cargo, roteiro, n });
     if(token!==pedidoIA)return;
-    QS=novas;$('qContexto').textContent='';$('qContexto').hidden=true;
+    QS=novas;$('qContexto').textContent=contextoIA;$('qContexto').hidden=!QS.length;
     limiteVisivel=+$('qN').value;
     $('qMsg').textContent = QS.length ? '' : 'Não veio nenhuma questão válida. Tente de novo.';
     rLista(ctx);
@@ -162,7 +188,9 @@ export function montar(ctx) {
   $('qModoIA').addEventListener('click',()=>trocarModo(ctx,'ia'));
   $('banco').addEventListener('click', () => usarBanco(ctx));
   $('qFormato').addEventListener('change',()=>rLista(ctx));
-  for(const id of ['cadDisc','cadPai','cadAss']) combos.set(id,montarCombo($(id)));
+  for(const id of ['cadDisc','cadPai','cadAss','qDisc','qPai','qTop']) combos.set(id,montarCombo($(id)));
+  $('qDisc').addEventListener('change',()=>atualizarFiltrosIA('disc'));
+  $('qPai').addEventListener('change',()=>atualizarFiltrosIA('pai'));
   if (ctx.api) {
     $('cadBox').hidden = false;
     if (['cebraspe', 'fgv'].includes(ctx.S.banca)) $('cadBanca').value = ctx.S.banca;
@@ -212,7 +240,7 @@ export function montar(ctx) {
     $('cadMsg').textContent='';
     $('qMsg').textContent=QS.length?re.length+' itens reais disponíveis neste tópico.':'Tópico selecionado.';
     rLista(ctx);
-    if(!re.length)$('qTop').focus({preventScroll:true});
+    // Não abrir automaticamente o teclado nem limpar a seleção ao entrar pelo painel.
   };
   // Usado pela aba Lacunas: abre as questões já no tópico fraco.
   ctx.reforcar = id => {

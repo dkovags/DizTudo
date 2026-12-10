@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -20,15 +20,21 @@ jobs:
           node --input-type=module --check < js/ui/lacunas.js
           node --input-type=module --check < js/ui/questoes.js
           node --input-type=module --check < js/ui/combo.js
+          node --input-type=module --check < js/dominio/navegacao-ia.js
+          node --input-type=module --check < js/servicos/ia.js
+          php -l backend/src/App.php
+          php -l backend/src/Controller/AcervoController.php
+          php -l backend/src/Domain/RegrasQuestoes.php
+          php backend/tests/rodar.php
           node --test tests/*.test.mjs
       - name: Navegação real em Chrome (estado local isolado)
         run: |
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=11"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=11"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=12"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=12"></script><script type="module">
           import { desenhar, linhasRotulo } from './js/ui/linha.js?v=6';
-          import { indicesPorFormato } from './js/ui/questoes.js?v=11';
+          import { indicesPorFormato } from './js/ui/questoes.js?v=12';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
           const go=id=>document.querySelector('.dt-nav button[data-tab="'+id+'"]').click();
@@ -77,6 +83,8 @@ jobs:
             check(el('dtDiscTopics').querySelectorAll('article').length===0,'filtro lacunas');
             el('dtVerTodos').click();el('dtDiscTopics').querySelector('[data-praticar]').click();
             check(!el('questoes').hidden&&el('qTop').value.startsWith('Português::'),'questões do tópico');
+            check(!!el('qDiscBusca')&&!!el('qPaiBusca')&&!!el('qTopBusca'),'três combos pesquisáveis IA');
+            for(const id of ['qDisc','qPai','qTop'])check(el(id).options[0].textContent==='Todos'&&el(id).options[0].value==='','Todos '+id);
             go('lacunas');check(!el('lacunas').contains(el('bk')),'backup fora de revisão');
             go('perfil');check(el('perfil').contains(el('bk'))&&!el('dtSettings').open&&!el('dtRestore').open,'backup recolhido no perfil');
             go('desempenho');el('dtPerfDisc').querySelector('[data-open-disc]').click();check(!el('disciplina').hidden,'abrir pelo desempenho');
