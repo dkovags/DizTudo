@@ -46,3 +46,29 @@ body:has(.dt-shell){--bg:var(--dt-bg);--card:var(--dt-panel);--ink:light-dark(#2
 
 /* Separação de papéis e perfil organizado por finalidade. */
 .dt-nav [hidden],#perfil [hidden],#dtMain>section[hidden]{display:none!important}.pf-card{margin:0 0 12px}.pf-card>summary{font:700 17px Figtree,sans-serif;cursor:pointer;color:var(--ink)}.pf-card[open]>summary{margin-bottom:14px}.pf-card h3{font-size:15px;margin:14px 0 6px}.pf-card .dt-cardhead{margin:0 0 8px}.pf-card .dt-cardhead h3{margin:0}.pf-card p{margin:6px 0}.pf-add{margin-top:10px}.pf-add>summary{color:var(--dt-accent);cursor:pointer;font-weight:700;padding:8px 0}.pf-card .curso{margin-top:10px}#pfBackupLocal{margin-top:14px}#dtSettings #dtReset{margin-top:16px;border-top:1px solid var(--dt-line);padding-top:10px}
+
+/* Indicadores: um único padrão de cards nas telas do estudante. */
+@media screen {
+  .dt-main .kpi,.dt-main .dt-metrics{
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));
+    grid-auto-rows:1fr;gap:12px;margin:12px 0 18px;align-items:stretch;
+  }
+  .dt-main .kpi:empty{display:none}
+  .dt-main .kpi>div,.dt-main .dt-metric{
+    box-sizing:border-box;width:100%;min-width:0;min-height:100px;
+    padding:14px;border:1px solid var(--dt-line);border-radius:12px;
+    background:var(--dt-panel);overflow-wrap:anywhere;
+    font-size:13px;line-height:1.4;
+  }
+  .dt-main .kpi b,.dt-main .dt-metric strong{
+    display:block;font-size:28px;line-height:1.15;font-weight:800;
+    letter-spacing:-.6px;margin:0 0 5px;font-variant-numeric:tabular-nums;
+  }
+  .dt-main .dt-metric strong{margin:5px 0 3px}
+  .dt-main .dt-metric .dt-label,.dt-main .dt-metric small{font-size:12px}
+  @media(max-width:780px){
+    .dt-main .kpi,.dt-main .dt-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0 16px}
+    .dt-main .kpi>div,.dt-main .dt-metric{min-height:90px;padding:12px}
+    .dt-main .kpi b,.dt-main .dt-metric strong{font-size:26px}
+  }
+}
