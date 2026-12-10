@@ -1,33 +1,50 @@
-// Linha das disciplinas (estilo mapa de metrô) com o domínio medido de cada uma.
+// Mapa de metrô: estações coloridas, percentual medido no centro e nome completo na diagonal.
 import { $, esc, pct, cor } from './util.js';
 import { dominioMedido } from '../dominio/proficiencia.js';
 
+const R = 24, Y = 34, PASSO = 74, TAM = 13, ANGULO = 45;
+const PROJ = Math.SQRT1_2;
+
 export function montar(ctx) {
-  new ResizeObserver(() => desenhar(ctx)).observe($('metro'));
+  // Observar a janela de rolagem, não o SVG que cresce com o número de disciplinas.
+  new ResizeObserver(() => desenhar(ctx)).observe($('dtMapScroll'));
+  if (document.fonts?.ready) document.fonts.ready.then(() => desenhar(ctx));
 }
 
 export function desenhar(ctx) {
-  const svg = $('metro');
-  const W = svg.clientWidth;
-  if (!W) return;
+  const svg = $('metro'), fig = $('fig'), janela = $('dtMapScroll');
+  const disponivel = janela.clientWidth;
+  if (!disponivel || fig.hidden) return;
   const disc = ctx.S.disc, n = disc.length;
-  if (!n) { svg.innerHTML = ''; return; }
-  const pad = Math.max(28, Math.min(60, W / (n * 2))), y = 52, step = n > 1 ? (W - 2 * pad) / (n - 1) : 0, estreito = W < 520;
-  let s = '';
-  disc.forEach((d, i) => {
-    if (i < n - 1) s += `<line x1="${pad + i * step}" y1="${y}" x2="${pad + (i + 1) * step}" y2="${y}" stroke="${cor(i)}" stroke-width="12" stroke-linecap="round"/>`;
-  });
+  if (!n) { svg.replaceChildren(); fig.style.width = ''; fig.style.height = ''; return; }
+  const medida = document.createElement('canvas').getContext('2d');
+  if (medida) medida.font = '600 '+TAM+'px Figtree, system-ui, sans-serif';
+  const nomes = disc.map(d => String(d.nome || 'Disciplina'));
+  const larguras = nomes.map(nome => Math.ceil((medida ? medida.measureText(nome).width : nome.length*TAM) * 1.12));
+  // O texto sobe da esquerda para a direita; reservar sua projeção à esquerda e abaixo.
+  const esquerda = Math.ceil(Math.max(R+12, ...larguras.map((w,i) => w*PROJ-i*PASSO+16)));
+  const direita = R+18;
+  const largura = Math.max(disponivel, esquerda+direita+(n-1)*PASSO);
+  const passo = n>1 ? (largura-esquerda-direita)/(n-1) : 0;
+  const x0 = n>1 ? esquerda : Math.max(esquerda, Math.floor(largura/2));
+  const yNome = Y+R+20;
+  const altura = Math.ceil(yNome+Math.max(...larguras)*PROJ+24);
+  fig.style.width = largura+'px';
+  fig.style.height = altura+'px';
+  svg.setAttribute('viewBox', '0 0 '+largura+' '+altura);
+  svg.style.color = 'var(--ink)';
   const tops = ctx.topicos();
-  disc.forEach((d, i) => {
-    const x = n > 1 ? pad + i * step : W / 2;
-    const m = dominioMedido(ctx.S, tops, d);
-    s += `<circle cx="${x}" cy="${y}" r="20" fill="var(--bg)" stroke="${cor(i)}" stroke-width="7"/>` + (m == null ? '' : `<circle cx="${x}" cy="${y}" r="${Math.max(2, 13 * m)}" fill="${cor(i)}"/>`);
-    s += `<text x="${x}" y="${y + 46}" text-anchor="middle" font-family="Figtree" font-weight="800" font-size="15" fill="currentColor">${m == null ? '–' : pct(m)}</text>`;
-    const nm = d.nome.replace(/^(Noções de |Direito |Língua )/, '');
-    const alt = n > 6 && i % 2;
-    const lim = Math.max(6, Math.min(22, Math.floor(step * (n > 6 ? 2 : 1) / (estreito ? 8 : 7.5))));
-    s += `<text x="${x}" y="${y + 66 + (alt ? 17 : 0)}" text-anchor="middle" font-family="Figtree" font-size="${estreito ? 11 : 13}" fill="currentColor" opacity=".7">${esc(nm.length > lim ? nm.slice(0, lim - 1) + '…' : nm)}</text>`;
+  const x = i => x0+i*passo;
+  let s = '';
+  for(let i=0;i<n-1;i++) s += '<line x1="'+x(i)+'" y1="'+Y+'" x2="'+x(i+1)+'" y2="'+Y+'" stroke="'+cor(i)+'" stroke-width="8" stroke-linecap="round"/>';
+  disc.forEach((d,i) => {
+    const cx=x(i), m=dominioMedido(ctx.S,tops,d), valor=m==null?'–':pct(m);
+    const descricao=nomes[i]+': '+(m==null?'ainda sem respostas':valor+' de domínio medido');
+    s += '<g class="dt-estacao" aria-label="'+esc(descricao)+'"><title>'+esc(descricao)+'</title>'
+      + '<circle cx="'+cx+'" cy="'+Y+'" r="'+R+'" fill="var(--bg)" stroke="'+cor(i)+'" stroke-width="6"/>'
+      + '<text class="dt-estacao-valor" x="'+cx+'" y="'+Y+'" text-anchor="middle" dominant-baseline="central" font-family="Figtree, sans-serif" font-weight="800" font-size="14" fill="currentColor">'+valor+'</text>'
+      + '<line x1="'+cx+'" y1="'+(Y+R+3)+'" x2="'+cx+'" y2="'+(yNome-6)+'" stroke="currentColor" stroke-opacity=".4" stroke-width="1.5"/>'
+      + '<text class="dt-estacao-nome" x="'+cx+'" y="'+yNome+'" transform="rotate(-'+ANGULO+' '+cx+' '+yNome+')" text-anchor="end" dominant-baseline="central" font-family="Figtree, sans-serif" font-weight="600" font-size="'+TAM+'" fill="var(--mute)">'+esc(nomes[i])+'</text></g>';
   });
   svg.innerHTML = s;
-  svg.style.color = 'var(--ink)';
 }

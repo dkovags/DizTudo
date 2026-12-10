@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -15,13 +15,15 @@ jobs:
       - run: |
           node --input-type=module --check < js/ui/app.js
           node --input-type=module --check < js/ui/visual-v2.js
+          node --input-type=module --check < js/ui/linha.js
           node --test tests/*.test.mjs
       - name: Navegação real em Chrome (estado local isolado)
         run: |
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=2"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=2"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=3"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=3"></script><script type="module">
+          import { desenhar } from './js/ui/linha.js?v=3';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
           const go=id=>document.querySelector('.dt-nav button[data-tab="'+id+'"]').click();
@@ -35,6 +37,20 @@ jobs:
             go('inicio');check(el('dtHoras').textContent!=='0h','horas concluídas');
             for(const id of ['questoes','lacunas','desempenho','acervo','perfil','admin','radar']){go(id);check(!el(id).hidden,'tela '+id);}
             check(el('radarMsg').textContent.includes('API'),'radar modo local');
+            go('inicio');
+            const nomes=['Língua Portuguesa','Língua Inglesa','Direito Administrativo','Direito Constitucional','Tecnologia da Informação','Linguística','Reconhecimento de Padrões e Aprendizado de Máquina'];
+            const disc=nomes.map(nome=>({nome}));
+            const tops=disc.map((d,i)=>({d,id:'teste'+i,p:i===0?.72:.64}));
+            const prof=Object.fromEntries(tops.slice(0,-1).map(t=>[t.id,{n:3,p:t.p}]));
+            desenhar({S:{disc,prof},topicos:()=>tops});
+            const svg=el('metro'),est=Array.from(svg.querySelectorAll('.dt-estacao')),labels=Array.from(svg.querySelectorAll('.dt-estacao-nome')),vals=Array.from(svg.querySelectorAll('.dt-estacao-valor'));
+            check(est.length===nomes.length,'total de estações');
+            check(labels.every((n,i)=>n.textContent===nomes[i]&&n.getAttribute('transform').startsWith('rotate(-45 ')),'nomes completos e diagonais');
+            check(vals[0].textContent==='72%'&&vals[6].textContent==='–','domínio real e sem respostas');
+            check(est.every(g=>g.querySelector('circle').getAttribute('cx')===g.querySelector('.dt-estacao-valor').getAttribute('x')&&g.querySelector('circle').getAttribute('cy')===g.querySelector('.dt-estacao-valor').getAttribute('y')),'percentual no centro');
+            const bounds=svg.viewBox.baseVal;
+            for(const g of est){const bb=g.getBBox();check(bb.x>=-1&&bb.y>=-1&&bb.x+bb.width<=bounds.width+1&&bb.y+bb.height<=bounds.height+1,'estação inteira no SVG');}
+            if(innerWidth<=780)check(el('dtMapScroll').scrollWidth>el('dtMapScroll').clientWidth,'rolagem mapa mobile');
             el('dtTheme').click();check(!!document.documentElement.dataset.theme,'tema');
             if(innerWidth<=780){check(getComputedStyle(document.querySelector('.dt-bottom')).display==='flex','atalhos mobile');el('dtMenu').click();check(el('dtSide').classList.contains('open'),'menu mobile');el('dtOverlay').click();}
             document.body.dataset.uiTest='passed';

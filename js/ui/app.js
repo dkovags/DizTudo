@@ -6,7 +6,7 @@ import { incidencia } from '../dominio/provas.js';
 import { BANCAS } from '../dominio/bancas.js';
 import { isoParaBR, hoje } from '../dominio/datas.js';
 import { liberarFuturo } from '../dominio/plano.js';
-import * as linha from './linha.js';
+import * as linha from './linha.js?v=3';
 import * as edital from './edital.js';
 import * as perfil from './perfil.js';
 import * as plano from './plano.js';
