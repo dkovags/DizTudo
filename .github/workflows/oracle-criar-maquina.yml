@@ -1,5 +1,5 @@
 # Cria a máquina do banco na Oracle Cloud (Always Free, São Paulo) assim que houver capacidade (09/12/2026, autorizado
-# pelo Diego). Tenta a cada 15 minutos: primeiro 2 OCPUs e 12 GB, depois 4 e 24 (a conta deu LimitExceeded com 4). Cria a rede (VCN, sub-rede pública,
+# pelo Diego). Tenta a cada 15 minutos: primeiro 2 OCPUs e 12 GB, depois 1 e 6, depois 4 e 24 (a conta deu LimitExceeded com 4). Cria a rede (VCN, sub-rede pública,
 # gateway de internet) se ainda não existir. Quando a máquina existe, mostra o IP público e desliga este workflow; depois
 # de 16/12/2026 também se desliga sozinho. Segredo: OCI_PRIVATE_KEY (chave de API). Chave SSH pública em infra/oracle.
 # O agendamento do GitHub atrasa ou pula execuções (nenhuma rodou na primeira hora): cada execução tenta de 5 em 5 minutos
@@ -20,7 +20,7 @@ permissions:
 
 concurrency:
   group: oracle-criar-maquina
-  cancel-in-progress: false
+  cancel-in-progress: true   # a rodada nova (envio deste arquivo) substitui a que está em andamento
 
 jobs:
   criar:
@@ -79,7 +79,7 @@ jobs:
             img=$(oci compute image list -c "$C" --operating-system "Oracle Linux" --operating-system-version 9 --shape VM.Standard.A1.Flex --sort-by TIMECREATED --sort-order DESC --limit 1 --query 'data[0].id' --raw-output)
             inst=""; fim=$(( $(date +%s) + 340*60 ))
             while :; do
-            for cfg in '{"ocpus":2,"memoryInGBs":12}' '{"ocpus":4,"memoryInGBs":24}'; do
+            for cfg in '{"ocpus":2,"memoryInGBs":12}' '{"ocpus":1,"memoryInGBs":6}' '{"ocpus":4,"memoryInGBs":24}'; do
               echo "Tentando $cfg"
               if saida=$(oci compute instance launch -c "$C" --availability-domain "$ad" --display-name "$NOME" --shape VM.Standard.A1.Flex \
                     --shape-config "$cfg" --image-id "$img" --subnet-id "$sub" --assign-public-ip true --boot-volume-size-in-gbs 150 \
