@@ -1,0 +1,19 @@
+name: Taxonomia panel validation
+on:
+  push:
+    branches: [integracao/taxonomia-desempenho, main]
+    paths: ['backend/src/Repository/TaxonomiaPrepRepository.php','taxonomia/**','js/dados/api.js','tests/api.test.mjs','.github/workflows/taxonomia-panel-validation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          php -l backend/src/Repository/TaxonomiaPrepRepository.php
+          node --input-type=module --check < taxonomia/painel.js
+          node --input-type=module --check < js/dados/api.js
+          node --test tests/*.test.mjs
