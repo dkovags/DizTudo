@@ -27,15 +27,15 @@ function mostrarPainel(ctx){
 function fluxo(ctx,modo){
   $('mcFluxo').hidden=!modo;$('mcOrigens').hidden=modo!=='menu';
   $('mcBusca').hidden=modo!=='busca';$('mcImport').hidden=modo!=='import';$('mcRevisao').hidden=modo!=='revisao';
-  if(modo){$('mcTitulo').textContent=({menu:'Adicionar concurso',busca:'Buscar concurso',import:'Importar edital',revisao:'Conferir preparação'})[modo];if(ctx.aba==='edital')$('mcFluxo').scrollIntoView({block:'start',behavior:'auto'});}
+  if(modo){$('mcTitulo').textContent=({menu:'Adicionar concurso',busca:'Buscar concurso',import:'Importar edital',revisao:rascunho?.editar?'Configurar preparação':'Iniciar preparação'})[modo];if(ctx.aba==='edital')$('mcFluxo').scrollIntoView({block:'start',behavior:'auto'});}
 }
 function novoRascunho(ctx,editar=false){
   ++token;fonteAcervo=null;ctx.editalAcervo=null;
   const S=ctx.S;
-  rascunho={alvo:editar?S.alvo:null,cargo:editar?S.cargo:'',banca:S.banca,prova:editar?S.prova:'',link:editar?S.link:'',cargoAlvo:editar?S.cargoAlvo:'',prog:editar?S.prog:''};
+  rascunho={editar,orgao:editar?(S.alvo?.nome||''):'',alvo:editar?S.alvo:null,cargo:editar?S.cargo:'',banca:S.banca,prova:editar?S.prova:'',link:editar?S.link:'',cargoAlvo:editar?S.cargoAlvo:'',prog:editar?S.prog:''};
   for(const id of ['cargo','banca','prova','link','cargoAlvo','prog'])$(id).value=rascunho[id]||'';
   $('bruto').value='';$('arq').value='';$('arqMsg').textContent='';$('mcImportMsg').textContent='';$('extrMsg').textContent='';$('editalMsg').textContent='';
-  $('mcCargoOpcoes').hidden=true;$('mcCargoManual').hidden=true;$('mcTexto').open=false;$('mcAvancado').open=false;
+  $('mcCargoOpcoes').hidden=true;$('mcCargoManual').hidden=true;$('mcTexto').open=false;$('mcAvancado').open=false;$('mcDetalhesPrograma').open=false;
   $('provaRot').textContent=rascunho.alvo?.modo==='realizados'?'Data-alvo':'Data da prova';
   $('arqBtn').disabled=false;$('extrair').disabled=false;$('mcConfirmarCargo').disabled=false;rLink();estadoAplicar(ctx);
 }
@@ -43,7 +43,21 @@ function estadoAplicar(ctx) {
   const S = ctx.S;
   const ds=parseEdital($('prog').value,S.disc);
   $('aplicar').disabled=!ds.length;
-  $('aplicar').textContent='Confirmar preparação';
+  $('aplicar').textContent=rascunho?.editar?'Salvar alterações':'Iniciar preparação';
+  const completo=$('cargo').value.trim(), cargoAlvo=$('cargoAlvo').value.trim();
+  let orgao=rascunho?.orgao||rascunho?.alvo?.nome||'', cargo=completo;
+  if(orgao&&completo.startsWith(orgao+' – '))cargo=completo.slice(orgao.length+3);
+  else if(!orgao&&cargoAlvo&&completo.endsWith(' – '+cargoAlvo)){orgao=completo.slice(0,-cargoAlvo.length-3);cargo=cargoAlvo;}
+  if(orgao&&cargo===orgao)orgao='';
+  $('mcResumoOrgao').textContent=orgao;
+  $('mcResumoCargo').textContent=cargo||'Cargo a definir';
+  $('mcResumoBanca').textContent=BANCAS[$('banca').value]?.nome||'A definir';
+  $('mcResumoDataRot').textContent=rascunho?.alvo?.modo==='realizados'?'Data-alvo':'Data da prova';
+  $('mcResumoData').textContent=$('prova').value?isoParaBR($('prova').value):'A definir';
+  $('mcResumoDisc').textContent=ds.length;$('mcResumoTop').textContent=contarTopicos(ds);
+  const link=$('link').value.trim();
+  $('mcResumoOriginal').hidden=!linkSeguro(link);
+  if(linkSeguro(link))$('mcResumoOriginal').href=link;
   $('irPerfil').hidden=true;
   listaDisciplinas($('mcPrev'),ds);
   $('mcPrev').querySelectorAll('.mc-disc small').forEach((n,i)=>{n.textContent+=' · '+ds[i].q+' questões';});
@@ -84,6 +98,7 @@ export function montar(ctx) {
   $('mcManual').addEventListener('click',()=>{fluxo(ctx,'revisao');$('mcAvancado').open=true;});
   $('mcConteudo').addEventListener('toggle',()=>{if($('mcConteudo').open)listaDisciplinas($('mcLista'),ctx.S.disc);});
 
+  ['cargo','banca','prova'].forEach(id=>$(id).addEventListener('input',()=>estadoAplicar(ctx)));
   $('prog').addEventListener('input', () => {
     estadoAplicar(ctx);
     if (!$('aplicar').disabled) $('editalMsg').textContent = 'Alterações não aplicadas.';
@@ -93,7 +108,7 @@ export function montar(ctx) {
   $('aplicar').addEventListener('click', () => {
     const d = parseEdital($('prog').value, S().disc);
     if (!d.length) { $('editalMsg').textContent = 'Formato inválido. Confira o conteúdo programático.'; return; }
-    if(!$('cargo').value.trim()){$('editalMsg').textContent='Informe o cargo.';$('cargo').focus();return;}
+    if(!$('cargo').value.trim()){$('editalMsg').textContent='Informe o cargo.';$('mcAvancado').open=true;$('cargo').focus();return;}
     Object.assign(S(), { prog: $('prog').value, cargo: $('cargo').value.trim(), banca: $('banca').value, prova: $('prova').value, disc: d, alvo:rascunho?.alvo||null, link:$('link').value.trim(), cargoAlvo:$('cargoAlvo').value.trim() });
     ++token;ctx.replanejar();fluxo(ctx,null);$('mcConteudo').open=false;ctx.render(); estadoAplicar(ctx);
   });
@@ -111,6 +126,7 @@ export function montar(ctx) {
     const e = b && EDITAIS.find(x => x.id === b.dataset.ed);
     if (!e) return;
     novoRascunho(ctx);
+    rascunho.orgao=e.orgao;
     $('cargo').value=e.orgao+' – '+e.cargo;$('cargoAlvo').value=e.cargo;$('banca').value=e.banca;$('prova').value=e.prova;$('prog').value=e.prog;$('link').value=linkSeguro(e.fonte)?e.fonte:'';
     rLink();estadoAplicar(ctx);fluxo(ctx,'revisao');
   });
@@ -188,7 +204,7 @@ async function lerAcervo(ctx,atual){
   const {c,modo,dias}=fonteAcervo;
   const cargo=$('cargoAlvo').value.trim();
   const r=escolherConcurso(c,modo,{hoje:hoje(),dias,cargoFiltro:cargo,bancas:BANCAS});
-  rascunho.alvo=r.alvo;
+  rascunho.alvo=r.alvo;rascunho.orgao=c.nome;
   $('cargo').value=r.cargo;$('banca').value=r.banca||ctx.S.banca;$('prova').value=r.prova||'';$('cargoAlvo').value=cargo;$('provaRot').textContent=modo==='realizados'?'Data-alvo':'Data da prova';
   $('mcImportMsg').textContent='Lendo edital…';
   if(!c.edital){$('mcImportMsg').textContent='Edital não disponível no acervo. Envie o PDF.';return;}
@@ -223,7 +239,7 @@ export function aplicarEstrutura(ctx,r){
   if(BANCAS[r.banca])$('banca').value=r.banca;
   if(rascunho?.alvo?.modo!=='realizados'&&/^\d{4}-\d\d-\d\d$/.test(r.dataProva||''))$('prova').value=r.dataProva;
   estadoAplicar(ctx);fluxo(ctx,'revisao');
-  $('editalMsg').textContent=ds.some(d=>!(parseInt(d.questoes)>0))?'Confira as quantidades estimadas de questões.':'';
+  $('editalMsg').textContent=ds.some(d=>!(parseInt(d.questoes)>0))?'O número de questões de algumas disciplinas é estimado.':'';
   return true;
 }
 export function aoMudarIA(ctx){$('extrair').hidden=$('iaBox').hidden=!ctx.ia.disponivel;}
