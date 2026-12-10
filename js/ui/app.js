@@ -6,11 +6,11 @@ import { incidencia } from '../dominio/provas.js';
 import { BANCAS } from '../dominio/bancas.js';
 import { isoParaBR, hoje } from '../dominio/datas.js';
 import { liberarFuturo } from '../dominio/plano.js';
-import * as linha from './linha.js?v=4';
+import * as linha from './linha.js?v=5';
 import * as edital from './edital.js';
 import * as perfil from './perfil.js';
 import * as plano from './plano.js';
-import * as questoes from './questoes.js?v=4';
+import * as questoes from './questoes.js?v=5';
 import * as lacunas from './lacunas.js?v=4';
 import * as provas from './provas.js';
 

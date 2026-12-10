@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -25,8 +25,8 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=4"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=4"></script><script type="module">
-          import { desenhar } from './js/ui/linha.js?v=4';
+          s=s.replace('<script type="module" src="js/main.js?v=5"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=5"></script><script type="module">
+          import { desenhar, linhasRotulo } from './js/ui/linha.js?v=5';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
           const go=id=>document.querySelector('.dt-nav button[data-tab="'+id+'"]').click();
@@ -63,7 +63,16 @@ jobs:
             desenhar({S:{disc,prof},topicos:()=>tops});
             const svg=el('metro'),est=Array.from(svg.querySelectorAll('.dt-estacao')),labels=Array.from(svg.querySelectorAll('.dt-estacao-nome')),vals=Array.from(svg.querySelectorAll('.dt-estacao-valor'));
             check(est.length===nomes.length,'total de estações');
-            check(labels.every((n,i)=>n.textContent===nomes[i]&&n.getAttribute('transform').startsWith('rotate(-45 ')),'nomes completos e diagonais');
+            check(labels.every((n,i)=>n.getAttribute('transform').startsWith('rotate(-45 ')&&Array.from(n.querySelectorAll('tspan')).map(t=>t.textContent).join('|')===linhasRotulo(nomes[i]).join('|')),'nomes compactos e diagonais');
+            check(est.every((g,i)=>g.getAttribute('aria-label').startsWith(nomes[i]+':')),'nomes completos acessíveis');
+            check(labels[6].querySelectorAll('tspan').length>=2&&linhasRotulo('Direito Administrativo e Administração Pública')[1].startsWith('e '),'quebra na conjunção');
+            check(Number(labels[0].getAttribute('font-size'))<=11,'fonte compacta');
+            go('questoes');
+            const lista=el('lista'),anterior=lista.innerHTML;
+            lista.innerHTML='<div class="opt-list"><button type="button" class="btn alt"><b class="dt-alt-letra">A)</b><span class="dt-alt-texto">Texto longo de alternativa que deve quebrar em diversas linhas sem sobrepor a letra da alternativa no celular.</span></button></div>';
+            const opt=lista.querySelector('button'), letra=opt.firstElementChild.getBoundingClientRect(), txt=opt.lastElementChild.getBoundingClientRect();
+            check(getComputedStyle(opt).display==='grid'&&letra.right<=txt.left&&Math.abs(letra.top-txt.top)<2,'alternativa sem sobreposição');
+            lista.innerHTML=anterior;go('inicio');desenhar({S:{disc,prof},topicos:()=>tops});
             check(vals[0].textContent==='72%'&&vals[6].textContent==='–','domínio real e sem respostas');
             check(est.every(g=>g.querySelector('circle').getAttribute('cx')===g.querySelector('.dt-estacao-valor').getAttribute('x')&&g.querySelector('circle').getAttribute('cy')===g.querySelector('.dt-estacao-valor').getAttribute('y')),'percentual no centro');
             const bounds=svg.viewBox.baseVal;

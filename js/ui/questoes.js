@@ -96,7 +96,7 @@ function rLista(ctx) {
     const L = 'ABCDE', feita = !!q.resp;
     const opts = q.tipo === 'CE'
       ? `<div class="opts">${['C', 'E'].map(o => `<button type="button" class="btn ${q.resp === o ? '' : 'alt'}" data-q="${i}" data-r="${o}" ${feita ? 'disabled' : ''}>${o === 'C' ? 'Certo' : 'Errado'}</button>`).join('')}<button type="button" class="btn alt" data-q="${i}" data-r="branco" ${feita ? 'disabled' : ''}>Deixar em branco</button></div>`
-      : `<div class="opt-list">${q.alternativas.map((a, j) => `<button type="button" class="btn ${q.resp === L[j] ? '' : 'alt'}" data-q="${i}" data-r="${L[j]}" ${feita ? 'disabled' : ''}><b>${L[j]})</b> ${esc(a)}</button>`).join('')}</div>`;
+      : `<div class="opt-list">${q.alternativas.map((a, j) => `<button type="button" class="btn ${q.resp === L[j] ? '' : 'alt'}" data-q="${i}" data-r="${L[j]}" ${feita ? 'disabled' : ''}><b class="dt-alt-letra">${L[j]})</b><span class="dt-alt-texto">${esc(a)}</span></button>`).join('')}</div>`;
     let res = '';
     if (feita) {
       const certo = q.resp === q.gabarito, branco = q.resp === 'branco';

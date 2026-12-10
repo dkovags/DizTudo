@@ -2,8 +2,34 @@
 import { $, esc, pct, cor } from './util.js';
 import { dominioMedido } from '../dominio/proficiencia.js';
 
-const R = 24, Y = 34, PASSO = 74, TAM = 13, ANGULO = 45;
+const R = 24, Y = 34, PASSO = 74, ANGULO = 45;
 const PROJ = Math.SQRT1_2;
+
+// Abreviação apenas visual: não modifica os nomes nem identificadores do edital.
+export function linhasRotulo(nome) {
+  return String(nome).trim().split(/\s+e\s+/i).map((parte,i)=>{
+    const p=parte.trim()
+      .replace(/\bLíngua Portuguesa\b/gi,'Português')
+      .replace(/\bLíngua Inglesa\b/gi,'Inglês')
+      .replace(/\bTecnologia da Informação\b/gi,'TI')
+      .replace(/\bDireito\b/gi,'Dir.')
+      .replace(/\bAdministrativo\b/gi,'Admin.')
+      .replace(/\bAdministração\b/gi,'Adm.')
+      .replace(/\bConstitucional\b/gi,'Const.')
+      .replace(/\bRegimento Interno\b/gi,'Reg. Interno')
+      .replace(/\bReconhecimento\b/gi,'Reconh.')
+      .replace(/\bAprendizado de Máquina\b/gi,'Aprend. de Máquina')
+      .replace(/\bNoções de\b/gi,'Noções de');
+    return (i?'e ':'')+p;
+  }).flatMap(parte=>{
+    const out=[];let atual='';
+    for(const palavra of parte.split(/\s+/)){
+      if(atual && atual!=='e' && (atual+' '+palavra).length>25){out.push(atual);atual=palavra;}
+      else atual+=(atual?' ':'')+palavra;
+    }
+    if(atual)out.push(atual);return out;
+  });
+}
 
 export function montar(ctx) {
   const svg = $('metro');
@@ -25,18 +51,23 @@ export function desenhar(ctx) {
   if (!disponivel || fig.hidden) return;
   const disc = ctx.S.disc, n = disc.length;
   if (!n) { svg.replaceChildren(); fig.style.width = ''; fig.style.height = ''; return; }
+  const TAM=disponivel<500?10:11, entre=TAM+3;
   const medida = document.createElement('canvas').getContext('2d');
   if (medida) medida.font = '600 '+TAM+'px Figtree, system-ui, sans-serif';
   const nomes = disc.map(d => String(d.nome || 'Disciplina'));
-  const larguras = nomes.map(nome => Math.ceil((medida ? medida.measureText(nome).width : nome.length*TAM) * 1.12));
-  // O texto sobe da esquerda para a direita; reservar sua projeção à esquerda e abaixo.
-  const esquerda = Math.ceil(Math.max(R+12, ...larguras.map((w,i) => w*PROJ-i*PASSO+16)));
-  const direita = R+18;
-  const largura = Math.max(disponivel, esquerda+direita+(n-1)*PASSO);
-  const passo = n>1 ? (largura-esquerda-direita)/(n-1) : 0;
-  const x0 = n>1 ? esquerda : Math.max(esquerda, Math.floor(largura/2));
-  const yNome = Y+R+20;
-  const altura = Math.ceil(yNome+Math.max(...larguras)*PROJ+24);
+  const rotulos = nomes.map(linhasRotulo);
+  const medir = s => Math.ceil((medida ? medida.measureText(s).width : s.length*TAM)*1.12);
+  const larguras=rotulos.map(ls=>Math.max(...ls.map(medir)));
+  const linhas=Math.max(...rotulos.map(ls=>ls.length));
+  const passoMin=Math.max(PASSO,Math.ceil((linhas*entre+TAM)*Math.SQRT2+12));
+  // As linhas paralelas à diagonal crescem para a direita e para baixo.
+  const esquerda=Math.ceil(Math.max(R+12,...larguras.map((w,i)=>w*PROJ-i*passoMin+12)));
+  const direita=Math.ceil(Math.max(R+12,(linhas-1)*entre*PROJ+TAM+12));
+  const largura=Math.max(disponivel,esquerda+direita+(n-1)*passoMin);
+  const passo=n>1?(largura-esquerda-direita)/(n-1):0;
+  const x0=n>1?esquerda:Math.max(esquerda,Math.min(largura-direita,Math.floor(largura/2)));
+  const yNome=Y+R+17;
+  const altura=Math.ceil(yNome+Math.max(...rotulos.map((ls,i)=>(larguras[i]+(ls.length-1)*entre)*PROJ))+TAM+10);
   fig.style.width = largura+'px';
   fig.style.height = altura+'px';
   svg.setAttribute('viewBox', '0 0 '+largura+' '+altura);
@@ -52,7 +83,7 @@ export function desenhar(ctx) {
       + '<circle cx="'+cx+'" cy="'+Y+'" r="'+R+'" fill="var(--bg)" stroke="'+cor(i)+'" stroke-width="6"/>'
       + '<text class="dt-estacao-valor" x="'+cx+'" y="'+Y+'" text-anchor="middle" dominant-baseline="central" font-family="Figtree, sans-serif" font-weight="800" font-size="14" fill="currentColor">'+valor+'</text>'
       + '<line x1="'+cx+'" y1="'+(Y+R+3)+'" x2="'+cx+'" y2="'+(yNome-6)+'" stroke="currentColor" stroke-opacity=".4" stroke-width="1.5"/>'
-      + '<text class="dt-estacao-nome" x="'+cx+'" y="'+yNome+'" transform="rotate(-'+ANGULO+' '+cx+' '+yNome+')" text-anchor="end" dominant-baseline="central" font-family="Figtree, sans-serif" font-weight="600" font-size="'+TAM+'" fill="var(--mute)">'+esc(nomes[i])+'</text></g>';
+      + '<text class="dt-estacao-nome" x="'+cx+'" y="'+yNome+'" transform="rotate(-'+ANGULO+' '+cx+' '+yNome+')" text-anchor="end" dominant-baseline="central" font-family="Figtree, sans-serif" font-weight="600" font-size="'+TAM+'" fill="var(--mute)">'+rotulos[i].map((l,j)=>'<tspan x="'+cx+'" dy="'+(j?entre:0)+'">'+esc(l)+'</tspan>').join('')+'</text></g>';
   });
   svg.innerHTML = s;
 }
