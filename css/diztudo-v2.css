@@ -105,7 +105,8 @@ body:has(.dt-shell){--bg:var(--dt-bg);--card:var(--dt-panel);--ink:light-dark(#2
   .dt-shell,.dt-work,.dt-main{display:block!important;position:static!important;width:auto!important;max-width:none!important;min-height:0!important;height:auto!important;overflow:visible!important;padding:0!important;margin:0!important;background:white!important}
   .dt-main>#plano{display:block!important;margin:0!important;padding:0!important;max-width:none!important}
   #plano>*:not(#printTit){display:none!important}
-  #plano #printTit{display:block!important;margin:0!important;color:#20202a!important}
+  body>#printTit{display:block!important;margin:0!important;color:#20202a!important}
+  body>.dt-shell{display:none!important}
   #printTit .pr-header{border-bottom:2pt solid #4b2a7b;padding:0 0 9pt;margin:0 0 9pt}
   #printTit .pr-brand{font-size:12pt;font-weight:bold;color:#4b2a7b}
   #printTit .pr-brand span{font-size:9pt;font-weight:normal;color:#555}

@@ -145,6 +145,20 @@ jobs:
           </script>''')
           s=s.replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
           Path('test-ui-local.html').write_text(s)
+          t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
+          t=t.replace('<script type="module" src="js/main.js?v=17"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=17';
+          const el=id=>document.getElementById(id);
+          const ctx=iniciarApp({repo:{salvar:()=>true,flush:async()=>{}},modo:'prototipo',dados:null,provas:[]});
+          el('gate').hidden=true;
+          ctx.abrir('edital');el('mcAdicionar').click();el('mcImportar').click();el('mcManual').click();
+          el('cargo').value='Teste de interface';el('prog').value='Português | 10: Interpretação; Concordância';
+          el('prog').dispatchEvent(new Event('input'));el('aplicar').click();
+          ctx.abrir('plano');document.documentElement.dataset.theme='dark';
+          document.body.dataset.printReady=String(el('printTit').textContent.includes('Plano semanal'));
+          </script>''')
+          Path('test-print.html').write_text(t)
+
           for papel in ('estudante','administrador'):
               admin='true' if papel=='administrador' else 'false'
               t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
@@ -181,8 +195,10 @@ jobs:
           grep -o 'data-ui-[^>]*' /tmp/diztudo-mobile.html | head -c 1000 || true
           grep -q 'data-ui-test="passed"' /tmp/diztudo-mobile.html
           # Impressão real em Chrome, inclusive quando o tema da tela é escuro.
+          google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --virtual-time-budget=7000 --dump-dom http://localhost:8765/test-print.html >/tmp/diztudo-print-dom.html
+          grep -q 'data-print-ready="true"' /tmp/diztudo-print-dom.html
           command -v pdftotext >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils)
-          google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --virtual-time-budget=7000 --no-pdf-header-footer --print-to-pdf=/tmp/diztudo-plano.pdf "http://localhost:8765/test-ui-local.html?print=1"
+          google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --virtual-time-budget=7000 --no-pdf-header-footer --print-to-pdf=/tmp/diztudo-plano.pdf "http://localhost:8765/test-print.html"
           pdfinfo /tmp/diztudo-plano.pdf
           pdftotext -layout /tmp/diztudo-plano.pdf /tmp/diztudo-plano.txt
           cat /tmp/diztudo-plano.txt
