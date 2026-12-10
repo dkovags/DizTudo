@@ -40,6 +40,7 @@ function rMaterial(ctx) {
 
 export function montar(ctx) {
   const S = () => ctx.S;
+  montarPrivacidade(ctx);
 
   $('horas').addEventListener('change', e => {
     const i = e.target.dataset.d;
@@ -73,10 +74,10 @@ export function montar(ctx) {
   });
 
   $('matAdd').addEventListener('click', () => {
-    if (!S().disc.length) { $('matMsg').textContent = 'Aplique um edital primeiro.'; return; }
+    if (!S().disc.length) { $('matMsg').textContent = 'Selecione um concurso primeiro.'; return; }
     const disc = $('matDisc').value;
     const aulas = lerIndice($('matTxt').value, $('matLink').value.trim(), novoId);
-    if (!aulas.length) { $('matMsg').textContent = 'Não encontrei aulas no texto. Cole uma aula por linha.'; return; }
+    if (!aulas.length) { $('matMsg').textContent = 'Informe pelo menos uma aula.'; return; }
     const tops = ctx.topicos();
     aulas.forEach(a => { a.tops = sugerirTopicos(a.titulo, tops, disc); });
     const assoc = aulas.filter(a => a.tops.length).length;
@@ -84,6 +85,7 @@ export function montar(ctx) {
     ctx.salvar();
     $('matTxt').value = ''; $('matNome').value = ''; $('matLink').value = '';
     $('matMsg').textContent = `${aulas.length} aulas · ${assoc} associadas.`;
+    $('pfAdicionarCurso').open=false;$('pfMateriais').open=true;
     rMaterial(ctx);
   });
 
@@ -132,6 +134,47 @@ export function montar(ctx) {
   });
 }
 
+function montarPrivacidade(ctx){
+  const local=ctx.modo==='prototipo';
+  $('pfBackupLocal').hidden=!local;
+  if(local){
+    $('bkDesc').textContent=ctx.repo.descricao;
+    $('copiar').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(JSON.stringify(ctx.S)); $('bkMsg').textContent = 'Backup copiado.'; }
+      catch (e) { $('dtRestore').open = true; $('bk').value = JSON.stringify(ctx.S); $('bk').select(); $('bkMsg').textContent = 'Copie o texto selecionado.'; }
+    });
+    $('restaurar').addEventListener('click', () => {
+      try {
+        const x = JSON.parse($('bk').value);
+        if (!x || !Array.isArray(x.disc) || !x.prof || !Array.isArray(x.horas) || !x.done) throw 0;
+        if (!confirmar($('restaurar'), 'Confirmar restauração')) return;
+        ctx.S = x; ctx.salvar();
+        ctx.repo.flush().then(() => location.reload());
+      } catch (e) { $('bkMsg').textContent = 'Backup inválido.'; }
+    });
+    $('bk').addEventListener('input', () => { delete $('restaurar').dataset.c; $('restaurar').textContent = 'Restaurar backup'; });
+    $('dtRestore').addEventListener('toggle', () => { if (!$('dtRestore').open) { delete $('restaurar').dataset.c; $('restaurar').textContent = 'Restaurar backup'; } });
+  
+  }
+  $('pfExportar').addEventListener('click',()=>{
+    try {
+      const blob=new Blob([JSON.stringify({versao:1,exportadoEm:new Date().toISOString(),dados:ctx.S,provas:ctx.P},null,2)],{type:'application/json'});
+      const url=URL.createObjectURL(blob),a=document.createElement('a');
+      a.href=url;a.download='diztudo-meus-dados-'+ds(hoje())+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    } catch(e){$('bkMsg').textContent='Não foi possível exportar os dados.';}
+  });
+  $('dtReset').addEventListener('toggle', () => { if (!$('dtReset').open) { delete $('zerar').dataset.c; $('zerar').textContent = 'Zerar desempenho'; } });
+  $('zerar').addEventListener('click', () => {
+    const b = $('zerar');
+    if (!confirmar(b, 'Confirmar: zerar?')) return;
+    ctx.S.prof = {}; ctx.salvar();
+    delete b.dataset.c; b.textContent = 'Zerar desempenho';
+    $('bkMsg').textContent = 'Desempenho zerado.';
+    ctx.render();
+  });
+}
+
 export function render(ctx) {
+  $('pfSemEdital').hidden=!!ctx.S.disc.length;
   rHoras(ctx.S); rExcecoes(ctx.S); rAuto(ctx.S); rMaterial(ctx);
 }

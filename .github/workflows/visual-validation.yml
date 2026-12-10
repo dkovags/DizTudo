@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -20,6 +20,7 @@ jobs:
           node --input-type=module --check < js/ui/linha.js
           node --input-type=module --check < js/ui/disciplina.js
           node --input-type=module --check < js/ui/lacunas.js
+          node --input-type=module --check < js/ui/perfil.js
           node --input-type=module --check < js/ui/questoes.js
           node --input-type=module --check < js/ui/combo.js
           node --input-type=module --check < js/dominio/navegacao-ia.js
@@ -34,7 +35,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=14"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=14"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=15"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=15"></script><script type="module">
           import { desenhar, linhasRotulo } from './js/ui/linha.js?v=6';
           import { indicesPorFormato } from './js/ui/questoes.js?v=12';
           const el=id=>document.getElementById(id);
@@ -73,7 +74,7 @@ jobs:
             go('inicio');check(el('dtAlvo').textContent==='Teste de interface','concurso real');check(el('dtAgenda').textContent.includes('Português'),'agenda calculada');
             go('plano');check(!el('plano').hidden&&el('semana').children.length>0,'plano real');const c=el('semana').querySelector('input[data-done]');check(!!c,'bloco');c.click();
             go('inicio');check(el('dtHoras').textContent!=='0h','horas concluídas');
-            for(const id of ['questoes','lacunas','desempenho','acervo','perfil','admin','radar']){go(id);check(!el(id).hidden,'tela '+id);}
+            for(const id of ['questoes','lacunas','desempenho','acervo','perfil','radar']){go(id);check(!el(id).hidden,'tela '+id);}
             check(el('radarMsg').textContent.includes('API'),'radar modo local');
             go('inicio');
             const estacao=el('metro').querySelector('.dt-estacao');
@@ -89,7 +90,7 @@ jobs:
             check(!!el('qDiscBusca')&&!!el('qPaiBusca')&&!!el('qTopBusca'),'três combos pesquisáveis IA');
             for(const id of ['qDisc','qPai','qTop'])check(el(id).options[0].textContent==='Todos'&&el(id).options[0].value==='','Todos '+id);
             go('lacunas');check(!el('lacunas').contains(el('bk')),'backup fora de revisão');
-            go('perfil');check(el('perfil').contains(el('bk'))&&!el('dtSettings').open&&!el('dtRestore').open,'backup recolhido no perfil');
+            go('perfil');check(el('perfil').contains(el('bk'))&&!el('dtSettings').open&&!el('dtRestore').open,'backup local recolhido');check(el('pfDisponibilidade').open&&!el('pfPreferencias').open&&!el('pfMateriais').open,'perfil por finalidade');check(document.querySelector('[data-tab="admin"]').hidden&&el('dtAdminGrupo').hidden&&!el('dtModules').querySelector('[value="Taxonomia"]'),'admin ausente em perfil comum');go('admin');check(el('admin').hidden&&!el('inicio').hidden,'acesso direto admin negado');go('perfil');
             go('desempenho');el('dtPerfDisc').querySelector('[data-open-disc]').click();check(!el('disciplina').hidden,'abrir pelo desempenho');
             el('dtDiscBack').click();check(!el('desempenho').hidden,'voltar ao desempenho');
             go('inicio');

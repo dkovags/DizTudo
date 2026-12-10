@@ -10,13 +10,16 @@ let menuAberto=false;
 function menu(open){menuAberto=open;$('dtSide').classList.toggle('open',open);$('dtOverlay').hidden=!open;$('dtMenu').setAttribute('aria-expanded',String(open));}
 export function montar(ctx){
   const root=document.documentElement;
+  $('dtAdminGrupo').hidden=!ctx.admin;
+  document.querySelector('.dt-nav [data-tab="admin"]').hidden=!ctx.admin;
+  if(ctx.admin){for(const nome of ['Administração','Taxonomia'])$('dtModules').append(new Option(nome,nome));}
   try{const v=localStorage.getItem('diztudo-tema-v2');if(v==='dark'||v==='light')root.dataset.theme=v;}catch{}
   $('dtTheme').addEventListener('click',()=>{const dark=root.dataset.theme==='dark'||(!root.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);root.dataset.theme=dark?'light':'dark';try{localStorage.setItem('diztudo-tema-v2',root.dataset.theme);}catch{}});
   $('dtMenu').addEventListener('click',()=>menu(!menuAberto));$('dtOverlay').addEventListener('click',()=>menu(false));
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&menuAberto){menu(false);$('dtMenu').focus();}});
   document.addEventListener('click',e=>{const b=e.target.closest('[data-tab], [data-go]');if(!b)return;const id=b.dataset.tab||b.dataset.go;if(!Object.hasOwn(NOMES,id))return;e.preventDefault();ctx.abrir(id);});
   window.addEventListener('hashchange',()=>{const id=abaInicial();if(id!==ctx.aba)ctx.abrir(id);});
-  $('dtSearch').addEventListener('submit',e=>{e.preventDefault();const q=norm($('dtQuery').value);if(!q)return;if(norm('Taxonomia').includes(q)&&q.length>=3){location.assign('taxonomia/');return;}const id=Object.keys(NOMES).find(k=>norm(NOMES[k])===q)||Object.keys(NOMES).find(k=>norm(NOMES[k]).includes(q));if(id){$('dtQuery').value='';ctx.abrir(id);}else{$('dtQuery').setCustomValidity('Módulo não encontrado.');$('dtQuery').reportValidity();}});
+  $('dtSearch').addEventListener('submit',e=>{e.preventDefault();const q=norm($('dtQuery').value);if(!q)return;if(ctx.admin&&norm('Taxonomia').includes(q)&&q.length>=3){location.assign('taxonomia/');return;}const modulos=Object.keys(NOMES).filter(k=>k!=='admin'||ctx.admin);const id=modulos.find(k=>norm(NOMES[k])===q)||modulos.find(k=>norm(NOMES[k]).includes(q));if(id){$('dtQuery').value='';ctx.abrir(id);}else{$('dtQuery').setCustomValidity('Módulo não encontrado.');$('dtQuery').reportValidity();}});
   $('dtQuery').addEventListener('input',()=> $('dtQuery').setCustomValidity(''));
   $('dtPerfDisc').addEventListener('click', e=>{const b=e.target.closest('[data-open-disc]');if(b)ctx.abrirDisciplina(Number(b.dataset.openDisc));});
 }

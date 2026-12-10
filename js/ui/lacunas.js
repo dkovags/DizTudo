@@ -1,38 +1,14 @@
-// Aba 5: lacunas, desempenho por tópico e backup.
+// Revisão e lacunas.
 import { $, esc, pct, cor, confirmar } from './util.js';
 import { ERROS } from '../dominio/bancas.js';
 import { avaliados, listarLacunas, erroMaisComum, LIMIAR_LACUNA } from '../dominio/proficiencia.js';
 
 export function montar(ctx) {
-  $('bkDesc').textContent = ctx.repo.descricao;
   $('lacList').addEventListener('click', e => {
     const b = e.target.closest('[data-lac-disc]');
     if (b) ctx.abrirDisciplina(Number(b.dataset.lacDisc), 'lacunas');
   });
-  $('copiar').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(JSON.stringify(ctx.S)); $('bkMsg').textContent = 'Backup copiado.'; }
-    catch (e) { $('dtRestore').open = true; $('bk').value = JSON.stringify(ctx.S); $('bk').select(); $('bkMsg').textContent = 'Copie o texto selecionado.'; }
-  });
-  $('restaurar').addEventListener('click', () => {
-    try {
-      const x = JSON.parse($('bk').value);
-      if (!x || !Array.isArray(x.disc) || !x.prof || !Array.isArray(x.horas) || !x.done) throw 0;
-      if (!confirmar($('restaurar'), 'Confirmar restauração')) return;
-      ctx.S = x; ctx.salvar();
-      ctx.repo.flush().then(() => location.reload());
-    } catch (e) { $('bkMsg').textContent = 'Backup inválido.'; }
-  });
-  $('bk').addEventListener('input', () => { delete $('restaurar').dataset.c; $('restaurar').textContent = 'Restaurar backup'; });
-  $('dtRestore').addEventListener('toggle', () => { if (!$('dtRestore').open) { delete $('restaurar').dataset.c; $('restaurar').textContent = 'Restaurar backup'; } });
-  $('dtReset').addEventListener('toggle', () => { if (!$('dtReset').open) { delete $('zerar').dataset.c; $('zerar').textContent = 'Zerar desempenho'; } });
-  $('zerar').addEventListener('click', () => {
-    const b = $('zerar');
-    if (!confirmar(b, 'Confirmar: zerar?')) return;
-    ctx.S.prof = {}; ctx.salvar();
-    delete b.dataset.c; b.textContent = 'Zerar desempenho';
-    $('bkMsg').textContent = 'Desempenho zerado.';
-    ctx.render();
-  });
+
 }
 
 export function render(ctx) {

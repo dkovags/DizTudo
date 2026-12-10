@@ -8,15 +8,15 @@ import { isoParaBR, hoje } from '../dominio/datas.js';
 import { liberarFuturo } from '../dominio/plano.js';
 import * as linha from './linha.js?v=6';
 import * as edital from './edital.js?v=14';
-import * as perfil from './perfil.js?v=8';
+import * as perfil from './perfil.js?v=15';
 import * as plano from './plano.js?v=8';
 import * as questoes from './questoes.js?v=12';
-import * as lacunas from './lacunas.js?v=4';
+import * as lacunas from './lacunas.js?v=15';
 import * as provas from './provas.js?v=8';
 
 import * as radar from './radar.js?v=8';
 
-import * as visual from './visual-v2.js?v=8';
+import * as visual from './visual-v2.js?v=15';
 import * as disciplina from './disciplina.js?v=4';
 const TELAS = { edital, perfil, plano, questoes, lacunas, provas, radar, disciplina,
   inicio: { montar: visual.montar, render: visual.inicio },
@@ -25,10 +25,10 @@ const TELAS = { edital, perfil, plano, questoes, lacunas, provas, radar, discipl
   admin: { montar() {}, render() {} },
 };
 
-export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null }) {
+export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null, usuario = null }) {
   const { S, mudou } = normalizarEstado(dados);
   const ctx = {
-    modo, repo, S, api,
+    modo, repo, S, api, admin: modo === 'portal' && !!api && usuario?.admin === true,
     P: Array.isArray(listaProvas) ? listaProvas : [],
     ia: { disponivel: false },
     aba: 'inicio',
@@ -44,7 +44,7 @@ export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null 
   ctx.replanejar = () => { liberarFuturo(ctx.S, hoje()); ctx.salvar(); };
 
   ctx.abrir = aba => {
-    if (!Object.hasOwn(TELAS, aba)) aba = 'inicio';
+    if (!Object.hasOwn(TELAS, aba) || (aba === 'admin' && !ctx.admin)) aba = 'inicio';
     if (aba === 'disciplina' && !ctx.S.disc[ctx.disciplinaIdx]) aba = 'desempenho';
     ctx.aba = aba;
     document.querySelectorAll('.dt-nav button[data-tab], .dt-bottom button[data-tab]').forEach(b => b.setAttribute('aria-current', b.dataset.tab === aba ? 'page' : 'false'));

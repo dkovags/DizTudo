@@ -43,3 +43,6 @@ body:has(.dt-shell){--bg:var(--dt-bg);--card:var(--dt-panel);--ink:light-dark(#2
 
 /* Resumo de preparação: informações em leitura, edição explícita. */
 .mc-summary h3{font-size:clamp(20px,3vw,26px);margin:4px 0 12px;overflow-wrap:anywhere}.mc-summary p{margin:0}.mc-summary dl{display:grid;grid-template-columns:minmax(96px,1fr) 2fr;gap:6px 12px;margin:0 0 12px;font-size:15px}.mc-summary dt{color:var(--mute)}.mc-summary dd{margin:0;font-weight:600;overflow-wrap:anywhere}#mcRevisao #aplicar{width:100%}#mcRevisao #mcAvancado[open]{border:1px solid var(--dt-line);border-radius:10px;padding:12px}#mcRevisao #mcDetalhesPrograma{margin-bottom:8px}
+
+/* Separação de papéis e perfil organizado por finalidade. */
+.dt-nav [hidden],#perfil [hidden],#dtMain>section[hidden]{display:none!important}.pf-card{margin:0 0 12px}.pf-card>summary{font:700 17px Figtree,sans-serif;cursor:pointer;color:var(--ink)}.pf-card[open]>summary{margin-bottom:14px}.pf-card h3{font-size:15px;margin:14px 0 6px}.pf-card .dt-cardhead{margin:0 0 8px}.pf-card .dt-cardhead h3{margin:0}.pf-card p{margin:6px 0}.pf-add{margin-top:10px}.pf-add>summary{color:var(--dt-accent);cursor:pointer;font-weight:700;padding:8px 0}.pf-card .curso{margin-top:10px}#pfBackupLocal{margin-top:14px}#dtSettings #dtReset{margin-top:16px;border-top:1px solid var(--dt-line);padding-top:10px}
