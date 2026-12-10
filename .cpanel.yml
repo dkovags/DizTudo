@@ -66,7 +66,7 @@ deployment:
       /bin/sh -c '
       cd /home/kovagsco/public_html/api/diztudo || exit 1;
       php_cli=$(command -v php) || exit 1;
-      base=/home/kovagsco/diag-portas-20261210b;
+      base=/home/kovagsco/diag-portas-20261210c;
       if [ -d "$base-concluido" ]; then exit 0; fi;
       "$php_cli" bin/acervo.php diag-portas >> "$base.log" 2>&1;
       /bin/mkdir -p "$base-concluido"'

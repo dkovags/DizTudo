@@ -829,7 +829,18 @@ switch ($cmd) {
         }
         $ip = @file_get_contents('https://api.ipify.org', false, stream_context_create(['http' => ['timeout' => 8]]));
         $diag = ['agora' => date('c'), 'ip_saida' => $ip !== false ? trim($ip) : null, 'php' => PHP_VERSION,
-            'pdo_pgsql' => extension_loaded('pdo_pgsql'), 'driver_atual' => (string)$config->get('db.driver', ''), 'conexoes' => $res];
+            'pdo_pgsql' => extension_loaded('pdo_pgsql'), 'pgsql' => extension_loaded('pgsql'), 'ini' => php_ini_loaded_file(),
+            'driver_atual' => (string)$config->get('db.driver', ''), 'conexoes' => $res];
+        // segunda rodada (10/12): com o pdo_pgsql ativado no cPanel, testa uma conexão direta (só leitura) com a central
+        if (extension_loaded('pdo_pgsql')) {
+            try {
+                $t0 = microtime(true);
+                $v = (new \DizTudo\Infra\Db\PdoDatabase((string)$config->exigir('db.url')))->one('select version() as v, current_database() as d');
+                $diag['pdo_central'] = ['ok' => true, 'ms' => (int)round((microtime(true) - $t0) * 1000), 'versao' => mb_substr((string)($v['v'] ?? ''), 0, 40)];
+            } catch (\Throwable $e) {
+                $diag['pdo_central'] = ['ok' => false, 'erro' => mb_substr(preg_replace('~(password|senha|npg_)\S*~i', '***', $e->getMessage()), 0, 200)];
+            }
+        }
         $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values ('diag_portas', 'ok', ?::jsonb)",
             [json_encode($diag, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
         $log('diag-portas gravado');
