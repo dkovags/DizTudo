@@ -16,7 +16,13 @@ import * as provas from './provas.js';
 
 import * as radar from './radar.js';
 
-const TELAS = { edital, perfil, plano, questoes, lacunas, provas, radar };
+import * as visual from './visual-v2.js';
+const TELAS = { edital, perfil, plano, questoes, lacunas, provas, radar,
+  inicio: { montar: visual.montar, render: visual.inicio },
+  desempenho: { montar() {}, render(ctx) { lacunas.render(ctx); visual.desempenho(ctx); } },
+  acervo: { montar() {}, render(ctx) { edital.render(ctx); } },
+  admin: { montar() {}, render() {} },
+};
 
 export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null }) {
   const { S, mudou } = normalizarEstado(dados);
@@ -24,7 +30,7 @@ export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null 
     modo, repo, S, api,
     P: Array.isArray(listaProvas) ? listaProvas : [],
     ia: { disponivel: false },
-    aba: 'edital',
+    aba: 'inicio',
     _inc: undefined,
   };
   ctx.salvar = () => repo.salvar('dados', ctx.S);
@@ -37,9 +43,11 @@ export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null 
   ctx.replanejar = () => { liberarFuturo(ctx.S, hoje()); ctx.salvar(); };
 
   ctx.abrir = aba => {
+    if (!Object.hasOwn(TELAS, aba)) aba = 'inicio';
     ctx.aba = aba;
-    document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === aba));
-    document.querySelectorAll('section').forEach(s => { s.hidden = s.id !== aba; });
+    document.querySelectorAll('.dt-nav button[data-tab], .dt-bottom button[data-tab]').forEach(b => b.setAttribute('aria-current', b.dataset.tab === aba ? 'page' : 'false'));
+    document.querySelectorAll('#dtMain > section').forEach(s => { s.hidden = s.id !== aba; });
+    visual.navegar(ctx);
     ctx.render();
   };
 
@@ -47,8 +55,8 @@ export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null 
     const S = ctx.S;
     $('sub').textContent = S.disc.length
       ? [S.cargo || 'Cargo não informado', BANCAS[S.banca].nome, S.prova ? 'prova em ' + isoParaBR(S.prova) : ''].filter(Boolean).join(' · ')
-      : 'Comece pelo edital do seu concurso, na aba 1.';
-    $('fig').hidden = $('figLeg').hidden = !S.disc.length;
+      : 'Comece pelo edital do seu concurso em Meus concursos.';
+    visual.mapa(ctx);
     TELAS[ctx.aba].render(ctx);
     ctx.desenhar();
   };
@@ -60,9 +68,8 @@ export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null 
   };
 
   if (mudou) ctx.salvar();
-  document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => ctx.abrir(b.dataset.tab)));
   linha.montar(ctx);
   Object.values(TELAS).forEach(t => t.montar(ctx));
-  ctx.render();
+  ctx.abrir(visual.abaInicial());
   return ctx;
 }
