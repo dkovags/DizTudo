@@ -139,6 +139,7 @@ jobs:
             if(innerWidth<=780)check(el('dtMapScroll').scrollWidth>el('dtMapScroll').clientWidth,'rolagem mapa mobile');
             el('dtTheme').click();check(!!document.documentElement.dataset.theme,'tema');
             if(innerWidth<=780){check(getComputedStyle(document.querySelector('.dt-bottom')).display==='flex','atalhos mobile');el('dtMenu').click();check(el('dtSide').classList.contains('open'),'menu mobile');el('dtOverlay').click();}
+            if(new URLSearchParams(location.search).has('print')){go('plano');document.documentElement.dataset.theme='dark';}
             document.body.dataset.uiTest='passed';
           } catch(e){document.body.dataset.uiTest='failed';document.body.dataset.uiError=e.message;}
           </script>''')
@@ -179,6 +180,25 @@ jobs:
           google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --virtual-time-budget=7000 --window-size=390,844 --dump-dom http://localhost:8765/test-ui-local.html >/tmp/diztudo-mobile.html
           grep -o 'data-ui-[^>]*' /tmp/diztudo-mobile.html | head -c 1000 || true
           grep -q 'data-ui-test="passed"' /tmp/diztudo-mobile.html
+          # Impressão real em Chrome, inclusive quando o tema da tela é escuro.
+          command -v pdftotext >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils)
+          google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --virtual-time-budget=7000 --no-pdf-header-footer --print-to-pdf=/tmp/diztudo-plano.pdf "http://localhost:8765/test-ui-local.html?print=1"
+          pdfinfo /tmp/diztudo-plano.pdf
+          pdftotext -layout /tmp/diztudo-plano.pdf /tmp/diztudo-plano.txt
+          cat /tmp/diztudo-plano.txt
+          grep -q 'Plano semanal' /tmp/diztudo-plano.txt
+          grep -q 'Teste de interface' /tmp/diztudo-plano.txt
+          grep -q 'Português' /tmp/diztudo-plano.txt
+          grep -q 'Atividade' /tmp/diztudo-plano.txt
+          ! grep -q 'Ajustar plano\|Prioridade dos tópicos\|Imprimir / PDF' /tmp/diztudo-plano.txt
+          pdfinfo /tmp/diztudo-plano.pdf | grep -Eq 'Page size: +59[0-9].*84[0-9]'
+          python3 - <<'PY'
+          from pathlib import Path
+          pages=[p for p in Path('/tmp/diztudo-plano.txt').read_text().split('\x0c') if p.strip()]
+          assert pages and len(pages)<=3
+          assert all('Atividade' in p for p in pages), 'Página sem tabela de atividades'
+          PY
+
           for papel in estudante administrador; do
             google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --virtual-time-budget=7000 --window-size=390,844 --dump-dom "http://localhost:8765/test-ui-$papel.html" > "/tmp/diztudo-$papel.html"
             grep -o 'data-ui-[^>]*' "/tmp/diztudo-$papel.html" | head -c 1000 || true
