@@ -36,6 +36,8 @@ jobs:
             check(!el('dtPrioridades').open,'prioridades recolhidas');
             check(Array.from(document.querySelectorAll('.dt-context')).every(d=>!d.open),'ajudas recolhidas');
             check(el('qNote').tagName==='DETAILS','aviso IA contextual');
+            check(document.querySelector('label[for="cadPai"]').textContent==='Assunto'&&document.querySelector('label[for="cadAss"]').textContent==='Conteúdo','nomes da hierarquia');
+            check(el('incNivel').options[0].textContent==='Conteúdo'&&el('incNivel').options[1].textContent==='Assunto','nomes da incidência');
             check(!el('inicio').hidden,'inicio');
             check(el('dtRespostas').textContent==='0','respostas vazias reais');
             go('edital');el('cargo').value='Teste de interface';el('prog').value='Português | 10: Interpretação; Concordância';el('prog').dispatchEvent(new Event('input'));el('aplicar').click();
