@@ -829,7 +829,7 @@ switch ($cmd) {
         }
         $ip = @file_get_contents('https://api.ipify.org', false, stream_context_create(['http' => ['timeout' => 8]]));
         $diag = ['agora' => date('c'), 'ip_saida' => $ip !== false ? trim($ip) : null, 'php' => PHP_VERSION,
-            'pdo_pgsql' => extension_loaded('pdo_pgsql'), 'driver_atual' => (string)($config['db']['driver'] ?? ''), 'conexoes' => $res];
+            'pdo_pgsql' => extension_loaded('pdo_pgsql'), 'driver_atual' => (string)$config->get('db.driver', ''), 'conexoes' => $res];
         $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values ('diag_portas', 'ok', ?::jsonb)",
             [json_encode($diag, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
         $log('diag-portas gravado');
