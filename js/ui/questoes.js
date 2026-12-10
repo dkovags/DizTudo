@@ -8,6 +8,10 @@ import { BANCO } from '../dados/catalogo.js';
 import { questoesDoCaderno } from '../dominio/caderno.js';
 
 let QS = [];
+let limiteVisivel = Infinity;
+export function indicesPorFormato(lista, formato, limite=Infinity) {
+  return lista.map((q,i)=>({q,i})).filter(({q})=>!formato||q.tipo===formato).slice(0,limite);
+}
 let assuntosDoCargo = {};
 let hierarquia = {};
 function opcoes(itens) {
@@ -30,11 +34,14 @@ function rTopicos(ctx, sel) {
 }
 
 function usarBanco(ctx) {
+  limiteVisivel=+$('qN').value;
+  const formato=$('qFormato').value;
   const t = ctx.achar($('qTop').value);
   if (t) {
     const re = itensReais(ctx.P, t.id);
-    if (re.length) { QS = re.slice(0, +$('qN').value); $('qMsg').textContent = `${re.length} itens reais disponíveis neste tópico.`; rLista(ctx); return; }
+    if (re.length) { QS = re; $('qMsg').textContent = `${re.length} itens reais disponíveis neste tópico.`; rLista(ctx); return; }
   }
+  if(formato==='ME'){QS=[];$('qMsg').textContent='Não há múltipla escolha no banco de exemplo. Use o acervo ou gere questões.';rLista(ctx);return;}
   const nome = t ? t.t.nome.toLowerCase() : '';
   let qs = BANCO.filter(q => q.top === nome);
   $('qMsg').textContent = qs.length ? 'Sem itens de provas reais neste tópico; usando o banco de exemplo.' : 'Sem itens reais nem de exemplo para este tópico; mostrando o banco de exemplo inteiro.';
@@ -45,8 +52,9 @@ function usarBanco(ctx) {
 }
 
 async function montarCaderno(ctx) {
+  const formato=$('qFormato').value, quantidade=+$('cadN').value;
   const q = new URLSearchParams({ banca: $('cadBanca').value, disciplina: $('cadDisc').value, assunto: $('cadAss').value || $('cadPai').value,
-    anos: $('cadAnos').value, n: $('cadN').value, criterio: $('cadCrit').value });
+    anos: $('cadAnos').value, n: formato?'60':String(quantidade), criterio: $('cadCrit').value });
   $('cadMontar').disabled = true; $('cadMsg').textContent = 'Montando…';
   try {
     const r = await ctx.api.chamar('GET', '/acervo/caderno?' + q.toString());
@@ -63,7 +71,8 @@ async function montarCaderno(ctx) {
     listarFolhas();
     $('cadAss').value = atual;
     QS = questoesDoCaderno(r.questoes, ctx.topicos(), $('qTop').value);
-    $('cadMsg').textContent = QS.length ? `${QS.length} questões reais.` : 'Ainda não há questões classificadas com gabarito nesse recorte. A classificação roda aos poucos; tente um período maior ou volte mais tarde.';
+    limiteVisivel=quantidade;
+    $('cadMsg').textContent = QS.length ? 'Caderno carregado.' : 'Nenhuma questão neste recorte. Altere os filtros.';
     $('qMsg').textContent = '';
     rLista(ctx);
   } catch (e) {
@@ -77,7 +86,10 @@ async function gerar(ctx) {
   if (!t || !ctx.ia.disponivel) return;
   $('gerar').disabled = true; $('qMsg').textContent = 'Gerando questões…';
   try {
-    QS = await ctx.ia.gerarQuestoes({ banca: BANCAS[ctx.S.banca], cargo: ctx.S.cargo, topico: t, n: +$('qN').value });
+    const banca=BANCAS[ctx.S.banca], formato=$('qFormato').value;
+    const perfil=formato?{...banca,tipo:formato,estilo:banca.estilo+'; para esta geração, o formato obrigatório prevalece: '+(formato==='CE'?'Certo/Errado':'múltipla escolha')}:banca;
+    QS = await ctx.ia.gerarQuestoes({ banca: perfil, cargo: ctx.S.cargo, topico: t, n: +$('qN').value });
+    limiteVisivel=+$('qN').value;
     $('qMsg').textContent = QS.length ? '' : 'Não veio nenhuma questão válida. Tente de novo.';
     rLista(ctx);
   } catch (e) {
@@ -88,11 +100,16 @@ async function gerar(ctx) {
 
 function rLista(ctx) {
   const resp = q => q.resp && q.resp !== 'branco';
-  const C = QS.filter(q => resp(q) && q.resp === q.gabarito).length;
-  const E = QS.filter(q => resp(q) && q.resp !== q.gabarito).length;
-  const cebr = QS.length && QS[0].tipo === 'CE';
-  $('placar').innerHTML = QS.length ? `<div><b>${C}</b>acertos</div><div><b>${E}</b>erros</div>${cebr ? `<div><b>${C - E}</b>nota líquida (C − E)</div>` : ''}` : '';
-  $('lista').innerHTML = QS.map((q, i) => {
+  const visiveis=indicesPorFormato(QS,$('qFormato').value,limiteVisivel);
+  const lista=visiveis.map(({q})=>q);
+  const msg=$('qFormatoMsg');
+  msg.hidden=!QS.length;
+  msg.textContent=lista.length?lista.length+' questões exibidas de '+QS.length+' carregadas.':'Nenhuma questão deste formato no caderno carregado.';
+  const C = lista.filter(q => resp(q) && q.resp === q.gabarito).length;
+  const E = lista.filter(q => resp(q) && q.resp !== q.gabarito).length;
+  const cebr = lista.length && lista.every(q=>q.tipo==='CE');
+  $('placar').innerHTML = lista.length ? `<div><b>${C}</b>acertos</div><div><b>${E}</b>erros</div>${cebr ? `<div><b>${C - E}</b>nota líquida (C − E)</div>` : ''}` : '';
+  $('lista').innerHTML = visiveis.map(({q,i},ordem) => {
     const L = 'ABCDE', feita = !!q.resp;
     const opts = q.tipo === 'CE'
       ? `<div class="opts">${['C', 'E'].map(o => `<button type="button" class="btn ${q.resp === o ? '' : 'alt'}" data-q="${i}" data-r="${o}" ${feita ? 'disabled' : ''}>${o === 'C' ? 'Certo' : 'Errado'}</button>`).join('')}<button type="button" class="btn alt" data-q="${i}" data-r="branco" ${feita ? 'disabled' : ''}>Deixar em branco</button></div>`
@@ -104,12 +121,13 @@ function rLista(ctx) {
       res = `<div class="res"><p>${branco ? '<span class="mute">Em branco.</span>' : certo ? '<span class="ok">Acertou.</span>' : '<span class="no">Errou.</span>'} Gabarito: <b>${esc(q.tipo === 'CE' ? (q.gabarito === 'C' ? 'Certo' : 'Errado') : q.gabarito)}</b></p>${q.fundamentacao ? `<p class="small"><b>Fundamentação:</b> ${esc(q.fundamentacao)}</p>` : ''}${expl}${q.comentario ? `<p class="small">${esc(q.comentario)}</p>` : ''}${q.pegadinha ? `<p class="small"><b>Ponto explorado:</b> ${esc(q.pegadinha)}</p>` : ''}
       ${!certo ? `<p class="small" style="margin:8px 0 0"><b>Por que errou?</b></p><div class="chips">${Object.entries(ERROS).map(([k, v]) => `<button type="button" data-q="${i}" data-e="${k}" aria-pressed="${q.erro === k}">${v}</button>`).join('')}</div>` : ''}</div>`;
     }
-    return `<div class="q"><p class="small mute">${i + 1} · ${esc(q.origem)}</p>${q.base ? `<div class="base">${esc(q.base)}</div>` : ''}<p class="en">${esc(q.enunciado)}</p>${opts}${res}</div>`;
+    return `<div class="q"><p class="small mute">${ordem + 1} · ${esc(q.origem)}</p>${q.base ? `<div class="base">${esc(q.base)}</div>` : ''}<p class="en">${esc(q.enunciado)}</p>${opts}${res}</div>`;
   }).join('');
 }
 
 export function montar(ctx) {
   $('banco').addEventListener('click', () => usarBanco(ctx));
+  $('qFormato').addEventListener('change',()=>rLista(ctx));
   if (ctx.api) {
     $('cadBox').hidden = false;
     if (['cebraspe', 'fgv'].includes(ctx.S.banca)) $('cadBanca').value = ctx.S.banca;
@@ -148,7 +166,7 @@ export function montar(ctx) {
     ctx.abrir('questoes');
     rTopicos(ctx,id);
     const re=itensReais(ctx.P,id);
-    QS=re.slice(0,+$('qN').value);
+    QS=re;limiteVisivel=+$('qN').value;
     $('cadMsg').textContent='';
     $('qMsg').textContent=QS.length?re.length+' itens reais disponíveis neste tópico.':'Tópico selecionado. Use as opções de questões reais ou de geração por IA, se disponíveis.';
     rLista(ctx);
@@ -163,7 +181,7 @@ export function montar(ctx) {
 }
 
 export function aoMudarIA(ctx) {
-  $('gerar').hidden = !ctx.ia.disponivel;
+  $('gerar').hidden = $('qNote').hidden = !ctx.ia.disponivel;
 }
 
 export function render(ctx) {
