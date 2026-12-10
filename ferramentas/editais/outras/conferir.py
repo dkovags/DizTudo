@@ -61,7 +61,15 @@ def conferir(i):
     for c in s['cargos']:
         ns = [ch(d['nome']) for d in c['disciplinas']]
         if len(ns) != len(set(ns)): m.append('disciplina repetida no mesmo cargo'); break
-        if com & set(ns) - {'conhecimentosespecificos'}: m.append('disciplina repetida no comum e no cargo'); break
+        # mesmo nome no comum e no cargo só é erro se o conteúdo se repete; "Conhecimentos Gerais" do grupo e o geral
+        # da prova são blocos diferentes com o mesmo nome genérico (Idecan, 09/12/2026)
+        dup = False
+        for d in c['disciplinas']:
+            k = ch(d['nome'])
+            if k in com and k != 'conhecimentosespecificos':
+                a = {t for x in s['comuns'] if ch(x['nome']) == k for t in x['topicos']}; b = set(d['topicos'])
+                if not b or len(a & b) >= 0.5 * len(b): dup = True; break
+        if dup: m.append('disciplina repetida no comum e no cargo'); break
     if len(s['cargos']) > 1:
         # cargo com três ou mais matérias próprias e sem Português é comum (procurador); com uma ou duas, é grupo que não o alcançou
         lp = [len(c['disciplinas']) >= 3 or any(ch(d['nome']).startswith('linguaportuguesa') for d in c['disciplinas'] + s['comuns']) for c in s['cargos']]

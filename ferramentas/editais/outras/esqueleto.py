@@ -13,7 +13,10 @@ def secao(texto):
     linhas = texto.split('\n'); ini = None
     for i, l in enumerate(linhas):
         if INICIO.match(l.strip()) and len(l.strip()) < 90: ini = i
+        elif re.search(r'\|\s*P[áa]gina\s+\d+\s+de\s+\d+\s*$', l): continue       # rodapé de página que repete o nome do anexo (AOCP)
         elif ANEXO_CP.match(l.strip()) and len(l.strip()) < 140: ini = i      # "ANEXO III – CONTEÚDOS PROGRAMÁTICOS (conforme ...)"
+        # título com as letras espaçadas: "A N E X O I I – D O S C O N T E Ú D O S P R O G R A M Á T I C O S" (AOCP)
+        elif re.fullmatch(r'(\S ){8,}\S', l.strip()) and re.match(r'ANEXO[IVX\d]+[–\-:.]?(D[OA]S?)?CONTE[ÚU]DOS?PROGRAM', l.replace(' ', ''), re.I): ini = i
         elif re.match(r'^\s*ANEXO\s+[IVXl\d]+\s*$', l) and any(re.search(r'CONTE[ÚU]DO|PROGRAM[ÁA]TIC', x, re.I) and len(x.strip()) < 140 for x in linhas[i+1:i+3]): ini = i + 1
         elif re.match(r'^\s*ANEXO\s+[IVX\d]+\s*$', l.strip()) and i + 1 < len(linhas) and INICIO.match(linhas[i+1].strip()): ini = i + 1
     numerado = None
@@ -31,7 +34,9 @@ def secao(texto):
     # edital com mais de um anexo de conteúdo (magistratura: Anexo I e Anexo II): começa no primeiro título de anexo em
     # maiúsculas, solto, fora do índice (depois de 30% do texto), e segue pelos anexos de conteúdo seguintes
     eh_cp = lambda l: (INICIO.match(l) and len(l) < 90) or (ANEXO_CP.match(l) and len(l) < 140)
-    reais = [i for i, l in enumerate(linhas) if eh_cp(l.strip()) and l.strip().upper() == l.strip() and not l.strip().endswith('.') and i > 0.3 * len(linhas)]
+    # linha de índice ("15 ÍNDICE DE ANEXOS": ANEXO I ..., ANEXO II ... em linhas seguidas) não é o começo do anexo
+    indice = lambda i: any(re.match(r'^\s*ANEXO\s+[IVX\d]+\s*[–\-:.]', x) and not eh_cp(x.strip()) for x in [y for y in linhas[i + 1:i + 4] if y.strip()][:1])
+    reais = [i for i, l in enumerate(linhas) if eh_cp(l.strip()) and l.strip().upper() == l.strip() and not l.strip().endswith('.') and i > 0.3 * len(linhas) and not indice(i)]
     if reais and reais[0] < ini: ini = reais[0]
     fim = len(linhas)
     for i in range(ini + 1, len(linhas)):

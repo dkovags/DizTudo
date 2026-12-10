@@ -6,6 +6,7 @@ import regras_fgv as F
 BANCA = os.environ.get('BANCA') or (sys.argv[3] if len(sys.argv) > 3 else '')
 B = f'/home/claude/editais/novas/esq/{BANCA}/'
 
+VIRT = {}
 def ler(i):
     cand = [int(l.split(' |', 1)[0]) for l in open(B + f'{i}.txt') if re.match(r'^\d{4} \|', l)]
     try: linhas = [x.rstrip('\n') for x in open(B + f'{i}.rot', encoding='utf-8') if x.strip()]
@@ -16,9 +17,18 @@ def ler(i):
         if m: extra = m.group(1).strip()
         else: er.append('a linha UNICO deve ser "UNICO nome do cargo"')
         linhas = linhas[1:]
+    # cargos que o anexo não nomeia em linha própria (só recebem conteúdo comum de um nível): "CARGO A1 nome", no topo;
+    # o nome tem de estar escrito no texto inteiro do edital, e a linha G os aponta por A1, A2...
+    virt = {}
+    while linhas and linhas[0].startswith('CARGO '):
+        m = re.fullmatch(r'CARGO A(\d{1,3}) (.{3,200})', linhas[0].strip())
+        if m: virt[int(m.group(1))] = m.group(2).strip()
+        else: er.append('linha CARGO deve ser "CARGO A1 nome do cargo"')
+        linhas = linhas[1:]
+    VIRT[i] = virt
     if len(linhas) != len(cand): er.append(f'esperadas {len(cand)} linhas (além da UNICO), vieram {len(linhas)}')
     for k, x in enumerate(linhas):
-        m = re.fullmatch(r'(\d{4}) (C .{3,200}|T|D|X|G \d{4}(?:,\d{4})*)', x.strip())
+        m = re.fullmatch(r'(\d{4}) (C .{3,200}|T|D|X|G (?:\d{4}|A\d{1,3})(?:,(?:\d{4}|A\d{1,3}))*)', x.strip())
         if not m: er.append(f'linha {k+1} fora do formato: {x[:60]}'); continue
         n = int(m.group(1))
         if k < len(cand) and n != cand[k]: er.append(f'linha {k+1}: número {m.group(1)} diferente do esperado {cand[k]:04d}'); continue
@@ -34,11 +44,21 @@ def ler(i):
             if w and (len(w & base) < 0.5 * len(w) or not w <= todo):
                 er.append(f'linha {n:04d}: o nome do cargo tem de vir da própria linha (ao menos metade das palavras) e só usar palavras escritas neste arquivo')
     cs = {n for n, r in rot.items() if r.startswith('C ')}
+    if virt:
+        try: inteiro = pal(open(f'/home/claude/editais/novas/texto/{BANCA}/{i}.txt', errors='replace').read())
+        except FileNotFoundError: inteiro = set()
+        for a, nome in virt.items():
+            if not pal(nome) <= inteiro: er.append(f'CARGO A{a}: o nome só pode usar palavras escritas no edital')
+        usados = {g for r in rot.values() if r.startswith('G ') for g in r[2:].split(',') if g.startswith('A')}
+        for a in virt:
+            if f'A{a}' not in usados: er.append(f'CARGO A{a} não é apontado por nenhuma linha G')
     for n, r in rot.items():
         if r.startswith('G '):
             for g in r[2:].split(','):
-                if int(g) not in cs: er.append(f'linha {n:04d}: G aponta {g}, que não é linha C')
-    if not any(r == 'D' for r in rot.values()) and not any(r.startswith('C ') for r in rot.values()) and not extra: er.append('nenhuma disciplina (D) nem cargo (C)')
+                if g.startswith('A'):
+                    if int(g[1:]) not in virt: er.append(f'linha {n:04d}: G aponta {g}, que não tem linha CARGO')
+                elif int(g) not in cs: er.append(f'linha {n:04d}: G aponta {g}, que não é linha C')
+    if not any(r == 'D' for r in rot.values()) and not any(r.startswith('C ') for r in rot.values()) and not extra and not virt: er.append('nenhuma disciplina (D) nem cargo (C)')
     return (rot, extra), er
 
 BLOCO = re.compile(r'^(?:\d{1,2}(?:\.\d{1,2})*\.?\s*)?CONHECIMENTOS\s+(ESPEC[ÍI]FICOS|GERAIS|B[ÁA]SICOS|COMPLEMENTARES)\b', re.I)
@@ -53,6 +73,7 @@ def montar(i):
     ls = json.load(open(B + f'{i}.linhas.json'))
     cargos = {}      # linha C -> nome
     if extra: cargos[-1] = extra
+    for a, nome in VIRT.get(i, {}).items(): cargos[-(100 + a)] = nome
     for n, r in sorted(rot.items()):
         if r.startswith('C '): cargos[n] = r[2:].strip()
     discs = []
@@ -64,7 +85,7 @@ def montar(i):
             m = re.match(r'^[^:]{3,200}:\s+(.{20,})$', l)
             escopo = [k]; atual = [escopo, 'Conhecimentos Específicos', m.group(1) if m else '', True]; discs.append(atual); continue      # conteúdo do cargo sem título de matéria
         if r == 'T' or (r and r.startswith('G ')):
-            escopo = 'todos' if r == 'T' else [int(g) for g in r[2:].split(',')]
+            escopo = 'todos' if r == 'T' else [-(100 + int(g[1:])) if g.startswith('A') else int(g) for g in r[2:].split(',')]
             # conteúdo logo abaixo do título do bloco, sem título de matéria: fica numa disciplina com o nome do bloco
             m = re.match(r'^[^:]{3,200}:\s+(.{20,})$', l)
             atual = [escopo, nome_bloco(l), m.group(1) if m else '', True]; discs.append(atual); continue
