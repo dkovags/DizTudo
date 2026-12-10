@@ -815,6 +815,25 @@ switch ($cmd) {
             [json_encode($diag, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)]);
         $log('diag-drive gravado');
         break;
+    case 'diag-portas':   // migração para a Oracle (10/12/2026, autorizado pelo Diego): só testa conexões de saída; grava em backup_execucoes (tarefa diag_portas)
+        $alvos = [];
+        foreach ([5432, 443, 80, 8443, 6543, 5433, 3306, 22, 2083] as $p) $alvos[] = ['portquiz.net', $p];   // portquiz.net atende em todas as portas
+        $alvos[] = ['ep-blue-dawn-b69myc9u-pooler.c-2.sa-east-1.aws.neon.tech', 5432];   // um PostgreSQL de verdade
+        $alvos[] = ['objectstorage.sa-saopaulo-1.oraclecloud.com', 443];                  // latência até a OCI São Paulo
+        $res = [];
+        foreach ($alvos as [$h, $p]) {
+            $t0 = microtime(true); $en = 0; $es = '';
+            $s = @fsockopen($h, $p, $en, $es, 6);
+            $res[] = ['host' => $h, 'porta' => $p, 'abriu' => (bool)$s, 'ms' => (int)round((microtime(true) - $t0) * 1000), 'erro' => $s ? null : mb_substr("$en $es", 0, 120)];
+            if ($s) fclose($s);
+        }
+        $ip = @file_get_contents('https://api.ipify.org', false, stream_context_create(['http' => ['timeout' => 8]]));
+        $diag = ['agora' => date('c'), 'ip_saida' => $ip !== false ? trim($ip) : null, 'php' => PHP_VERSION,
+            'pdo_pgsql' => extension_loaded('pdo_pgsql'), 'driver_atual' => (string)($config['db']['driver'] ?? ''), 'conexoes' => $res];
+        $db->execute("insert into diztudo.backup_execucoes (tarefa, situacao, detalhe) values ('diag_portas', 'ok', ?::jsonb)",
+            [json_encode($diag, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+        $log('diag-portas gravado');
+        break;
     case 'carga-drive':   // carga inicial do Google Drive, uma rodada de até CARGA_SEGUNDOS (o 'trabalhar' dispara a seguinte)
         if (is_file($marcaCargaDrive)) { $log('carga do Drive: já concluída em ' . trim((string)file_get_contents($marcaCargaDrive))); break; }
         // rodada que sai sem copiar nada também vai para o histórico (no máximo uma linha por hora): sem isso, uma carga

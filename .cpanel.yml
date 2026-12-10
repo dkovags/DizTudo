@@ -60,6 +60,16 @@ deployment:
       if [ -d "$base-concluido" ]; then exit 0; fi;
       "$php_cli" bin/acervo.php diag-drive --carga >> "$base.log" 2>&1;
       /bin/mkdir -p "$base-concluido"'
+    # Teste das portas de saída para a migração à Oracle (10/12/2026, autorizado pelo Diego): só abre conexões de teste e grava
+    # o resultado em diztudo.backup_execucoes (tarefa diag_portas). Não muda configuração. Uma vez só.
+    - >-
+      /bin/sh -c '
+      cd /home/kovagsco/public_html/api/diztudo || exit 1;
+      php_cli=$(command -v php) || exit 1;
+      base=/home/kovagsco/diag-portas-20261210;
+      if [ -d "$base-concluido" ]; then exit 0; fi;
+      "$php_cli" bin/acervo.php diag-portas >> "$base.log" 2>&1;
+      /bin/mkdir -p "$base-concluido"'
     # Piloto autorizado do caderno 74687 (PD0021). Roda a cada deploy até dar certo, no máximo 5 tentativas no total;
     # cada tentativa acrescenta ao log privado a resposta detalhada da IA (HTTP, cota estourada, espera pedida).
     # Depois do sucesso, o marcador "concluido" impede repetição. Retirar esta etapa quando o piloto for conferido.
