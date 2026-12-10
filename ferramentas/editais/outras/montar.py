@@ -88,10 +88,12 @@ def montar(i):
             escopo = 'todos' if r == 'T' else [-(100 + int(g[1:])) if g.startswith('A') else int(g) for g in r[2:].split(',')]
             # conteúdo logo abaixo do título do bloco, sem título de matéria: fica numa disciplina com o nome do bloco
             m = re.match(r'^[^:]{3,200}:\s+(.{20,})$', l)
+            # G posto na primeira linha de conteúdo (cargo sem título no anexo): a linha é tópico, não título (09/12/2026)
+            conteudo = '' if m else (l if len(l) > 60 and l[:30].upper() != l[:30] and not BLOCO.match(l) else '')
             nb = nome_bloco(l)
             # G de um cargo só (CARGO An do bloco específico) sem título de bloco na linha: é conteúdo específico
             if escopo != 'todos' and len(escopo) == 1 and not BLOCO.match(l): nb = 'Conhecimentos Específicos'
-            atual = [escopo, nb, m.group(1) if m else '', True]; discs.append(atual); continue
+            atual = [escopo, nb, m.group(1) if m else conteudo, True]; discs.append(atual); continue
         if r in (None, 'X') and BLOCO.match(l) and l[:22].upper() == l[:22] and atual is not None and not atual[3]:
             # "CONHECIMENTOS ESPECÍFICOS" no meio do cargo, com uma matéria aberta: abre outra disciplina, para o que vem
             # abaixo não cair dentro da matéria anterior

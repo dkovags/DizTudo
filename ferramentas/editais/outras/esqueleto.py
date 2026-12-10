@@ -45,10 +45,28 @@ def secao(texto):
         if F.FIM.match(linhas[i].strip()) and not eh_cp(linhas[i].strip()) and not any(eh_cp(x) for x in prox): fim = i; break
     return linhas[ini + 1:fim]
 
+# título de matéria no meio da linha, depois do fim do tópico anterior: "... Fiscal. DIREITO CIVIL: Conceito." ou
+# "... Crédito Tributário. Finanças Municipais: receita" vira linha própria, para poder ser rotulado (09/12/2026)
+MEIO_MAI = re.compile(r'(?<=[.;])\s+(?=[%s][%s ,]{5,80}:\s)' % (MAI, MAI))
+MEIO_NOME = re.compile(r'(?<=[.;])\s+(?=([%s][^.;:]{3,60}):\s)' % MAI)
+def dividir_titulos(ls):
+    out = []
+    for l in ls:
+        if not l or len(l) < 40: out.append(l); continue
+        cortes = {m.end() for m in MEIO_MAI.finditer(l) if m.start() > 15}
+        for m in MEIO_NOME.finditer(l):
+            if m.start() > 15 and any(F._n(m.group(1)).startswith(n) for n in F.NOMES_DISC): cortes.add(m.end())
+        ini = 0
+        for c in sorted(cortes):
+            out.append(l[ini:c].rstrip()); ini = c
+        out.append(l[ini:])
+    return out
+
 def linhas_secao(texto):
     sec = secao(texto)
     if sec is None: return None
     ls = [re.sub(r'^o\s+(?=[%s]{3})' % MAI, '', F.MARCA.sub('', x).strip()) for x in sec]   # marcador de lista lido como "o"
+    ls = dividir_titulos(ls)
     rep = __import__('collections').Counter(x for x in ls if x and len(x) < 120)
     return ['' if (x and rep[x] >= 3 and (F.maiusculo(x) or 'EDITAL' in x.upper() or 'Página' in x)) else x for x in ls]
 
