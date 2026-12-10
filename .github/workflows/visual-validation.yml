@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -14,6 +14,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           node --input-type=module --check < js/ui/app.js
+          node --input-type=module --check < js/ui/edital.js
+          node --input-type=module --check < js/ui/acervo.js
           node --input-type=module --check < js/ui/visual-v2.js
           node --input-type=module --check < js/ui/linha.js
           node --input-type=module --check < js/ui/disciplina.js
@@ -32,7 +34,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=12"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=12"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=13"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=13"></script><script type="module">
           import { desenhar, linhasRotulo } from './js/ui/linha.js?v=6';
           import { indicesPorFormato } from './js/ui/questoes.js?v=12';
           const el=id=>document.getElementById(id);
@@ -66,7 +68,7 @@ jobs:
             el('cadBox').hidden=true;el('cadPaiBox').hidden=true;go('inicio');
             check(!el('inicio').hidden,'inicio');
             check(el('dtRespostas').textContent==='0','respostas vazias reais');
-            go('edital');el('cargo').value='Teste de interface';el('prog').value='Português | 10: Interpretação; Concordância';el('prog').dispatchEvent(new Event('input'));el('aplicar').click();
+            go('edital');check(el('mcFluxo').hidden&&!el('mcVazio').hidden,'estado vazio limpo');el('mcAdicionar').click();check(!el('mcOrigens').hidden,'origens');el('mcImportar').click();check(!el('mcImport').hidden&&!el('mcTexto').open,'importação sem texto bruto');el('mcManual').click();check(!el('mcRevisao').hidden&&el('mcAvancado').open,'edição opcional');el('cargo').value='Teste de interface';el('prog').value='Português | 10: Interpretação; Concordância';el('prog').dispatchEvent(new Event('input'));el('aplicar').click();check(!el('mcAtivo').hidden&&el('mcFluxo').hidden&&el('mcTopicos').textContent==='2','concurso ativo e fluxo recolhido');el('mcEditar').click();el('cargo').value='Rascunho cancelado';el('mcCancelar').click();check(el('mcCargo').textContent==='Teste de interface','cancelamento preserva concurso');
             go('inicio');check(el('dtAlvo').textContent==='Teste de interface','concurso real');check(el('dtAgenda').textContent.includes('Português'),'agenda calculada');
             go('plano');check(!el('plano').hidden&&el('semana').children.length>0,'plano real');const c=el('semana').querySelector('input[data-done]');check(!!c,'bloco');c.click();
             go('inicio');check(el('dtHoras').textContent!=='0h','horas concluídas');

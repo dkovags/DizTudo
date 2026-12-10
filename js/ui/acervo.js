@@ -6,7 +6,7 @@ import { $, esc, linkSeguro } from './util.js';
 import { BANCAS } from '../dominio/bancas.js';
 import { isoParaBR, hoje } from '../dominio/datas.js';
 import { escolherConcurso, mudarPrazo, textoFase, normalizarDias, DIAS_PADRAO } from '../dominio/alvo.js';
-import { aplicarEstrutura } from './edital.js';
+
 
 const NOMES_ACERVO = { ...Object.fromEntries(Object.entries(BANCAS).map(([k, b]) => [k, b.nome])) };
 
@@ -34,7 +34,7 @@ function linha(c, i) {
 
 function rAlvo(ctx) {
   const a = ctx.S.alvo;
-  $('acAlvo').hidden = !a;
+  $('acAlvo').hidden = true;
   if (!a) return;
   const quando = ctx.S.prova
     ? (a.modo === 'realizados' ? `estudo até ${isoParaBR(ctx.S.prova)} (${a.dias} dias a partir da escolha)` : `prova em ${isoParaBR(ctx.S.prova)}`)
@@ -60,43 +60,7 @@ async function buscar(ctx, mais = false) {
   $('acBuscar').disabled = false;
 }
 
-async function escolher(ctx, c) {
-  const S = ctx.S;
-  const m = modo();
-  const r = escolherConcurso(c, m, { hoje: hoje(), dias: $('acDias').value, cargoFiltro: $('acCargo').value, bancas: BANCAS });
-  Object.assign(S, r);
-  if (m === 'abertos') S.prova = '';   // vem do edital (extração) ou o candidato informa
-  $('cargo').value = S.cargo; $('cargoAlvo').value = S.cargoAlvo; $('prova').value = S.prova;
-  if (r.banca) $('banca').value = S.banca;
-  if (c.editalUrl && linkSeguro(c.editalUrl)) { S.link = c.editalUrl; $('link').value = c.editalUrl; }
-  ctx.replanejar(); ctx.render(); rAlvo(ctx);
-  if (!c.edital) {
-    $('acMsg').textContent = 'Edital sem texto. Envie o PDF ou cole o conteúdo.';
-    return;
-  }
-  $('acMsg').textContent = 'Lendo o edital do acervo…';
-  try {
-    const cargo = S.cargoAlvo || '';
-    const e = await ctx.api.chamar('GET', '/acervo/editais/' + encodeURIComponent(c.edital) + (cargo ? '?cargo=' + encodeURIComponent(cargo) : ''));
-    $('bruto').value = e.texto;
-    ctx.editalAcervo = { id: c.edital, cargo };
-    // outro candidato já extraiu este edital para este cargo: usa a estrutura gravada, sem gastar IA
-    if (e.estrutura && aplicarEstrutura(ctx, e.estrutura)) {
-      $('acMsg').textContent = 'Confira e aplique o edital.';
-      $('bruto').scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-    if (ctx.ia.disponivel) {
-      $('acMsg').textContent = 'Extraindo conteúdo programático…';
-      $('extrair').click();
-    } else {
-      $('acMsg').textContent = 'Texto carregado. Preencha o conteúdo programático.';
-    }
-    $('bruto').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  } catch (err) {
-    $('acMsg').textContent = err.message || 'Não consegui ler o edital do acervo.';
-  }
-}
+async function escolher(ctx,c){if(c)await ctx.selecionarAcervo(c,modo(),$('acDias').value,$('acCargo').value);}
 
 export function montar(ctx) {
   if (!ctx.api) { $('acervoBox').hidden = true; $('acSemApi').hidden = false; return; }
@@ -120,11 +84,7 @@ export function montar(ctx) {
   // mudar o prazo depois de escolher um concurso já realizado refaz a data-alvo
   $('acDias').addEventListener('change', () => {
     $('acDias').value = normalizarDias($('acDias').value);
-    const r = mudarPrazo(ctx.S.alvo, hoje(), $('acDias').value);
-    if (!r) return;
-    Object.assign(ctx.S, r);
-    $('prova').value = ctx.S.prova;
-    ctx.replanejar(); ctx.render(); rAlvo(ctx);
+    // Prazo é parâmetro da busca; não modifica a preparação ativa.
   });
   rAlvo(ctx);
 }

@@ -60,6 +60,11 @@ Responda SOMENTE com JSON válido: {"questoes":[{"enunciado":"...","alternativas
       return r.text;
     },
 
+    async listarCargosEdital(txt) {
+      const r=await sample.json('Identifique somente os cargos e especialidades explicitamente previstos neste edital de concurso público. Não invente nem complete nomes. Responda JSON {"cargos":["cargo – especialidade"]}. Se não identificar, devolva lista vazia. Texto:\n'+trechoEdital(txt),{modelTier:'default'});
+      return [...new Set((Array.isArray(r?.cargos)?r.cargos:[]).filter(c=>typeof c==='string'&&c.trim()).map(c=>c.trim().slice(0,300)))].slice(0,300);
+    },
+
     async extrairEdital(txt, cargoAlvo) {
       return sample.json(`Extraia a estrutura deste edital de concurso público brasileiro. Responda SOMENTE com JSON válido: {"cargo":"","banca":"cebraspe|fgv|fcc|vunesp|cesgranrio|quadrix|ibfc|funrio|consulplan|iades|aocp|idecan|ibgp|fundatec|ufg|outra","dataProva":"AAAA-MM-DD ou vazio","disciplinas":[{"nome":"","bloco":"basicos|especificos|especializados|complementares","nomeBloco":"","questoes":0,"topicos":[""]}]}. Use os tópicos do conteúdo programático, curtos e sem numeração. Em "bloco", diga se a disciplina está nos conhecimentos básicos (também chamados gerais ou comuns), específicos, especializados ou complementares, e em "nomeBloco" o nome do bloco como está no edital; se o edital não separar blocos, deixe os dois vazios. ${cargoAlvo ? `Considere apenas o cargo "${cargoAlvo.replace(/"/g, '')}" e as disciplinas cobradas dele.` : 'Se houver vários cargos, use o primeiro com conteúdo completo.'} Em "questoes", use o número de questões da disciplina na prova objetiva, se o edital informar. Texto do edital:\n\n${trechoEdital(txt)}`, { modelTier: 'default' });
     },

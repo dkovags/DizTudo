@@ -2,19 +2,49 @@
 import { $, esc, linkSeguro } from './util.js';
 import { BANCAS } from '../dominio/bancas.js';
 import { parseEdital, contarTopicos, buscarEditais } from '../dominio/edital.js';
-import { isoParaBR } from '../dominio/datas.js';
+import { isoParaBR, hoje } from '../dominio/datas.js';
+import { escolherConcurso } from '../dominio/alvo.js';
 import { EDITAIS, EXEMPLO } from '../dados/catalogo.js';
 import { lerTexto, semTexto } from '../servicos/pdf.js';
-import * as acervo from './acervo.js?v=8';
+import * as acervo from './acervo.js?v=13';
 import * as incidencia from './incidencia.js';
 import * as resumos from './resumos.js';
 
+let rascunho=null, token=0, ocupado=false, fonteAcervo=null;
+function listaDisciplinas(node, ds){
+  node.innerHTML=ds.map(d=>'<details class="mc-disc"><summary><span>'+esc(d.nome)+'</span><small>'+d.top.length+' tópicos</small></summary><ul>'+d.top.map(t=>'<li>'+esc(t.nome)+'</li>').join('')+'</ul></details>').join('');
+}
+function mostrarPainel(ctx){
+  const S=ctx.S, ativo=!!S.disc.length;
+  $('mcAtivo').hidden=!ativo;$('mcVazio').hidden=ativo;
+  $('mcCargo').textContent=S.cargo||S.alvo?.nome||'Concurso-alvo';
+  $('mcMeta').textContent=[BANCAS[S.banca]?.nome,S.prova?(S.alvo?.modo==='realizados'?'Meta: ':'Prova: ')+isoParaBR(S.prova):'Data a definir'].filter(Boolean).join(' · ');
+  $('mcDisciplinas').textContent=S.disc.length;$('mcTopicos').textContent=contarTopicos(S.disc);
+  if(!$('mcConteudo').open)listaDisciplinas($('mcLista'),S.disc);
+  const link=S.link||S.alvo?.editalUrl||'';$('mcOriginal').hidden=!linkSeguro(link);
+  if(linkSeguro(link))$('mcOriginal').href=link;
+}
+function fluxo(ctx,modo){
+  $('mcFluxo').hidden=!modo;$('mcOrigens').hidden=modo!=='menu';
+  $('mcBusca').hidden=modo!=='busca';$('mcImport').hidden=modo!=='import';$('mcRevisao').hidden=modo!=='revisao';
+  if(modo)$('mcTitulo').textContent=({menu:'Adicionar concurso',busca:'Buscar concurso',import:'Importar edital',revisao:'Conferir preparação'})[modo];
+}
+function novoRascunho(ctx,editar=false){
+  ++token;ocupado=false;fonteAcervo=null;ctx.editalAcervo=null;
+  const S=ctx.S;
+  rascunho={alvo:editar?S.alvo:null,cargo:editar?S.cargo:'',banca:S.banca,prova:editar?S.prova:'',link:editar?S.link:'',cargoAlvo:editar?S.cargoAlvo:'',prog:editar?S.prog:''};
+  for(const id of ['cargo','banca','prova','link','cargoAlvo','prog'])$(id).value=rascunho[id]||'';
+  $('bruto').value='';$('arqMsg').textContent='';$('mcImportMsg').textContent='';$('extrMsg').textContent='';$('editalMsg').textContent='';
+  $('mcCargoOpcoes').hidden=true;$('mcCargoManual').hidden=true;$('mcTexto').open=false;$('mcAvancado').open=false;
+  $('arqBtn').disabled=false;$('extrair').disabled=false;$('mcConfirmarCargo').disabled=false;rLink();estadoAplicar(ctx);
+}
 function estadoAplicar(ctx) {
   const S = ctx.S;
-  const mud = $('prog').value.trim() !== String(S.prog || '').trim();
-  $('aplicar').disabled = !mud;
-  $('aplicar').textContent = mud ? 'Aplicar edital' : (S.disc.length ? 'Edital aplicado' : 'Aplicar edital');
-  $('irPerfil').hidden = mud || !S.disc.length;
+  const ds=parseEdital($('prog').value,S.disc);
+  $('aplicar').disabled=!ds.length;
+  $('aplicar').textContent='Confirmar preparação';
+  $('irPerfil').hidden=true;
+  listaDisciplinas($('mcPrev'),ds);
 }
 
 function resumo(disc) {
@@ -42,7 +72,15 @@ export function montar(ctx) {
   $('link').value = S().link || ''; $('cargoAlvo').value = S().cargoAlvo || '';
   if (!S().disc.length && S().prog) { S().disc = parseEdital(S().prog); ctx.salvar(); }
 
-  ['cargo', 'banca', 'prova'].forEach(id => $(id).addEventListener('change', () => { S()[id] = $(id).value; if (id === 'prova') ctx.replanejar(); ctx.salvar(); ctx.render(); }));
+  $('exemplo').hidden=ctx.modo!=='prototipo';
+  $('mcAdicionar').addEventListener('click',()=>{novoRascunho(ctx);fluxo(ctx,'menu');});
+  $('mcComecar').addEventListener('click',()=>$('mcAdicionar').click());
+  $('mcCancelar').addEventListener('click',()=>{novoRascunho(ctx);fluxo(ctx,null);});
+  $('mcAcervo').addEventListener('click',()=>fluxo(ctx,'busca'));
+  $('mcImportar').addEventListener('click',()=>fluxo(ctx,'import'));
+  $('mcEditar').addEventListener('click',()=>{novoRascunho(ctx,true);fluxo(ctx,'revisao');});
+  $('mcManual').addEventListener('click',()=>{fluxo(ctx,'revisao');$('mcAvancado').open=true;});
+  $('mcConteudo').addEventListener('toggle',()=>{if($('mcConteudo').open)listaDisciplinas($('mcLista'),ctx.S.disc);});
 
   $('prog').addEventListener('input', () => {
     estadoAplicar(ctx);
@@ -53,10 +91,9 @@ export function montar(ctx) {
   $('aplicar').addEventListener('click', () => {
     const d = parseEdital($('prog').value, S().disc);
     if (!d.length) { $('editalMsg').textContent = 'Formato inválido. Confira o conteúdo programático.'; return; }
-    Object.assign(S(), { prog: $('prog').value, cargo: $('cargo').value.trim(), banca: $('banca').value, prova: $('prova').value, disc: d });
-    ctx.replanejar();
-    $('editalMsg').textContent = `Edital aplicado: ${resumo(d)}.`;
-    ctx.render(); estadoAplicar(ctx);
+    if(!$('cargo').value.trim()){$('editalMsg').textContent='Informe o cargo.';$('cargo').focus();return;}
+    Object.assign(S(), { prog: $('prog').value, cargo: $('cargo').value.trim(), banca: $('banca').value, prova: $('prova').value, disc: d, alvo:rascunho?.alvo||null, link:$('link').value.trim(), cargoAlvo:$('cargoAlvo').value.trim() });
+    ++token;ctx.replanejar();fluxo(ctx,null);$('mcConteudo').open=false;ctx.render(); estadoAplicar(ctx);
   });
 
   $('exemplo').addEventListener('click', () => {
@@ -71,54 +108,52 @@ export function montar(ctx) {
     const b = ev.target.closest('[data-ed]');
     const e = b && EDITAIS.find(x => x.id === b.dataset.ed);
     if (!e) return;
-    Object.assign(S(), { cargo: e.orgao + ' – ' + e.cargo, banca: e.banca, prova: e.prova, prog: e.prog, alvo: null });
-    S().disc = parseEdital(e.prog, S().disc);
-    $('cargo').value = S().cargo; $('banca').value = e.banca; $('prova').value = e.prova; $('prog').value = e.prog;
-    ctx.replanejar();
-    $('editalMsg').textContent = `Edital aplicado: ${resumo(S().disc)}.`;
-    ctx.render(); estadoAplicar(ctx);
+    novoRascunho(ctx);
+    $('cargo').value=e.orgao+' – '+e.cargo;$('cargoAlvo').value=e.cargo;$('banca').value=e.banca;$('prova').value=e.prova;$('prog').value=e.prog;$('link').value=linkSeguro(e.fonte)?e.fonte:'';
+    rLink();estadoAplicar(ctx);fluxo(ctx,'revisao');
   });
 
   // Carregar o edital: link de referência e leitura do PDF no navegador.
-  $('link').addEventListener('input', () => { S().link = $('link').value.trim(); ctx.salvar(); rLink(); });
-  $('cargoAlvo').addEventListener('change', () => { S().cargoAlvo = $('cargoAlvo').value.trim(); ctx.salvar(); });
+  $('link').addEventListener('input',rLink);
   $('abrirLink').addEventListener('click', e => { if (!linkSeguro($('link').value.trim())) e.preventDefault(); });
   $('arqBtn').addEventListener('click', () => $('arq').click());
   $('arq').addEventListener('change', async () => {
     const f = $('arq').files[0];
     if (!f) return;
+    const atual=++token;fonteAcervo=null;ctx.editalAcervo=null;
     $('arqBtn').disabled = true;
     try {
       const txt = await lerTexto(f, (i, n) => { $('arqMsg').textContent = `Lendo página ${i} de ${n}…`; });
+      if(atual!==token)return;
       if (semTexto(txt)) throw { code: 'vazio' };
       $('bruto').value = txt;
-      $('arqMsg').textContent = `${f.name}: ${Math.round(txt.length / 1000)} mil caracteres lidos.${ctx.ia.disponivel ? ' Agora clique em Extrair estrutura com IA.' : ''}`;
+      $('arqMsg').textContent = f.name;
+      await identificar(ctx,atual);
     } catch (e) {
-      $('arqMsg').textContent = e && e.code === 'vazio' ? 'PDF sem texto. Envie uma versão pesquisável.' : 'Não consegui ler o arquivo.';
+      if(atual===token)$('arqMsg').textContent = e && e.code === 'vazio' ? 'PDF sem texto. Envie uma versão pesquisável.' : 'Não consegui ler o arquivo.';
     }
-    $('arqBtn').disabled = false; $('arq').value = '';
+    if(atual===token){$('arqBtn').disabled = false; $('arq').value = '';}
   });
 
-  // texto colado ou enviado à mão deixa de ser o edital do acervo (a estrutura extraída não é gravada para os outros)
-  $('bruto').addEventListener('input', () => { ctx.editalAcervo = null; });
-
-  $('extrair').addEventListener('click', async () => {
-    const txt = $('bruto').value.trim();
-    if (!txt || !ctx.ia.disponivel) return;
-    $('extrair').disabled = true; $('extrMsg').textContent = 'Extraindo…';
-    try {
-      const r = await ctx.ia.extrairEdital(txt, S().cargoAlvo);
-      if (!aplicarEstrutura(ctx, r)) throw 0;
-      // edital do acervo: grava a estrutura (com os blocos) para o próximo candidato do mesmo cargo não gastar IA
-      const ea = ctx.editalAcervo;
-      if (ea && ctx.api) {
-        ctx.api.chamar('POST', '/acervo/editais/' + encodeURIComponent(ea.id) + '/estrutura',
-          { cargo: S().cargoAlvo || r.cargo || '', disciplinas: r.disciplinas }).catch(() => {});
-      }
-      $('extrMsg').textContent = 'Confira e aplique o edital.';
-    } catch (e) { $('extrMsg').textContent = 'Não consegui extrair. Tente colar só o anexo de conteúdos.'; }
-    $('extrair').disabled = false;
+  $('bruto').addEventListener('input',()=>{fonteAcervo=null;ctx.editalAcervo=null;});
+  $('extrair').addEventListener('click',()=>identificar(ctx,++token));
+  $('mcConfirmarCargo').addEventListener('click',()=>{
+    const v=$('mcCargoSelect').value;
+    if(v==='__manual__'){$('mcCargoManual').hidden=false;$('mcCargoSelect').value='';$('cargoAlvo').focus();return;}
+    const cargo=v||$('cargoAlvo').value.trim();
+    if(!cargo){$('mcImportMsg').textContent='Selecione ou informe o cargo.';return;}
+    $('cargoAlvo').value=cargo;
+    if(fonteAcervo&&!$('bruto').value.trim())lerAcervo(ctx,++token);else extrair(ctx,++token);
   });
+  ctx.selecionarAcervo=async(c,modo,dias,cargoFiltro)=>{
+    novoRascunho(ctx);fluxo(ctx,'import');
+    fonteAcervo={c,modo,dias};
+    $('link').value=linkSeguro(c.editalUrl)?c.editalUrl:'';rLink();
+    const cargos=[...new Set((c.cargos||[]).filter(x=>typeof x==='string'&&x.trim()))];
+    if(cargos.length>1){opcoesCargo(cargos);return;}
+    $('cargoAlvo').value=cargos[0]||String(cargoFiltro||'').trim();
+    await lerAcervo(ctx,++token);
+  };
 
   acervo.montar(ctx);
   incidencia.montar(ctx);
@@ -130,23 +165,64 @@ export function montar(ctx) {
  * Preenche o conteúdo programático a partir da estrutura do edital (extraída pela IA ou já gravada no acervo):
  * {cargo, banca, dataProva, disciplinas:[{nome, bloco, nomeBloco, questoes, topicos}]}. Devolve false se vier vazia.
  */
-export function aplicarEstrutura(ctx, r) {
-  const S = () => ctx.S;
-  const ds2 = (r && r.disciplinas) || [];
-  if (!ds2.length) return false;
-  $('prog').value = ds2.map(d => `${String(d.nome).replace(/[|:]/g, ' ')} | ${parseInt(d.questoes) || 10}: ${(d.topicos || []).map(t => String(t).replace(/;/g, ',')).join('; ')}`).join('\n');
-  if (r.cargo) $('cargo').value = S().cargo = String(r.cargo);
-  if (BANCAS[r.banca]) $('banca').value = S().banca = r.banca;
-  // concurso já realizado: a data do edital antigo não vale; o plano segue o prazo escolhido
-  const realizado = S().alvo && S().alvo.modo === 'realizados';
-  if (!realizado && /^\d{4}-\d\d-\d\d$/.test(r.dataProva || '') && r.dataProva >= new Date().toISOString().slice(0, 10)) $('prova').value = S().prova = r.dataProva;
-  ctx.salvar();
-  estadoAplicar(ctx);
+function opcoesCargo(cargos){
+  $('mcCargoOpcoes').hidden=false;$('mcCargoManual').hidden=true;
+  $('mcCargoSelect').replaceChildren(new Option('Selecione o cargo',''),...cargos.map(c=>new Option(c,c)),new Option('Outro cargo','__manual__'));
+  $('mcImportMsg').textContent='Selecione o cargo para continuar.';
+}
+async function identificar(ctx,atual){
+  const txt=$('bruto').value.trim();
+  if(!txt)return;
+  if(!ctx.ia.disponivel){$('mcImportMsg').textContent='IA indisponível. Preencha manualmente.';return;}
+  $('mcImportMsg').textContent='Identificando cargos…';
+  try{
+    const cargos=await ctx.ia.listarCargosEdital(txt);
+    if(atual!==token)return;
+    if(cargos.length===1){$('cargoAlvo').value=cargos[0];await extrair(ctx,atual);}
+    else {opcoesCargo(cargos);if(!cargos.length){$('mcCargoManual').hidden=false;$('mcImportMsg').textContent='Informe o cargo do edital.';}}
+  }catch(e){if(atual===token){opcoesCargo([]);$('mcCargoManual').hidden=false;$('mcImportMsg').textContent='Informe o cargo do edital.';}}
+}
+async function lerAcervo(ctx,atual){
+  const {c,modo,dias}=fonteAcervo;
+  const cargo=$('cargoAlvo').value.trim();
+  const r=escolherConcurso(c,modo,{hoje:hoje(),dias,cargoFiltro:cargo,bancas:BANCAS});
+  rascunho.alvo=r.alvo;
+  $('cargo').value=r.cargo;$('banca').value=r.banca||ctx.S.banca;$('prova').value=r.prova||'';$('cargoAlvo').value=cargo;
+  $('mcImportMsg').textContent='Lendo edital…';
+  if(!c.edital){$('mcImportMsg').textContent='Edital não disponível no acervo. Envie o PDF.';return;}
+  try{
+    const e=await ctx.api.chamar('GET','/acervo/editais/'+encodeURIComponent(c.edital)+(cargo?'?cargo='+encodeURIComponent(cargo):''));
+    if(atual!==token)return;
+    $('bruto').value=e.texto||'';
+    if(e.estrutura&&aplicarEstrutura(ctx,e.estrutura))return;
+    if(!cargo)await identificar(ctx,atual);
+    else if(ctx.ia.disponivel)await extrair(ctx,atual);
+    else $('mcImportMsg').textContent='IA indisponível. Preencha manualmente.';
+  }catch(e){if(atual===token)$('mcImportMsg').textContent='Não foi possível ler o edital. Envie o PDF.';}
+}
+async function extrair(ctx,atual){
+  const txt=$('bruto').value.trim(),cargo=$('cargoAlvo').value.trim();
+  if(!txt||!ctx.ia.disponivel){$('mcImportMsg').textContent='Envie o edital ou preencha manualmente.';return;}
+  $('mcImportMsg').textContent='Organizando conteúdo programático…';$('extrair').disabled=true;$('mcConfirmarCargo').disabled=true;
+  try{
+    const r=await ctx.ia.extrairEdital(txt,cargo);
+    if(atual!==token)return;
+    if(!aplicarEstrutura(ctx,r))throw Error('Estrutura vazia');
+    // Extração é rascunho privado até a confirmação; não grava estrutura compartilhada automaticamente.
+  }catch(e){if(atual===token)$('mcImportMsg').textContent='Não foi possível organizar o edital. Tente novamente ou preencha manualmente.';}
+  finally{if(atual===token){$('extrair').disabled=false;$('mcConfirmarCargo').disabled=false;}}
+}
+export function aplicarEstrutura(ctx,r){
+  const ds=Array.isArray(r?.disciplinas)?r.disciplinas:[];
+  const prog=ds.filter(d=>d?.nome&&Array.isArray(d.topicos)&&d.topicos.some(t=>String(t).trim())).map(d=>String(d.nome).replace(/[|:\n]/g,' ')+' | '+(parseInt(d.questoes)>0?parseInt(d.questoes):10)+': '+d.topicos.map(t=>String(t).replace(/[;\n]/g,',')).join('; ')).join('\n');
+  if(!parseEdital(prog).length)return false;
+  $('prog').value=prog;
+  if(r.cargo)$('cargo').value=rascunho?.alvo?.nome?rascunho.alvo.nome+' – '+String(r.cargo):String(r.cargo);
+  if(BANCAS[r.banca])$('banca').value=r.banca;
+  if(rascunho?.alvo?.modo!=='realizados'&&/^\d{4}-\d\d-\d\d$/.test(r.dataProva||''))$('prova').value=r.dataProva;
+  estadoAplicar(ctx);fluxo(ctx,'revisao');
+  $('editalMsg').textContent=ds.some(d=>!(parseInt(d.questoes)>0))?'Confira as quantidades estimadas de questões.':'';
   return true;
 }
-
-export function aoMudarIA(ctx) {
-  $('extrair').hidden = $('iaBox').hidden = !ctx.ia.disponivel;
-}
-
-export function render(ctx) { acervo.render(ctx); }
+export function aoMudarIA(ctx){$('extrair').hidden=$('iaBox').hidden=!ctx.ia.disponivel;}
+export function render(ctx){acervo.render(ctx);mostrarPainel(ctx);}
