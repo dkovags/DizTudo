@@ -32,19 +32,20 @@ export function montarCombo(select){
       row.addEventListener('mousedown',e=>e.preventDefault());row.addEventListener('click',()=>choose(i));list.append(row);});
   }
   function show(query=''){open=true;list.hidden=false;input.setAttribute('aria-expanded','true');draw(query);}
+  function abrirBusca(){input.value='';show('');}
   function close(){open=false;list.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');active=-1;}
   function choose(i){const o=items[i];if(!o)return;const changed=select.value!==o.value;select.value=o.value;sync();if(changed)select.dispatchEvent(new Event('change',{bubbles:true}));}
-  input.addEventListener('focus',()=>{if(!open){show();input.select();}});
-  input.addEventListener('click',()=>{if(!open){show();input.select();}});
+  input.addEventListener('focus',()=>{if(!open)abrirBusca();});
+  input.addEventListener('click',()=>{if(!open)abrirBusca();});
   input.addEventListener('input',()=>show(input.value));
   input.addEventListener('keydown',e=>{
-    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!open)show();if(items.length)highlight(active<0?(e.key==='ArrowDown'?0:items.length-1):(active+(e.key==='ArrowDown'?1:-1)+items.length)%items.length);}
-    else if(e.key==='Enter'&&open){e.preventDefault();if(items.length)choose(active<0?0:active);}
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!open)abrirBusca();if(items.length)highlight(active<0?(e.key==='ArrowDown'?0:items.length-1):(active+(e.key==='ArrowDown'?1:-1)+items.length)%items.length);}
+    else if(e.key==='Enter'&&open){e.preventDefault();if(active>=0)choose(active);else if(input.value.trim()&&items.length===1)choose(0);}
     else if(e.key==='Escape'&&open){e.preventDefault();sync();}
     else if(e.key==='Tab')sync();
   });
   toggle.addEventListener('mousedown',e=>e.preventDefault());
-  toggle.addEventListener('click',()=>{if(open)sync();else{input.focus();show();input.select();}});
+  toggle.addEventListener('click',()=>{if(open)sync();else{input.focus();abrirBusca();}});
   wrap.addEventListener('focusout',e=>{if(!wrap.contains(e.relatedTarget))setTimeout(()=>{if(!wrap.contains(document.activeElement))sync();},150);});
   document.addEventListener('pointerdown',e=>{if(open&&!wrap.contains(e.target))sync();});
   select.addEventListener('change',sync);

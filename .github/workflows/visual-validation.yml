@@ -26,9 +26,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=9"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=9"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=10"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=10"></script><script type="module">
           import { desenhar, linhasRotulo } from './js/ui/linha.js?v=6';
-          import { indicesPorFormato } from './js/ui/questoes.js?v=9';
+          import { indicesPorFormato } from './js/ui/questoes.js?v=10';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
           const go=id=>document.querySelector('.dt-nav button[data-tab="'+id+'"]').click();
@@ -44,11 +44,15 @@ jobs:
               const sel=el(id),original=sel.innerHTML,valor=sel.value;
               sel.innerHTML='<option value="">Todos</option><option value="a">Direito Constitucional</option><option value="b">Licitações e contratos</option>';
               sel.dispatchEvent(new Event('change'));
-              const inp=el(id+'Busca');inp.focus();inp.value='licitacoes';inp.dispatchEvent(new Event('input',{bubbles:true}));
+              const inp=el(id+'Busca');const antes=sel.value;inp.focus();
+              check(inp.value===''&&el(id+'Opcoes').querySelectorAll('[role=option]').length===3,'abre sem texto '+id);
+              inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+              check(sel.value===antes&&inp.value==='','sem escolha automática '+id);
+              inp.value='licitacoes';inp.dispatchEvent(new Event('input',{bubbles:true}));
               check(el(id+'Opcoes').querySelectorAll('[role=option]').length===1,'busca sem acento '+id);
               inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
               check(sel.value==='b'&&inp.value==='Licitações e contratos','seleção pelo teclado '+id);
-              inp.focus();inp.value='zzz';inp.dispatchEvent(new Event('input',{bubbles:true}));
+              inp.click();check(inp.value===''&&el(id+'Opcoes').querySelectorAll('[role=option]').length===3,'reabre sem texto '+id);inp.value='zzz';inp.dispatchEvent(new Event('input',{bubbles:true}));
               check(el(id+'Opcoes').textContent==='Sem resultados','sem resultados '+id);
               inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(inp.value==='Licitações e contratos','restaura seleção '+id);
               sel.innerHTML=original;sel.value=valor;sel.dispatchEvent(new Event('change'));inp.blur();

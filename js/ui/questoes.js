@@ -7,7 +7,7 @@ import { itensReais } from '../dominio/provas.js';
 import { BANCO } from '../dados/catalogo.js';
 import { questoesDoCaderno } from '../dominio/caderno.js';
 
-import { montarCombo } from './combo.js?v=9';
+import { montarCombo } from './combo.js?v=10';
 
 const combos=new Map();
 function sincronizarCombos(){for(const c of combos.values())c.sync();}
