@@ -30,7 +30,8 @@ final class TaxonomiaPrepRepository
                    (select count(*) from diztudo.tax_prep_chaves_orfas) orfas,
                    (select count(*) from diztudo.tax_prep_pares where homologado_em is not null) homologados,
                    (select count(*) from diztudo.tax_prep_pares p
-                     where not exists (select 1 from unnest(p.chaves) k where split_part(k, ':', 1) <> split_part(k, ':', 2))) genericos
+                     where p.situacao = 'confirmado' and cardinality(p.chaves) > 0
+                       and not exists (select 1 from unnest(p.chaves) k where split_part(k, ':', 1) <> split_part(k, ':', 2))) genericos
             SQL) ?? [];
 
         $disciplinas = $this->db->query(<<<'SQL'
@@ -54,31 +55,43 @@ final class TaxonomiaPrepRepository
              order by coalesce(p.ocorrencias, 0) desc, d.codigo
             SQL);
 
+        // Agregar os pares por chave uma vez, em vez de varrer todos os pares para cada conceito.
         $canonicos = $this->db->query(<<<'SQL'
+            with p as (
+                select k.chave, count(*) pares
+                  from diztudo.tax_prep_pares x
+                  cross join lateral (select distinct unnest(x.chaves) chave) k
+                 group by k.chave)
             select a.disciplina || ':' || a.codigo alias, a.nome alias_nome, a.canonico, c.nome canonico_nome,
-                   (select count(*) from diztudo.tax_prep_pares p where a.disciplina || ':' || a.codigo = any(p.chaves)) pares_alias,
-                   (select count(*) from diztudo.tax_prep_pares p where a.canonico = any(p.chaves)) pares_canonico
+                   coalesce(pa.pares, 0) pares_alias, coalesce(pc.pares, 0) pares_canonico
               from diztudo.tax_prep_catalogo a
               join diztudo.tax_prep_catalogo c on c.disciplina || ':' || c.codigo = a.canonico
+              left join p pa on pa.chave = a.disciplina || ':' || a.codigo
+              left join p pc on pc.chave = a.canonico
              where a.canonico is not null
              order by a.canonico, 1
             SQL);
 
         $novos = $this->db->query(<<<'SQL'
+            with p as (
+                select k.chave, count(*) pares, sum(x.ocorrencias) ocorrencias
+                  from diztudo.tax_prep_pares x
+                  cross join lateral (select distinct unnest(x.chaves) chave) k
+                 group by k.chave)
             select c.disciplina, c.codigo, c.nome, coalesce(c.pai, '') pai, coalesce(pp.nome, '') pai_nome, c.papel,
-                   count(p.id) pares, coalesce(sum(p.ocorrencias), 0) ocorrencias
+                   coalesce(p.pares, 0) pares, coalesce(p.ocorrencias, 0) ocorrencias
               from diztudo.tax_prep_catalogo c
               left join diztudo.tax_prep_catalogo pp on pp.disciplina = c.disciplina and pp.codigo = c.pai
-              left join diztudo.tax_prep_pares p on c.disciplina || ':' || c.codigo = any(p.chaves)
+              left join p on p.chave = c.disciplina || ':' || c.codigo
              where c.origem = 'Etapa 3 (Claude)'
-             group by c.disciplina, c.codigo, c.nome, c.pai, pp.nome, c.papel
              order by c.disciplina, c.codigo
             SQL);
 
         $genericos = $this->db->query(<<<'SQL'
             select p.id, p.rotulo, p.texto, p.ocorrencias, array_to_string(p.chaves, ', ') chaves
               from diztudo.tax_prep_pares p
-             where not exists (select 1 from unnest(p.chaves) k where split_part(k, ':', 1) <> split_part(k, ':', 2))
+             where p.situacao = 'confirmado' and cardinality(p.chaves) > 0
+               and not exists (select 1 from unnest(p.chaves) k where split_part(k, ':', 1) <> split_part(k, ':', 2))
              order by p.ocorrencias desc, p.id
             SQL);
 

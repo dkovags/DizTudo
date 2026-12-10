@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:

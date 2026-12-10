@@ -36,7 +36,7 @@
 </style>
 </head>
 <body>
-<div id="gate" class="gate"><div><h2>Plataforma DizTudo</h2><p id="gateMsg" class="mute">Verificando acesso…</p><button class="btn red" id="entrar" type="button" hidden>Entrar com Google</button></div></div>
+<div id="gate" class="gate"><div><h2>Plataforma DizTudo</h2><p id="gateMsg" class="mute">Verificando acesso…</p><button class="btn red" id="entrar" type="button" hidden>Entrar com Google</button><button class="btn alt" id="repetir" type="button" hidden>Tentar novamente</button><p><a href="../">Voltar ao DizTudo</a></p></div></div>
 
 <main class="band" id="painel" hidden>
   <p class="tx-voltar"><a href="../">← Voltar ao DizTudo</a></p>
@@ -79,7 +79,7 @@
   </section>
 
   <section class="tx-sec" id="sec-gen">
-    <h2>Pares só no nível da disciplina</h2>
+    <h2>Pares confirmados no nível da disciplina</h2>
     <details class="small mute"><summary>ⓘ Sobre os pares</summary><p>Tópicos genéricos de edital ligados à disciplina inteira.</p></details>
     <div class="tx-box"><table class="tx-tab" id="tGen"></table></div>
   </section>
@@ -94,6 +94,6 @@
   <p class="small mute" id="gerado"></p>
 </main>
 
-<script type="module" src="painel.js"></script>
+<script type="module" src="painel.js?v=2"></script>
 </body>
 </html>

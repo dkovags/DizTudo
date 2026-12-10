@@ -53,3 +53,13 @@ test('IA pela API usa os mesmos pedidos do protótipo', async () => {
   assert.equal(qs.length, 1);
   assert.equal(qs[0].gabarito, 'C');
 });
+
+test('painel pode cancelar uma consulta que excede o limite', async () => {
+  const ctrl=new AbortController();
+  globalThis.fetch=async (url, op)=>{
+    assert.equal(op.signal,ctrl.signal);
+    ctrl.abort();
+    throw new Error('abort');
+  };
+  await assert.rejects(criarClienteApi('https://x/api').chamar('GET','/taxonomia/painel',undefined,{signal:ctrl.signal}),e=>e.code==='timeout');
+});

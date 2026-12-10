@@ -26,15 +26,17 @@ export class ErroApi extends Error {
 }
 
 export function criarClienteApi(base) {
-  async function chamar(metodo, caminho, corpo) {
+  async function chamar(metodo, caminho, corpo, {signal} = {}) {
     const op = { method: metodo, credentials: 'include', headers: { 'X-DizTudo': '1' } };
+    if (signal) op.signal = signal;
     if (corpo !== undefined) { op.headers['Content-Type'] = 'application/json'; op.body = JSON.stringify(corpo); }
     let r;
     try { r = await fetch(base + caminho, op); }
-    catch (e) { throw new ErroApi(0, { erro: 'Sem conexão com o servidor.', codigo: 'rede' }); }
+    catch (e) { if (signal?.aborted) throw new ErroApi(0, { erro: 'Tempo limite de consulta excedido.', codigo: 'timeout' }); throw new ErroApi(0, { erro: 'Sem conexão com o servidor.', codigo: 'rede' }); }
     if (r.status === 204) return null;
     let j = null;
     try { j = await r.json(); } catch (e) { /* corpo vazio ou não JSON */ }
+    if (signal?.aborted) throw new ErroApi(0, { erro: 'Tempo limite de consulta excedido.', codigo: 'timeout' });
     if (!r.ok) throw new ErroApi(r.status, j);
     return j;
   }

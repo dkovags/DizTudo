@@ -1,6 +1,6 @@
 // Painel de homologação da taxonomia (diztudo.kovags.com/taxonomia).
 // Lê GET /taxonomia/painel da API (só o administrador) e desenha indicadores, gráfico e tabelas.
-import { API_PADRAO, criarClienteApi } from '../js/dados/api.js';
+import { API_PADRAO, criarClienteApi } from '../js/dados/api.js?v=tx2';
 
 const $ = id => document.getElementById(id);
 const fmt = v => (v === null || v === undefined || v === '') ? '–' : Number(v).toLocaleString('pt-BR');
@@ -159,17 +159,21 @@ async function iniciar() {
   const api = criarClienteApi(baseApi());
   const gmsg = $('gateMsg'), gbtn = $('entrar');
   gbtn.addEventListener('click', () => { gbtn.disabled = true; gmsg.textContent = 'Abrindo o Google…'; location.assign(api.urlLogin(location.href)); });
+  const repetir=$('repetir');repetir.addEventListener('click',()=>location.reload());
+  const ctrl=new AbortController(), limite=setTimeout(()=>ctrl.abort(),20000);
   let d;
   try {
     gmsg.textContent = 'Carregando a taxonomia…';
-    d = await api.chamar('GET', '/taxonomia/painel');
+    d = await api.chamar('GET', '/taxonomia/painel', undefined, {signal:ctrl.signal});
+    if(!d||!d.totais||!Array.isArray(d.disciplinas))throw new Error('Resposta inválida do painel.');
   } catch (e) {
     if (e.status === 401) { gmsg.textContent = 'Acesso restrito. Entre com a sua conta Google.'; gbtn.hidden = false; }
     else if (e.status === 403) gmsg.textContent = 'Esta conta não tem acesso ao painel da taxonomia.';
     else if (e.status === 404) gmsg.textContent = 'A API ainda não tem o painel. Implante a versão mais recente no cPanel.';
     else gmsg.textContent = 'Não foi possível carregar: ' + e.message;
+    repetir.hidden=e.status===401||e.status===403;
     return;
-  }
+  } finally {clearTimeout(limite);}
   $('gate').hidden = true;
   $('painel').hidden = false;
   kpis(d.totais || {});
