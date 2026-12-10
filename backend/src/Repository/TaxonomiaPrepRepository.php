@@ -104,6 +104,37 @@ final class TaxonomiaPrepRepository
         ];
     }
 
+    /** Detalhamento paginado, exclusivamente de leitura. O tipo seleciona SQL fixo, nunca texto do usuário. */
+    public function detalhe(string $tipo, string $busca, int $pagina): array
+    {
+        [$tabela, $campos, $condicao, $pesquisa, $ordem] = match ($tipo) {
+            'disciplinas' => ['diztudo.tax_prep_disciplinas d', 'd.codigo, d.nome, d.area, d.situacao', 'true', "concat_ws(' ',d.codigo,d.nome,d.area)", 'd.nome,d.codigo'],
+            'conceitos', 'novos', 'aliases' => [
+                'diztudo.tax_prep_catalogo c left join diztudo.tax_prep_disciplinas d on d.codigo=c.disciplina left join diztudo.tax_prep_catalogo pp on pp.disciplina=c.disciplina and pp.codigo=c.pai left join diztudo.tax_prep_catalogo ca on ca.disciplina||\':\'||ca.codigo=c.canonico',
+                'c.disciplina, d.nome disciplina_nome, c.codigo, c.nome, c.papel, pp.nome assunto, c.canonico, ca.nome canonico_nome, c.situacao',
+                match ($tipo) { 'novos' => "c.origem = 'Etapa 3 (Claude)'", 'aliases' => 'c.canonico is not null', default => 'true' },
+                "concat_ws(' ',c.codigo,c.nome,d.nome,pp.nome,c.papel,c.canonico,ca.nome)", 'd.nome,c.nome,c.disciplina,c.codigo'],
+            'confirmados', 'ocorrencias', 'homologados' => [
+                'diztudo.tax_prep_pares p',
+                "p.id, p.rotulo, p.texto, p.ocorrencias, array_to_string(p.chaves, ', ') chaves, p.situacao, p.homologado_em",
+                match ($tipo) { 'confirmados' => "p.situacao = 'confirmado'", 'homologados' => 'p.homologado_em is not null', default => 'true' },
+                "concat_ws(' ',p.rotulo,p.texto,array_to_string(p.chaves, ', '),p.situacao)", $tipo === 'ocorrencias' ? 'p.ocorrencias desc,p.id' : 'p.id'],
+            'orfas' => ['diztudo.tax_prep_chaves_orfas o', 'o.id,o.rotulo,o.texto,o.chave', 'true', "concat_ws(' ',o.rotulo,o.texto,o.chave)", 'o.id,o.chave,o.rotulo,o.texto'],
+            default => throw new \InvalidArgumentException('Indicador inválido.'),
+        };
+        $params = [];
+        if ($busca !== '') {
+            $condicao .= " and strpos(lower($pesquisa), lower(?)) > 0";
+            $params[] = $busca;
+        }
+        $total = (int)($this->db->one("select count(*) total from $tabela where $condicao", $params)['total'] ?? 0);
+        $limite = 30;
+        $pagina = max(1, min($pagina, max(1, (int)ceil($total / $limite))));
+        $offset = ($pagina - 1) * $limite;
+        $linhas = $this->db->query("select $campos from $tabela where $condicao order by $ordem limit $limite offset $offset", $params);
+        return ['tipo' => $tipo, 'total' => $total, 'pagina' => $pagina, 'limite' => $limite, 'linhas' => array_map([$this, 'tipar'], $linhas)];
+    }
+
     /** O banco pode devolver contagens como texto: converte as colunas numéricas conhecidas. */
     private function tipar(array $l): array
     {

@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="../css/diztudo.css">
 <style>
 .tx-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
-.tx-kpis div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:14px;color:var(--mute)}
+.tx-kpis button{font:inherit;text-align:left;cursor:pointer;position:relative;min-width:0;overflow-wrap:anywhere;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:14px;color:var(--mute)}
 .tx-kpis b{display:block;font-size:clamp(24px,3.4vw,32px);font-weight:800;color:var(--ink);line-height:1.15;margin:4px 0;font-variant-numeric:tabular-nums}
 .tx-ok{color:var(--green)!important}
 .tx-sec{margin-top:36px}
@@ -33,6 +33,24 @@
 .tx-leg{display:flex;gap:16px;font-size:13px;color:var(--mute);margin:4px 0 8px}
 .tx-leg i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}
 .tx-voltar{font-size:14px}
+.tx-kpis button:hover,.tx-kpis button:focus-visible{border-color:var(--roxo2);outline:2px solid var(--roxo2);outline-offset:2px}
+.tx-kpis button .tx-arrow{position:absolute;top:10px;right:12px;color:var(--mute);font-size:18px}
+.tx-kpis button .tx-rot{display:block;padding-right:18px}
+#txDetalhe{color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:14px;width:min(960px,94vw);max-height:90dvh;padding:18px;box-sizing:border-box;overflow:auto}
+#txDetalhe::backdrop{background:#0009}
+.tx-detail-head,.tx-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.tx-detail-head h2{margin:0;font-size:24px;flex:1}
+.tx-detail-head button{flex:none}
+.tx-search{display:flex;gap:8px;margin:12px 0;align-items:center}
+.tx-search input{flex:1;min-width:0;margin:0}
+.tx-records{display:grid;gap:8px;margin:12px 0}
+.tx-record{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;overflow-wrap:anywhere}
+.tx-record h3{font-size:16px;margin:0 0 8px}
+.tx-record dl{display:grid;grid-template-columns:minmax(90px,1fr) 2fr;gap:4px 8px;font-size:13px;margin:0}
+.tx-record dt{color:var(--mute)}.tx-record dd{margin:0}
+.tx-pager button:disabled{opacity:.45;cursor:default}
+@media(max-width:600px){#txDetalhe{width:100%;max-width:100%;max-height:100dvh;height:100dvh;margin:0;border:0;border-radius:0;padding:16px}.tx-kpis button{padding:12px}.tx-record dl{grid-template-columns:minmax(85px,1fr) 2fr}}
+
 </style>
 </head>
 <body>
@@ -94,6 +112,13 @@
   <p class="small mute" id="gerado"></p>
 </main>
 
-<script type="module" src="painel.js?v=2"></script>
+<dialog id="txDetalhe" aria-labelledby="txTitulo">
+  <div class="tx-detail-head"><h2 id="txTitulo"></h2><button class="btn alt" id="txFechar" type="button" aria-label="Fechar detalhamento">✕</button></div>
+  <form id="txBuscaForm" class="tx-search"><input id="txBusca" type="search" maxlength="200" placeholder="Buscar registros" aria-label="Buscar registros"><button class="btn alt" type="submit">Buscar</button></form>
+  <p id="txStatus" class="small mute" role="status" aria-live="polite"></p>
+  <div class="tx-records" id="txRegistros"></div>
+  <div class="tx-pager"><button class="btn alt" id="txAnterior" type="button">Anterior</button><span id="txPagina" class="small"></span><button class="btn alt" id="txProxima" type="button">Próxima</button></div>
+</dialog>
+<script type="module" src="painel.js?v=3"></script>
 </body>
 </html>

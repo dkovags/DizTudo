@@ -1,7 +1,7 @@
 name: Taxonomia panel validation
 on:
   push:
-    branches: [integracao/taxonomia-desempenho, integracao/taxonomia-ia-producao, main]
+    branches: [integracao/taxonomia-desempenho, integracao/taxonomia-ia-producao, integracao/taxonomia-cards, main]
     paths: ['backend/src/Repository/TaxonomiaPrepRepository.php','taxonomia/**','js/dados/api.js','tests/api.test.mjs','.github/workflows/taxonomia-panel-validation.yml']
   workflow_dispatch:
 permissions:
@@ -14,6 +14,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           php -l backend/src/Repository/TaxonomiaPrepRepository.php
+          php -l backend/src/Controller/TaxonomiaController.php
+          php backend/tests/taxonomia_detalhe.php
           node --input-type=module --check < taxonomia/painel.js
           node --input-type=module --check < js/dados/api.js
           node --test tests/*.test.mjs

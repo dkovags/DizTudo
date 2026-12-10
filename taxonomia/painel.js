@@ -52,7 +52,7 @@ function tabela(tab, cols, linhas, { destaque, vazio = 'Nada a mostrar.' } = {})
   desenhar();
 }
 
-function kpis(t) {
+function kpis(t, abrir) {
   const itens = [
     ['Disciplinas', t.disciplinas, 'no catálogo'],
     ['Conceitos', t.conceitos, `${fmt(t.folhas)} folhas elegíveis`],
@@ -63,10 +63,13 @@ function kpis(t) {
     ['Chaves órfãs', t.orfas, 'chaves sem conceito no catálogo'],
     ['Homologados', t.homologados, 'pares com data de homologação'],
   ];
+  const tipos=['disciplinas','conceitos','novos','aliases','confirmados','ocorrencias','orfas','homologados'];
   $('kpis').replaceChildren(...itens.map(([rot, v, nota], i) => {
     const b = el('b', { text: fmt(v) });
     if (i === 6 && Number(v) === 0) b.classList.add('tx-ok');
-    return el('div', {}, [rot, b, nota]);
+    const btn=el('button',{type:'button','aria-haspopup':'dialog','data-tipo':tipos[i]},[el('span',{class:'tx-rot',text:rot}),el('span',{class:'tx-arrow','aria-hidden':'true',text:'↗'}),b,nota]);
+    btn.addEventListener('click',()=>abrir(tipos[i],rot));
+    return btn;
   }));
   const pend = Number(t.pares) - Number(t.homologados);
   $('lede').textContent = `${fmt(t.pares_confirmados)} de ${fmt(t.pares)} pares tópico→conceito estão confirmados, com ${fmt(t.orfas)} chaves órfãs. `
@@ -155,6 +158,49 @@ function secaoNovos(ns) {
   filtrar();
 }
 
+function detalhePainel(api){
+  const dlg=$('txDetalhe'), status=$('txStatus'), lista=$('txRegistros'), ant=$('txAnterior'), prox=$('txProxima');
+  let tipo='', pagina=1, busca='', ctrl=null, seq=0;
+  const campos={
+    disciplinas:[['codigo','Código'],['area','Área'],['situacao','Situação']],
+    conceitos:[['disciplina_nome','Disciplina'],['codigo','Código'],['papel','Tipo'],['assunto','Assunto'],['situacao','Situação']],
+    novos:[['disciplina_nome','Disciplina'],['codigo','Código'],['papel','Tipo'],['assunto','Assunto'],['situacao','Situação']],
+    aliases:[['disciplina_nome','Disciplina'],['codigo','Código'],['canonico_nome','Canônico'],['canonico','Chave canônica']],
+    confirmados:[['id','ID'],['rotulo','Bloco'],['chaves','Vínculos'],['ocorrencias','Ocorrências'],['situacao','Situação']],
+    ocorrencias:[['id','ID'],['rotulo','Bloco'],['ocorrencias','Ocorrências'],['chaves','Vínculos'],['situacao','Situação']],
+    homologados:[['id','ID'],['rotulo','Bloco'],['chaves','Vínculos'],['ocorrencias','Ocorrências'],['homologado_em','Homologado em']],
+    orfas:[['id','ID'],['rotulo','Bloco'],['chave','Chave órfã']]
+  };
+  async function carregar(p){
+    ctrl?.abort();const atual=++seq;ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
+    ant.disabled=prox.disabled=true;lista.replaceChildren();$('txPagina').textContent='';status.textContent='Carregando…';
+    try{
+      const q=new URLSearchParams({detalhe:tipo,busca,pagina:String(p)});
+      const r=await api.chamar('GET','/taxonomia/painel?'+q,undefined,{signal:ctrl.signal});
+      if(atual!==seq||!dlg.open)return;
+      if(r?.tipo!==tipo||!Array.isArray(r.linhas))throw new Error('Detalhamento indisponível nesta versão da API.');
+      pagina=Number(r.pagina);const total=Number(r.total), paginas=Math.max(1,Math.ceil(total/Number(r.limite)));
+      status.textContent=total?fmt(total)+' registros':'Nenhum registro encontrado.';
+      $('txPagina').textContent=pagina+' / '+paginas;ant.disabled=pagina<=1;prox.disabled=pagina>=paginas;
+      lista.replaceChildren(...r.linhas.map(l=>{
+        const dl=el('dl');
+        for(const [k,rot] of campos[tipo]){
+          if(l[k]===null||l[k]===undefined||l[k]==='')continue;
+          const v=k==='ocorrencias'?fmt(l[k]):k==='homologado_em'?new Date(l[k]).toLocaleString('pt-BR'):String(l[k]);
+          dl.append(el('dt',{text:rot}),el('dd',{text:v}));
+        }
+        return el('article',{class:'tx-record'},[el('h3',{text:l.nome||l.texto||'Registro'}),dl]);
+      }));
+    }catch(e){if(atual===seq&&dlg.open)status.textContent='Não foi possível carregar. '+e.message;}
+    finally{clearTimeout(timer);}
+  }
+  $('txFechar').addEventListener('click',()=>dlg.close());
+  dlg.addEventListener('close',()=>{++seq;ctrl?.abort();});
+  $('txBuscaForm').addEventListener('submit',e=>{e.preventDefault();busca=$('txBusca').value.trim();carregar(1);});
+  ant.addEventListener('click',()=>carregar(pagina-1));prox.addEventListener('click',()=>carregar(pagina+1));
+  return (t,rot)=>{tipo=t;busca='';$('txBusca').value='';$('txTitulo').textContent=rot;dlg.showModal();carregar(1);};
+}
+
 async function iniciar() {
   const api = criarClienteApi(baseApi());
   const gmsg = $('gateMsg'), gbtn = $('entrar');
@@ -176,7 +222,7 @@ async function iniciar() {
   } finally {clearTimeout(limite);}
   $('gate').hidden = true;
   $('painel').hidden = false;
-  kpis(d.totais || {});
+  kpis(d.totais || {}, detalhePainel(api));
   grafico(d.disciplinas || []);
   secaoDisciplinas(d.disciplinas || []);
   tabela($('tCan'), [
