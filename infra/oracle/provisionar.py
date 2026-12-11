@@ -13,6 +13,13 @@ TARGETS = (
     ("diztudo-micro-1", AMD),
     ("diztudo-micro-2", AMD),
 )
+# Filtro opcional (nomes separados por vírgula) para uma execução focada, sem as Ampere na frente.
+# Sem a variável, nada muda. Introduzido para recriar só a micro-1 (PD0031, 11/12/2026).
+_ALVOS = [a.strip() for a in os.environ.get("PROVISIONAR_ALVOS", "").split(",") if a.strip()]
+if _ALVOS:
+    TARGETS = tuple(t for t in TARGETS if t[0] in _ALVOS)
+    if not TARGETS:
+        raise SystemExit("PROVISIONAR_ALVOS nao corresponde a nenhuma maquina conhecida.")
 BOOT = 50
 CAPS = {"cores": 2, "memory": 12, "micro": 2, "storage": 200}
 LIMITS = {
@@ -190,7 +197,7 @@ def cycle(c, ads, deadline):
         if vm: verify_shape(vm,shape)
         print(name+": "+(vm["lifecycle-state"] if vm else "ausente"),flush=True)
     if all(v and v["lifecycle-state"]=="RUNNING" for v in vms.values()):
-        print("Quatro máquinas RUNNING.")
+        print(("Quatro máquinas" if len(TARGETS) == 4 else "Máquinas-alvo") + " RUNNING.")
         with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("complete=true\n")
         return True
     if any(v and v["lifecycle-state"] in TRANSIT for v in vms.values()):

@@ -1,3 +1,5 @@
+# 2ª execução (11/12/2026): a 1ª apagou a micro-1 antiga, mas as Ampere iam na frente e o limite 429 encerrava cada rodada
+# antes de a micro-1 ser tentada (uma tentativa só, sem vaga). Agora o provisionador tenta só a micro-1, por até 110 min.
 # PD0031 – recria a diztudo-micro-1 do zero. Decisão do Diego no chat em 11/12/2026 ("Recrie a vm" e, depois de ver
 # as opções e o risco, "Recriar do zero"): a chave privada da antiga Systems não existe mais e o agente da Oracle não
 # responde, então a VM é apagada com o disco (o backup completo de hoje fica guardado) e o provisionar.py a cria de
@@ -15,16 +17,17 @@ concurrency:
   cancel-in-progress: false
 jobs:
   recriar:
-    if: github.ref == 'refs/heads/main' && github.run_number == 1 && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main' && github.run_number == 2 && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 130
     env:
       OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: 'True'
       TENANCY: ocid1.tenancy.oc1..aaaaaaaabv3tzwefjazll6infl44qod2qnicngau72q6xrigyzbmfbdjvxea
       USUARIO: ocid1.user.oc1..aaaaaaaa5my6or364hvvqd2f54ilcxyi7za4jj3prcej656svfbqvkuufs5a
       DIGITAL: 9d:25:92:d0:c9:b4:35:8e:54:16:f4:d2:93:11:98:85
       REGIAO: sa-saopaulo-1
-      PROVISIONAR_PRAZO_MIN: '90'
+      PROVISIONAR_PRAZO_MIN: '110'
+      PROVISIONAR_ALVOS: diztudo-micro-1
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
