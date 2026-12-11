@@ -6,7 +6,7 @@ import { incidencia } from '../dominio/provas.js';
 import { BANCAS } from '../dominio/bancas.js';
 import { isoParaBR, hoje } from '../dominio/datas.js';
 import { liberarFuturo } from '../dominio/plano.js';
-import * as linha from './linha.js?v=19';
+import * as linha from './linha.js?v=21';
 import * as edital from './edital.js?v=14';
 import * as perfil from './perfil.js?v=15';
 import * as plano from './plano.js?v=17';
@@ -16,7 +16,7 @@ import * as provas from './provas.js?v=8';
 
 import * as radar from './radar.js?v=8';
 
-import * as visual from './visual-v2.js?v=20';
+import * as visual from './visual-v2.js?v=21';
 import * as disciplina from './disciplina.js?v=4';
 const TELAS = { edital, perfil, plano, questoes, lacunas, provas, radar, disciplina,
   inicio: { montar: visual.montar, render: visual.inicio },

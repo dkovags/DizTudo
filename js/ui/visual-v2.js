@@ -47,8 +47,22 @@ async function resumoRadar(ctx){
   radarPendente=true;set('dtRadar','Consultando oportunidades…');
   try{const r=await ctx.api.chamar('GET','/radar/concursos?situacao=&pagina=1');const situ={indicio_pre_edital:'Indício pré-edital',situacao_a_verificar:'Situação a verificar',edital_publicado:'Edital publicado',cancelado:'Cancelado',suspenso:'Suspenso',revogado:'Revogado'};$('dtRadar').innerHTML=r.certames.slice(0,3).map(c=>item(c.orgao,c.titulo,situ[c.situacao]||'Situação a verificar')).join('')||'<p class="mute">Nenhuma oportunidade encontrada.</p>';radarCarregado=true;}catch(e){set('dtRadar',e.status===503?'Radar em homologação.':'Radar indisponível.');}finally{radarPendente=false;}
 }
+// Separação somente de apresentação; o estado original permanece intacto.
+export function partesConcurso(S){
+  const texto=String(S.cargo||S.alvo?.nome||'').trim();
+  let orgao='', cargo=texto, especialidade='';
+  const nome=String(S.alvo?.nome||'').trim(), alvo=String(S.cargoAlvo||'').trim();
+  if(nome && texto.startsWith(nome+' – ')){orgao=nome;cargo=texto.slice(nome.length+3);}
+  else if(alvo && texto.endsWith(' – '+alvo)){orgao=texto.slice(0,-alvo.length-3);cargo=alvo;}
+  else if(!nome&&!alvo){
+    const p=texto.split(/\s+[–—]\s+/);
+    if(p.length>=3){orgao=p.shift();cargo=p.join(' – ');}
+  }
+  if(orgao){const p=cargo.split(/\s+[–—]\s+/);cargo=p.shift();especialidade=p.join(' – ');}
+  return {orgao,cargo:cargo||'Escolha seu concurso',especialidade};
+}
 export function inicio(ctx){
-  const d=dados(ctx),S=d.S;set('dtAlvo',S.cargo||S.alvo?.nome||'Escolha seu concurso');set('dtDias',d.p.falta==null?'–':Math.max(0,d.p.falta));set('dtDiasNote',S.alvo?.modo==='realizados'?'dias até a data-alvo':'dias até a prova');
+  const d=dados(ctx),S=d.S,partes=partesConcurso(S);set('dtAlvo',partes.cargo);set('dtAlvoOrgao',partes.orgao);$('dtAlvoOrgao').hidden=!partes.orgao;set('dtAlvoEspecialidade',partes.especialidade);$('dtAlvoEspecialidade').hidden=!partes.especialidade;set('dtDias',d.p.falta==null?'–':Math.max(0,d.p.falta));set('dtDiasNote',S.alvo?.modo==='realizados'?'dias até a data-alvo':'dias até a prova');
   const b=$('dtContinue');b.dataset.go=S.disc.length?'plano':'edital';b.textContent=S.disc.length?'Continuar estudando →':'Escolher concurso →';
   set('dtHoras',dur(d.feitos));set('dtHorasNote','Disponibilidade semanal: '+dur(d.meta));set('dtRespostas',d.n);set('dtAcertos',d.n?Math.round(100*d.ok/d.n)+'%':'–');set('dtLacunas',d.lac);
   const blocos=d.p.dias[0]?.blocos||[];$('dtAgenda').innerHTML=blocos.length?blocos.map(b=>item(b.t.d.nome,b.t.t.nome+' · '+b.dur+' min',S.done[b.id]?'Concluído':b.tipo)).join(''):'<p class="mute">'+(S.disc.length?'Nenhum bloco previsto para hoje.':'Selecione um concurso.')+'</p>';

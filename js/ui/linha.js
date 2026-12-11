@@ -6,7 +6,7 @@ const ANGULO = 45;
 const PROJ = Math.SQRT1_2;
 
 // Abreviação apenas visual: não modifica os nomes nem identificadores do edital.
-export function linhasRotulo(nome) {
+export function linhasRotulo(nome, limite=25) {
   return String(nome).trim().split(/\s+e\s+/i).map(parte=>{
     const p=parte.trim()
       .replace(/\bLíngua Portuguesa\b/gi,'Português')
@@ -24,7 +24,7 @@ export function linhasRotulo(nome) {
   }).flatMap((parte,i,partes)=>{
     const out=[];let atual='';
     for(const palavra of parte.split(/\s+/)){
-      if(atual && (atual+' '+palavra).length>25){out.push(atual);atual=palavra;}
+      if(atual && (atual+' '+palavra).length>limite){out.push(atual);atual=palavra;}
       else atual+=(atual?' ':'')+palavra;
     }
     if(atual)out.push(atual);
@@ -55,24 +55,25 @@ export function desenhar(ctx) {
   const disc = ctx.S.disc, n = disc.length;
   if (!n) { svg.replaceChildren(); fig.style.width = ''; fig.style.height = ''; return; }
   const mobile=window.matchMedia('(max-width: 780px)').matches;
-  const R=mobile?17:24, Y=mobile?26:34, PASSO=mobile?55:74;
-  const anel=mobile?4.5:6, trilho=mobile?5.5:8, valorTam=mobile?12:14;
-  const TAM=mobile?9.5:disponivel<500?10:11, entre=TAM+(mobile?2:3);
+  const R=mobile?13:24, Y=mobile?24:34, PASSO=mobile?44:74;
+  const anel=mobile?3.5:6, trilho=mobile?4:8, valorTam=mobile?10:14;
+  const TAM=mobile?9:disponivel<500?10:11, entre=TAM+(mobile?1:3);
   const medida = document.createElement('canvas').getContext('2d');
   if (medida) medida.font = '600 '+TAM+'px Figtree, system-ui, sans-serif';
   const nomes = disc.map(d => String(d.nome || 'Disciplina'));
-  const rotulos = nomes.map(linhasRotulo);
+  const rotulos = nomes.map(nome=>linhasRotulo(nome,mobile?18:25));
   const medir = s => Math.ceil((medida ? medida.measureText(s).width : s.length*TAM)*1.12);
   const larguras=rotulos.map(ls=>Math.max(...ls.map(medir)));
   const linhas=Math.max(...rotulos.map(ls=>ls.length));
-  const passoMin=Math.max(PASSO,Math.ceil((linhas*entre+TAM)*Math.SQRT2+(mobile?8:12)));
+  const passoMin=Math.max(PASSO,Math.ceil((linhas*entre+TAM)*Math.SQRT2+(mobile?2:12)));
   // As linhas paralelas à diagonal crescem para a direita e para baixo.
-  const esquerda=Math.ceil(Math.max(R+12,...larguras.map((w,i)=>w*PROJ-i*passoMin+12)));
-  const direita=Math.ceil(Math.max(R+12,(linhas-1)*entre*PROJ+TAM+12));
+  const margem=mobile?5:12;
+  const esquerda=Math.ceil(Math.max(mobile?22:R+12,...larguras.map((w,i)=>w*PROJ-i*passoMin+margem)));
+  const direita=Math.ceil(Math.max(mobile?22:R+12,(linhas-1)*entre*PROJ+TAM+margem));
   const largura=Math.max(disponivel,esquerda+direita+(n-1)*passoMin);
   const passo=n>1?(largura-esquerda-direita)/(n-1):0;
   const x0=n>1?esquerda:Math.max(esquerda,Math.min(largura-direita,Math.floor(largura/2)));
-  const yNome=Y+R+(mobile?13:17);
+  const yNome=Y+R+(mobile?10:17);
   const altura=Math.ceil(yNome+Math.max(...rotulos.map((ls,i)=>(larguras[i]+(ls.length-1)*entre)*PROJ))+TAM+(mobile?6:10));
   fig.style.width = largura+'px';
   fig.style.height = altura+'px';
