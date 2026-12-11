@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=Nunito:wght@800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/diztudo.css">
-<link rel="stylesheet" href="css/diztudo-v2.css?v=23">
+<link rel="stylesheet" href="css/diztudo-v2.css?v=24">
 </head>
 <body>
 <div id="gate" class="gate"><div><svg class="marca grande" viewBox="0 0 330 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Plataforma DizTudo"><defs><linearGradient id="ctg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFC24D"/><stop offset="1" stop-color="#F2A12E"/></linearGradient><linearGradient id="cbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F2A12E"/><stop offset="1" stop-color="#E57F1F"/></linearGradient><linearGradient id="ppg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FDFCF8"/><stop offset="1" stop-color="#EEEAE2"/></linearGradient><linearGradient id="dzg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--roxo2)"/><stop offset="1" style="stop-color:var(--roxo)"/></linearGradient><linearGradient id="tdg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F2A12E"/><stop offset="1" stop-color="#E57F1F"/></linearGradient></defs><g transform="rotate(-6 32.0 33.0)"><rect x="9" y="13" width="48" height="46" rx="2" fill="#24163a" opacity=".22"/><rect x="8" y="10" width="48" height="46" rx="2" fill="url(#ppg)"/></g><g transform="translate(31,37) scale(.21)"><g><path d="M-62,-8 L62,-8 L62,34 Q0,18 -62,34 Z" fill="url(#cbg)"/><path d="M-118,-22 L0,-70 L118,-22 L0,18 Z" fill="url(#ctg)"/><path d="M-118,-22 L0,18 L118,-22" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round" opacity=".35"/><path d="M0,-30 L92,-12 L92,18" fill="none" stroke="#4B2A7B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="92" cy="22" r="9" fill="#4B2A7B"/><path d="M85,28 L81,50 L103,50 L99,28 Z" fill="#4B2A7B"/></g></g><text x="72" y="22" font-family="Nunito,Figtree,sans-serif" font-weight="800" font-size="18" style="fill:var(--roxo)">Plataforma</text><text x="70" y="58" font-family="Nunito,Figtree,sans-serif" font-weight="900" font-size="42"><tspan fill="url(#dzg)">Diz</tspan><tspan fill="url(#tdg)">Tudo</tspan></text></svg><p id="gateMsg" class="mute">Verificando acesso…</p><button class="btn red" id="entrar" type="button" hidden>Entrar com Google</button></div></div>
@@ -120,7 +120,15 @@
 </section>
 
 <section class="band" id="plano" hidden>
-  <div class="dt-module-actions plan-head"><button class="btn alt nao-imprimir" id="imprimir" type="button">Imprimir / PDF</button></div>
+  <div class="dt-module-actions plan-head"><button class="btn alt nao-imprimir" id="planAjustar" type="button" aria-controls="planConfig" aria-expanded="false">Ajustar plano</button><button class="btn alt nao-imprimir" id="imprimir" type="button">Imprimir / PDF</button></div>
+  <details class="dt-card dt-context nao-imprimir" id="planConfig"><summary>Configurações do plano</summary>
+    <label for="foco">Priorizar</label><select id="foco"><option value="fraco">O que eu sei menos</option><option value="equilibrio">Equilíbrio entre peso e domínio</option><option value="cai">O que mais cai na prova</option></select>
+    <p class="small mute" id="fase"></p>
+    <div class="grid"><div><label for="planData">Dia de estudo</label><input id="planData" type="date"></div><div><label for="planHoras">Horas disponíveis</label><input id="planHoras" type="number" min="0" max="16" step="0.5"></div></div>
+    <div class="row"><button class="btn alt" id="planSalvarHoras" type="button">Ajustar dia</button><button class="btn alt" type="button" data-go="perfil">Horários semanais</button></div>
+    <p class="small mute">Recalcular mantém atividades concluídas e reorganiza as demais.</p>
+    <div class="row"><button class="btn alt" id="recalc" type="button">Recalcular agenda</button><span id="recalcMsg" class="small mute" role="status"></span></div>
+  </details>
   <div class="plan-week nao-imprimir">
     <button class="btn alt" id="semAnt" type="button" aria-label="Semana anterior">‹</button><b id="semLabel"></b><button class="btn alt" id="semProx" type="button" aria-label="Próxima semana">›</button>
   </div>
@@ -128,11 +136,12 @@
   <p class="small mute nao-imprimir" id="semNota"></p>
   <div id="atrasos" class="atrasos nao-imprimir" hidden></div>
   <div class="plan" id="semana"></div>
-  <details class="dt-card dt-context nao-imprimir" id="planConfig"><summary>Ajustar plano</summary>
-    <label for="foco">Priorizar</label><select id="foco"><option value="fraco">O que eu sei menos</option><option value="equilibrio">Equilíbrio entre peso e domínio</option><option value="cai">O que mais cai na prova</option></select>
-    <p class="small mute" id="fase"></p>
-    <div class="row"><button class="btn alt" id="recalc" type="button">Recalcular 7 dias</button><span id="recalcMsg" class="small mute" role="status"></span></div>
-  </details>
+  <dialog id="planDiaDialog" aria-labelledby="planDiaTitulo">
+    <div class="dt-cardhead"><h3 id="planDiaTitulo">Ajustar atividades</h3><button class="btn alt" id="planDiaFechar" type="button" aria-label="Cancelar edição">✕</button></div>
+    <div id="planDiaLista"></div><p id="planDiaMsg" class="small mute" role="status"></p>
+    <button class="btn" id="planDiaSalvar" type="button">Salvar ajustes</button>
+  </dialog>
+
   <p id="impMsg" class="small mute nao-imprimir" role="status"></p>
   <details class="dt-card dt-context" id="dtPrioridades"><summary id="prioTit">Prioridade dos tópicos</summary><div class="scroll"><table><thead><tr><th>Tópico</th><th>Disciplina</th><th class="n">Domínio</th><th class="n">Prioridade</th></tr></thead><tbody id="prioBody"></tbody></table></div><details class="dt-context small mute"><summary>ⓘ Como é calculada</summary><p><span id="formula"></span> <span id="incSrc"></span> Os próximos 7 dias ficam fixos até serem recalculados; as demais semanas são previsões.</p></details></details>
 </section>
@@ -214,7 +223,7 @@
   </div>
   </section><section class="band" id="admin" hidden><div class="dt-card"><h3>Taxonomia</h3><p class="small mute">Catálogo, vínculos e homologação.</p><a class="btn" href="taxonomia/">Abrir painel da taxonomia</a></div></section><section class="band" id="disciplina" hidden><button type="button" class="dt-link" id="dtDiscBack">← Voltar</button><div class="dt-metrics" id="dtDiscMetrics"></div><div class="dt-cardhead"><h3>Assuntos do edital</h3><label class="dt-visually-hidden" for="dtDiscFilter">Filtrar assuntos</label><select id="dtDiscFilter"><option value="todos">Todos</option><option value="lacunas">Lacunas</option><option value="nao-avaliados">Não avaliados</option><option value="avaliados">Avaliados</option></select></div><div id="dtDiscTopics" class="dt-topic-grid"></div></section><div id="dtMap" hidden><div class="dt-map-scroll" id="dtMapScroll" tabindex="0" role="region" aria-label="Mapa de domínio — deslize para ver todas as disciplinas"><div class="fig" id="fig"><svg id="metro" role="group" aria-label="Mapa interativo de disciplinas e domínio medido"></svg></div></div><details class="dt-map-help small mute" id="figLeg"><summary>ⓘ Como ler o mapa</summary><p>Selecione uma estação para abrir a disciplina. O percentual mede o domínio pelas respostas; “–” indica ausência de respostas. Deslize para ver todas as estações.</p></details><p class="small mute" id="dtMapEmpty" hidden>Selecione um edital e responda questões para visualizar o domínio.</p></div></main></div></div><nav class="dt-bottom" aria-label="Atalhos para celular"><button type="button" data-tab="inicio" aria-current="page"><svg class="dt-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg><span>Início</span></button><button type="button" data-tab="radar" aria-current="false"><svg class="dt-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 8-8"/></svg><span>Radar</span></button><button type="button" data-tab="plano" aria-current="false"><svg class="dt-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M8 14h3M13 17h3"/></svg><span>Plano</span></button><button type="button" data-tab="questoes" aria-current="false"><svg class="dt-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m7 9 2 2 4-4M7 16h10"/></svg><span>Questões</span></button><button type="button" data-tab="lacunas" aria-current="false"><svg class="dt-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-4-3-8-3-10-2v15c4-1 7 0 10 2 3-2 6-3 10-2V4c-2-1-6-1-10 2zm0 0v15"/></svg><span>Revisão</span></button></nav>
 <div class="so-print" id="printTit"></div>
-<script type="module" src="js/main.js?v=23"></script>
+<script type="module" src="js/main.js?v=24"></script>
 <script src="https://kovags.com/portal/registro.js?v=1"></script>
 </body>
 </html>

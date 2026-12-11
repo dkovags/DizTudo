@@ -3,7 +3,9 @@ import { $, esc, pct, num, cor, DIAS, linkSeguro } from './util.js';
 import { gerarPlano, congelar, semana, minutos, listarAtrasados, redistribuirAtrasados, descartarAtrasados, ATRASO_MAX_FRACAO } from '../dominio/plano.js';
 import { FORMULAS } from '../dominio/prioridade.js';
 import { BANCAS } from '../dominio/bancas.js';
-import { hoje, isoParaBR, deISO } from '../dominio/datas.js';
+import { hoje, isoParaBR, deISO, ds } from '../dominio/datas.js';
+import { copiarAgenda, moverAtividade, ordenarAtividade } from '../dominio/ajuste-plano.js?v=24';
+import { horasDoDia } from '../dominio/plano.js';
 import { proxAula } from '../dominio/material.js';
 
 let semIdx = 0;
@@ -32,7 +34,7 @@ function diaHTML(S, d) {
   const aviso = d.prova ? '<p class="no">Dia da prova</p>'
     : d.vespera ? '<p class="small mute">Véspera · revisão leve</p>' : '';
   const corpo = d.blocos.length ? d.blocos.map((b, j) => blocoHTML(S, d, b, j)).join('') : (d.prova ? '' : '<p class="small mute">Sem horas disponíveis.</p>');
-  return `<div class="day${d.vespera ? ' vespera' : ''}${d.previsao ? ' previsao' : ''}"><h3>${DIAS[d.dia.getDay()]} ${dm(d.dia)}${marcas}<small class="plan-day-hours">${num(d.blocos.reduce((a,b)=>a+b.dur,0)/60)}h</small></h3>${aviso}${corpo}</div>`;
+  return `<div class="day${d.vespera ? ' vespera' : ''}${d.previsao ? ' previsao' : ''}"><h3>${DIAS[d.dia.getDay()]} ${dm(d.dia)}${marcas}<small class="plan-day-hours">${num(d.blocos.reduce((a,b)=>a+b.dur,0)/60)}h</small></h3>${!d.prova&&!d.previsao&&S.agenda[d.key]?`<button class="plan-edit-day dt-link" type="button" data-ajustar-dia="${esc(d.key)}">Editar atividades</button>`:''}${aviso}${corpo}</div>`;
 }
 
 // Relatório em fluxo contínuo, independente dos cards da interface.
@@ -62,33 +64,66 @@ function rAtrasos(ctx, tops) {
   const fila = (S.fila || []).length;
   if (!pend.length && !fila) { box.hidden = true; return pend; }
   box.hidden = false;
-  let html = '';
-  if (pend.length) {
-    const h = pend.reduce((a, b) => a + b.dur, 0) / 60;
-    const nomes = [...new Set(pend.map(b => b.t.t.nome))];
-    const desde = pend.map(b => b.data).sort()[0];
-    html += `<p><b>${pend.length} ${pend.length > 1 ? 'blocos atrasados' : 'bloco atrasado'}</b> (${num(h)} h) desde ${isoParaBR(desde)}: ${nomes.slice(0, 5).map(esc).join(', ')}${nomes.length > 5 ? ` e mais ${nomes.length - 5}` : ''}.</p>
-      <details class="dt-context small mute"><summary>ⓘ Redistribuição</summary><p>Até ${Math.round(ATRASO_MAX_FRACAO * 100)}% do tempo diário, por prioridade.</p></details>
-      <div class="row"><button class="btn red" type="button" id="redistribuir">Redistribuir</button><button class="btn alt" type="button" id="descartar">Descartar</button></div>`;
-  }
-  if (fila) html += `<p class="small mute"${pend.length ? ' style="margin-top:10px"' : ''}>${fila} ${fila > 1 ? 'blocos atrasados ainda esperam' : 'bloco atrasado ainda espera'} vaga; ${fila > 1 ? 'entram' : 'entra'} nos dias seguintes, conforme o tempo livre.</p>`;
-  box.innerHTML = html;
+  const aberto=box.querySelector('details')?.open||false;
+  const itens=[...pend.map(b=>({nome:b.t.t.nome,dur:b.dur,de:b.data})),...(S.fila||[]).map(b=>({nome:tops.find(t=>t.id===b.top)?.t.nome||'Atividade',dur:b.dur,de:b.de}))];
+  const total=itens.length;
+  box.innerHTML=`<details ${aberto?'open':''}><summary><span><b>${total} ${total===1?'atividade pendente':'atividades pendentes'}</b><small>Reorganizar agenda</small></span><span aria-hidden="true">›</span></summary>
+    <ul class="plan-pend-list">${itens.map(b=>'<li>'+esc(b.nome)+' · '+b.dur+' min'+(b.de?' · '+esc(dm(deISO(b.de))):'')+'</li>').join('')}</ul>
+    <p class="small mute">As pendências ocupam até ${Math.round(ATRASO_MAX_FRACAO*100)}% do tempo disponível após as revisões.</p>
+    <div class="row"><button class="btn" type="button" id="redistribuir">Reorganizar agenda</button>${pend.length?'<button class="btn alt" type="button" id="descartar">Descartar atrasos não redistribuídos</button>':''}</div></details>`;
   return pend;
 }
 
+let edicao=null;
+function renderEdicao(ctx){
+  const a=edicao.agenda[edicao.dia],dias=Object.keys(edicao.agenda);
+  const lista=$('planDiaLista');
+  lista.innerHTML=a.blocos.map((b,i)=>{
+    const t=ctx.achar(b.top),feito=!!ctx.S.done[b.id];
+    const op=dias.filter(k=>k!==edicao.dia).map(k=>'<option value="'+esc(k)+'">'+esc(isoParaBR(k))+'</option>').join('');
+    return '<article class="plan-edit-item"><b>'+esc(t?.t.nome||b.top)+'</b><span class="small mute">'+esc(b.tipo)+' · '+b.dur+' min</span>'+(feito?'<span class="small">Concluída</span>':'<div class="plan-edit-controls"><button type="button" class="btn alt" data-ord="-1" data-id="'+esc(b.id)+'" aria-label="Subir atividade" '+(i===0||ctx.S.done[a.blocos[i-1]?.id]?'disabled':'')+'>↑</button><button type="button" class="btn alt" data-ord="1" data-id="'+esc(b.id)+'" aria-label="Descer atividade" '+(i===a.blocos.length-1||ctx.S.done[a.blocos[i+1]?.id]?'disabled':'')+'>↓</button><select aria-label="Dia de destino"><option value="">Mover para…</option>'+op+'</select><button class="btn alt" type="button" data-mover="'+esc(b.id)+'">Mover</button></div>')+'</article>';
+  }).join('')||'<p class="small mute">Nenhuma atividade neste dia.</p>';
+}
+function abrirEdicao(ctx,dia){
+  const agenda=copiarAgenda(ctx.S,hoje());if(!agenda[dia])return;
+  edicao={dia,agenda};$('planDiaTitulo').textContent='Atividades de '+isoParaBR(dia);$('planDiaMsg').textContent='';renderEdicao(ctx);$('planDiaDialog').showModal();
+}
 export function montar(ctx) {
+  const cfg=$('planConfig'), data=$('planData'), horas=$('planHoras'), dlg=$('planDiaDialog');
+  function ajustarData(){horas.value=data.value?horasDoDia(ctx.S,deISO(data.value)).h:'';}
+  $('planAjustar').addEventListener('click',()=>{cfg.open=!cfg.open;if(cfg.open){data.min=ds(hoje());data.value=ds(hoje());ajustarData();}});
+  cfg.addEventListener('toggle',()=>$('planAjustar').setAttribute('aria-expanded',String(cfg.open)));
+  data.addEventListener('change',ajustarData);
+  $('planSalvarHoras').addEventListener('click',()=>{
+    const k=data.value,h=Number(horas.value);
+    if(!k||k<ds(hoje())||ctx.S.prova&&k>=ctx.S.prova||horas.value===''||!horas.checkValidity()||!Number.isFinite(h)){$('recalcMsg').textContent='Informe uma data de estudo e horas válidas.';return;}
+    const feitos=(ctx.S.agenda[k]?.blocos||[]).filter(b=>ctx.S.done[b.id]).reduce((a,b)=>a+b.dur,0);
+    if(h*60<feitos){$('recalcMsg').textContent='O horário não pode ser menor que o tempo já concluído.';return;}
+    ctx.S.horasDia[k]=h;ctx.S.foco=$('foco').value;ctx.replanejar();render(ctx);$('recalcMsg').textContent='Horário e agenda atualizados.';
+  });
+  $('planDiaFechar').addEventListener('click',()=>dlg.close());dlg.addEventListener('close',()=>{edicao=null;});
+  $('planDiaLista').addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b||!edicao)return;
+    let msg='';
+    if(b.dataset.ord)ordenarAtividade(ctx.S,edicao.agenda,edicao.dia,b.dataset.id,Number(b.dataset.ord));
+    if(b.dataset.mover){msg=moverAtividade(ctx.S,edicao.agenda,edicao.dia,b.dataset.mover,b.parentElement.querySelector('select').value);}
+    if(!msg)renderEdicao(ctx);$('planDiaMsg').textContent=msg;
+  });
+  $('planDiaSalvar').addEventListener('click',()=>{if(!edicao)return;Object.assign(ctx.S.agenda,edicao.agenda);ctx.salvar();dlg.close();render(ctx);});
+  $('semana').addEventListener('click',e=>{const b=e.target.closest('[data-ajustar-dia]');if(b)abrirEdicao(ctx,b.dataset.ajustarDia);});
+
   $('semAnt').addEventListener('click', () => { semIdx--; render(ctx); });
   $('semProx').addEventListener('click', () => { semIdx++; render(ctx); });
-  $('foco').addEventListener('change', () => { ctx.S.foco = $('foco').value; ctx.replanejar(); render(ctx); });
+
   $('recalc').addEventListener('click', () => {
-    ctx.replanejar(); semIdx = 0; render(ctx);
+    ctx.S.foco=$('foco').value;ctx.replanejar(); semIdx = 0; render(ctx);
     $('recalcMsg').textContent = 'Plano recalculado. Conclusões preservadas.';
   });
   $('atrasos').addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
     const tops = ctx.topicos();
-    if (b.id === 'redistribuir') { redistribuirAtrasados(ctx.S, tops, hoje()); semIdx = 0; }
+    if (b.id === 'redistribuir') { if(!redistribuirAtrasados(ctx.S, tops, hoje()))ctx.replanejar();semIdx = 0; }
     if (b.id === 'descartar') {
       if (!b.dataset.c) { b.dataset.c = 1; b.textContent = 'Confirmar descarte'; return; }
       descartarAtrasados(ctx.S, tops, hoje());
