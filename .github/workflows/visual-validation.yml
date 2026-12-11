@@ -141,7 +141,12 @@ jobs:
             check(est.every(g=>g.querySelector('circle').getAttribute('cx')===g.querySelector('.dt-estacao-valor').getAttribute('x')&&g.querySelector('circle').getAttribute('cy')===g.querySelector('.dt-estacao-valor').getAttribute('y')),'percentual no centro');
             const bounds=svg.viewBox.baseVal;
             for(const g of est){const bb=g.getBBox();check(bb.x>=-1&&bb.y>=-1&&bb.x+bb.width<=bounds.width+1&&bb.y+bb.height<=bounds.height+1,'estação inteira no SVG');}
-            if(innerWidth<=780)check(el('dtMapScroll').scrollWidth>el('dtMapScroll').clientWidth,'rolagem mapa mobile');
+            if(innerWidth<=780){
+              // Sete estações podem caber após a compactação; validar rolagem com 16.
+              desenhar({S:{disc:[...disc,...disc,...disc.slice(0,2)],prof},topicos:()=>tops});
+              check(el('dtMapScroll').scrollWidth>el('dtMapScroll').clientWidth,'rolagem mapa mobile com muitas disciplinas');
+              desenhar({S:{disc,prof},topicos:()=>tops});
+            }
             el('dtTheme').click();check(!!document.documentElement.dataset.theme,'tema');
             if(innerWidth<=780){check(getComputedStyle(document.querySelector('.dt-bottom')).display==='flex','atalhos mobile');el('dtMenu').click();check(el('dtSide').classList.contains('open'),'menu mobile');el('dtOverlay').click();}
             if(new URLSearchParams(location.search).has('print')){go('plano');document.documentElement.dataset.theme='dark';}
