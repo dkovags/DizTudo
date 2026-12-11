@@ -5,6 +5,14 @@ from unittest.mock import patch
 import provisionar as p
 
 class TestProvisionamento(unittest.TestCase):
+    def test_timeout_criacao(self):
+        with patch.object(p.subprocess,"run") as run:
+            run.return_value.returncode=0
+            run.return_value.stdout='{"data": {}}'
+            p.oci("compute","instance","launch")
+            self.assertEqual(run.call_args.kwargs["timeout"],120)
+            p.oci("compute","instance","list")
+            self.assertEqual(run.call_args.kwargs["timeout"],50)
     def test_cotas(self):
         z=dict(cores=0,memory=0,micro=0,storage=0)
         a=dict(cores=2,memory=12,micro=2,storage=200)

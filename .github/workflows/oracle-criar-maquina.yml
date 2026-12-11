@@ -1,5 +1,6 @@
 # Provisionamento Always Free: duas Ampere prioritárias e duas AMD Micro. Aprovado em 10/12/2026.
 # Tentativas até as quatro VMs estarem RUNNING, sem ampliar cotas ou apagar recursos.
+# Nova rodada autorizada em 11/12: timeout de criação ampliado para 120 s; inventário antes de qualquer criação.
 name: Oracle – criar máquina do banco
 
 on:

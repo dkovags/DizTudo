@@ -39,9 +39,11 @@ def error_category(raw):
 
 def oci(*args):
     # Nunca imprimir argumentos, stdout de inventário ou stderr bruto.
+    # A criação pode demorar mais que uma consulta. Não repetir resposta ambígua.
+    timeout = 120 if args[:3] == ("compute", "instance", "launch") else 50
     try:
         p = subprocess.run(["oci", "--output", "json", "--max-retries", "0", *args],
-                           capture_output=True, text=True, timeout=50)
+                           capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise OCIError("Timeout", "inconclusivo") from None
     if p.returncode:
