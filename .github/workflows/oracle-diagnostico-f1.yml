@@ -1,0 +1,41 @@
+# Diagnóstico F1 autorizado em 11/12/2026; somente leitura no sistema operacional, sem cron.
+name: Oracle – diagnóstico F1 das AMD
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/oracle-diagnostico-f1.yml']
+permissions:
+  contents: read
+concurrency:
+  group: oracle-criar-maquina
+  cancel-in-progress: false
+jobs:
+  adotar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: 'True'
+      TENANCY: ocid1.tenancy.oc1..aaaaaaaabv3tzwefjazll6infl44qod2qnicngau72q6xrigyzbmfbdjvxea
+      USUARIO: ocid1.user.oc1..aaaaaaaa5my6or364hvvqd2f54ilcxyi7za4jj3prcej656svfbqvkuufs5a
+      DIGITAL: 9d:25:92:d0:c9:b4:35:8e:54:16:f4:d2:93:11:98:85
+      REGIAO: sa-saopaulo-1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: infra
+      - name: Configurar CLI
+        env:
+          CHAVE: ${{ secrets.OCI_PRIVATE_KEY }}
+        run: |
+          test -n "$CHAVE"
+          pip install -q oci-cli
+          mkdir -p ~/.oci && umask 077
+          printf '%s\n' "$CHAVE" > ~/.oci/chave.pem
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=%s\n' "$USUARIO" "$DIGITAL" "$TENANCY" "$REGIAO" ~/.oci/chave.pem > ~/.oci/config
+      - name: Conferir acesso pelo Oracle Cloud Agent
+        run: |
+          python3 -m py_compile infra/oracle/diagnostico_f1.py
+          python3 -u infra/oracle/diagnostico_f1.py
+      - name: Limpar chave
+        if: always()
+        run: rm -rf ~/.oci
