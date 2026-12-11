@@ -94,12 +94,15 @@ def main():
         # A tarefa transiente pertence ao systemd, não à sessão SSH.
         launch = r'''set -Eeuo pipefail
 export LC_ALL=C
-unit=diztudo-pg17-install-v2.service
-dir=/var/lib/diztudo-pg17-install-v2
+unit=diztudo-pg17-install-v3.service
+dir=/var/lib/diztudo-pg17-install-v3
 if [[ -e "$dir" ]]; then
     echo EXISTING_ATTEMPT
     exit 0
 fi
+# Preservar a tentativa anterior e impedir concorrência com ela.
+old_state=$(systemctl show diztudo-pg17-install-v2.service -p ActiveState --value 2>/dev/null || true)
+case "$old_state" in active|activating|deactivating|reloading) echo PREVIOUS_ATTEMPT_BUSY; exit 22;; esac
 available=$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)
 printf 'ram_available_mib=%s\n' "$available"
 if [[ "$available" -lt 300 ]]; then echo RAM_TOO_LOW; exit 20; fi
@@ -114,19 +117,19 @@ systemd-run --unit="$unit" --remain-after-exit \
     --property=MemorySwapMax=768M --property=CPUWeight=20 \
     --property=IOWeight=20 --property=Nice=10 \
     --property=RuntimeMaxSec=1500 --property=TimeoutStopSec=30 \
-    /bin/bash -c 'umask 077; exec /bin/bash /var/lib/diztudo-pg17-install-v2/install.sh >>/var/lib/diztudo-pg17-install-v2/result.log 2>&1' \
+    /bin/bash -c 'umask 077; exec /bin/bash /var/lib/diztudo-pg17-install-v3/install.sh >>/var/lib/diztudo-pg17-install-v3/result.log 2>&1' \
     >/dev/null
 echo INSTALL_TASK_STARTED
 '''
         result = subprocess.run(cmd, input=launch, capture_output=True, text=True, timeout=90)
         for line in result.stdout.splitlines():
-            if re.fullmatch(r"ram_available_mib=[0-9]+|INSTALL_TASK_STARTED|EXISTING_ATTEMPT|RAM_TOO_LOW|PACKAGE_MANAGER_BUSY", line):
+            if re.fullmatch(r"ram_available_mib=[0-9]+|INSTALL_TASK_STARTED|EXISTING_ATTEMPT|RAM_TOO_LOW|PACKAGE_MANAGER_BUSY|PREVIOUS_ATTEMPT_BUSY", line):
                 print(line, flush=True)
         require(result.returncode == 0, "Lancamento recusado; codigo SSH=" + str(result.returncode))
         status = r'''set -u
 export LC_ALL=C
-unit=diztudo-pg17-install-v2.service
-dir=/var/lib/diztudo-pg17-install-v2
+unit=diztudo-pg17-install-v3.service
+dir=/var/lib/diztudo-pg17-install-v3
 systemctl show "$unit" -p LoadState -p ActiveState -p SubState -p Result -p ExecMainStatus
 awk '/^MemAvailable:/{printf "ram_available_mib=%d\n",$2/1024} /^SwapFree:/{printf "swap_free_mib=%d\n",$2/1024}' /proc/meminfo
 if [[ -f "$dir/result.log" ]]; then cat "$dir/result.log"; fi
@@ -137,7 +140,7 @@ if [[ -f /var/log/diztudo-postgres17-install.log ]]; then
     done
 fi
 '''
-        pattern = re.compile(r"(?:PHASE=[a-z_]+|INSTALL_ERROR phase=[a-z_]+ line=[0-9]+ code=[0-9]+|(?:swap_mib|swap_free_mib|ram_available_mib|rpm_read_ok|service_active|service_enabled|pg_trgm_available|hba_errors|loopback_only|max_connections|ExecMainStatus|dnf_[a-z_]+)=[0-9]+|(?:LoadState|ActiveState|SubState|Result)=[a-z-]+|(?:postgresql17-server|postgresql17-contrib|server_version)=[0-9.]+|(?:shared_buffers|work_mem|maintenance_work_mem)=[0-9]+(?:8kB|kB|MB)?|ssl=on|password_encryption=scram-sha-256|listen_addresses=localhost|selinux=(?:Enforcing|Permissive|Disabled)|INSTALL_CONFIRMED|PACKAGE_MANAGER_BUSY)")
+        pattern = re.compile(r"(?:PHASE=[a-z_]+|INSTALL_ERROR phase=[a-z_]+ line=[0-9]+ code=[0-9]+|(?:swap_mib|swap_free_mib|ram_available_mib|rpm_read_ok|service_active|service_enabled|pg_trgm_available|hba_errors|loopback_only|max_connections|ExecMainStatus|pgdg_metadata_(?:common|17)|dnf_[a-z_]+)=[0-9]+|(?:LoadState|ActiveState|SubState|Result)=[a-z-]+|(?:postgresql17-server|postgresql17-contrib|server_version)=[0-9.]+|(?:shared_buffers|work_mem|maintenance_work_mem)=[0-9]+(?:8kB|kB|MB)?|ssl=on|password_encryption=scram-sha-256|listen_addresses=localhost|selinux=(?:Enforcing|Permissive|Disabled)|INSTALL_CONFIRMED|PACKAGE_MANAGER_BUSY)")
         import time
         deadline = time.monotonic() + 26 * 60
         previous = set()
