@@ -1,0 +1,56 @@
+# PD0031 – micro-1, etapa 1: verificação de acesso e inventário, somente leitura. Aprovada pelo Diego no chat em
+# 11/12/2026 ("Rodar"). Lê na OCI chaves, plugins, imagem, rede e volume da micro-1 e tenta o SSH com a chave
+# versionada; se entrar, roda um inventário fixo de leitura. Não altera a micro-1, o agente, a rede, o Neon nem o cPanel.
+# Logs públicos: só campos saneados, sem IPs, nomes de host, usuários ou conteúdo de arquivos.
+name: Oracle – acesso e inventário da micro-1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/oracle-acesso-micro1.yml']
+permissions:
+  contents: read
+concurrency:
+  group: oracle-ssh-micro1
+  cancel-in-progress: false
+jobs:
+  verificar:
+    if: github.ref == 'refs/heads/main' && github.run_number == 1 && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TENANCY: ocid1.tenancy.oc1..aaaaaaaabv3tzwefjazll6infl44qod2qnicngau72q6xrigyzbmfbdjvxea
+      USUARIO: ocid1.user.oc1..aaaaaaaa5my6or364hvvqd2f54ilcxyi7za4jj3prcej656svfbqvkuufs5a
+      DIGITAL: 9d:25:92:d0:c9:b4:35:8e:54:16:f4:d2:93:11:98:85
+      REGIAO: sa-saopaulo-1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: infra
+      - name: Validar script e preparar SDK
+        run: |
+          python3 -m py_compile infra/oracle/acesso_micro1.py
+          python3 -m pip install --quiet oci
+      - name: Preparar credenciais temporárias
+        env:
+          ORACLE_SSH_KEY_FILE: ${{ runner.temp }}/diztudo-oracle-ssh/key
+          OCI_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          SSH_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+        run: |
+          test -n "$OCI_KEY" || { echo "::error::Segredo OCI_PRIVATE_KEY ausente"; exit 1; }
+          test -n "$SSH_KEY" || { echo "::error::Segredo ORACLE_SSH_PRIVATE_KEY ausente"; exit 1; }
+          umask 077
+          mkdir -p "$HOME/.oci" "$(dirname "$ORACLE_SSH_KEY_FILE")"
+          printf '%s\n' "$OCI_KEY" > "$HOME/.oci/chave.pem"
+          printf '%s\n' "$SSH_KEY" > "$ORACLE_SSH_KEY_FILE"
+          chmod 600 "$HOME/.oci/chave.pem" "$ORACLE_SSH_KEY_FILE"
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=%s\n' "$USUARIO" "$DIGITAL" "$TENANCY" "$REGIAO" "$HOME/.oci/chave.pem" > "$HOME/.oci/config"
+      - name: Verificar acesso e inventariar (somente leitura)
+        env:
+          ORACLE_SSH_KEY_FILE: ${{ runner.temp }}/diztudo-oracle-ssh/key
+        run: python3 -u infra/oracle/acesso_micro1.py
+      - name: Limpar credenciais
+        if: always()
+        env:
+          ORACLE_SSH_KEY_FILE: ${{ runner.temp }}/diztudo-oracle-ssh/key
+        run: rm -rf "$HOME/.oci" "$(dirname "$ORACLE_SSH_KEY_FILE")"
