@@ -173,10 +173,10 @@ deployment:
       /bin/sh -c '
       cd /home/kovagsco/public_html/api/diztudo || exit 1;
       umask 077;
-      base=/home/kovagsco/avaliar-modelos-20261211;
+      base=/home/kovagsco/avaliar-modelos-20261211c;
       if [ -d "$base-concluido" ]; then exit 0; fi;
       /bin/mkdir -p "$base-concluido";
-      setsid nohup /bin/sh bin/avaliar-modelos.sh >> /home/kovagsco/public_html/api/diztudo/acervo_avaliar_modelos.log 2>&1 < /dev/null &'
+      setsid nohup /bin/sh bin/avaliar-modelos.sh > /home/kovagsco/public_html/api/diztudo/acervo_avaliar_modelos.log 2>&1 < /dev/null &'
     # Avaliação da IA da classificação (PD0021) contra os 3 cadernos classificados pelo Claude, quando o config tiver o bloco
     # ia.classificacao. Roda a cada deploy até dar certo (no máximo 3 vezes); resultado no log privado. Retirar depois.
     - >-
