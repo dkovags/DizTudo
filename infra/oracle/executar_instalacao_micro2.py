@@ -88,20 +88,83 @@ def main():
                "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
                "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
                "-o", "LogLevel=ERROR", "-T", "opc@" + str(ip), "sudo -n bash -s"]
-        script = (ROOT / "instalar_postgres.sh").read_text()
-        process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, text=True, bufsize=1)
-        process.stdin.write(script)
-        process.stdin.close()
-        confirmed = False
-        pattern = re.compile(r"(?:PHASE=[a-z_]+|INSTALL_ERROR phase=[a-z_]+ line=[0-9]+ code=[0-9]+|(?:swap_mib|service_active|service_enabled|pg_trgm_available|hba_errors|loopback_only|max_connections)=[0-9]+|(?:postgresql17-server|postgresql17-contrib|server_version)=[0-9.]+|(?:shared_buffers|work_mem|maintenance_work_mem)=[0-9]+(?:8kB|kB|MB)?|ssl=on|password_encryption=scram-sha-256|listen_addresses=localhost|selinux=(?:Enforcing|Permissive|Disabled)|INSTALL_CONFIRMED)")
-        for line in process.stdout:
-            line = line.strip()
-            if pattern.fullmatch(line):
+        installer = (ROOT / "instalar_postgres.sh").read_text()
+        delimiter = "DIZTUDO_PG17_INSTALL_EOF_20261211"
+        require(delimiter not in installer, "Delimitador inesperado.")
+        # A tarefa transiente pertence ao systemd, não à sessão SSH.
+        launch = r'''set -Eeuo pipefail
+export LC_ALL=C
+unit=diztudo-pg17-install-v2.service
+dir=/var/lib/diztudo-pg17-install-v2
+if [[ -e "$dir" ]]; then
+    echo EXISTING_ATTEMPT
+    exit 0
+fi
+available=$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)
+printf 'ram_available_mib=%s\n' "$available"
+if [[ "$available" -lt 300 ]]; then echo RAM_TOO_LOW; exit 20; fi
+if pgrep -x dnf >/dev/null || pgrep -x rpm >/dev/null; then echo PACKAGE_MANAGER_BUSY; exit 21; fi
+install -d -m 700 "$dir"
+cat > "$dir/install.sh" <<'DIZTUDO_PG17_INSTALL_EOF_20261211'
+''' + installer + "\n" + delimiter + r'''
+chmod 700 "$dir/install.sh"
+systemd-run --unit="$unit" --remain-after-exit \
+    --property=Type=exec --property=MemoryAccounting=yes \
+    --property=MemoryHigh=320M --property=MemoryMax=512M \
+    --property=MemorySwapMax=768M --property=CPUWeight=20 \
+    --property=IOWeight=20 --property=Nice=10 \
+    --property=RuntimeMaxSec=1500 --property=TimeoutStopSec=30 \
+    /bin/bash -c 'umask 077; exec /bin/bash /var/lib/diztudo-pg17-install-v2/install.sh >>/var/lib/diztudo-pg17-install-v2/result.log 2>&1' \
+    >/dev/null
+echo INSTALL_TASK_STARTED
+'''
+        result = subprocess.run(cmd, input=launch, capture_output=True, text=True, timeout=90)
+        for line in result.stdout.splitlines():
+            if re.fullmatch(r"ram_available_mib=[0-9]+|INSTALL_TASK_STARTED|EXISTING_ATTEMPT|RAM_TOO_LOW|PACKAGE_MANAGER_BUSY", line):
                 print(line, flush=True)
-                confirmed |= line == "INSTALL_CONFIRMED"
-        code = process.wait()
-        require(code == 0 and confirmed, "Instalacao nao confirmada; codigo SSH=" + str(code))
+        require(result.returncode == 0, "Lancamento recusado; codigo SSH=" + str(result.returncode))
+        status = r'''set -u
+export LC_ALL=C
+unit=diztudo-pg17-install-v2.service
+dir=/var/lib/diztudo-pg17-install-v2
+systemctl show "$unit" -p LoadState -p ActiveState -p SubState -p Result -p ExecMainStatus
+awk '/^MemAvailable:/{printf "ram_available_mib=%d\n",$2/1024} /^SwapFree:/{printf "swap_free_mib=%d\n",$2/1024}' /proc/meminfo
+if [[ -f "$dir/result.log" ]]; then cat "$dir/result.log"; fi
+if [[ -f /var/log/diztudo-postgres17-install.log ]]; then
+    for term in "error" "failed" "timeout" "killed" "out of memory" "no match" "gpg"; do
+        n=$(grep -icF "$term" /var/log/diztudo-postgres17-install.log || true)
+        printf 'dnf_%s=%s\n' "$(echo "$term" | tr ' ' '_')" "$n"
+    done
+fi
+'''
+        pattern = re.compile(r"(?:PHASE=[a-z_]+|INSTALL_ERROR phase=[a-z_]+ line=[0-9]+ code=[0-9]+|(?:swap_mib|swap_free_mib|ram_available_mib|rpm_read_ok|service_active|service_enabled|pg_trgm_available|hba_errors|loopback_only|max_connections|ExecMainStatus|dnf_[a-z_]+)=[0-9]+|(?:LoadState|ActiveState|SubState|Result)=[a-z-]+|(?:postgresql17-server|postgresql17-contrib|server_version)=[0-9.]+|(?:shared_buffers|work_mem|maintenance_work_mem)=[0-9]+(?:8kB|kB|MB)?|ssl=on|password_encryption=scram-sha-256|listen_addresses=localhost|selinux=(?:Enforcing|Permissive|Disabled)|INSTALL_CONFIRMED|PACKAGE_MANAGER_BUSY)")
+        import time
+        deadline = time.monotonic() + 26 * 60
+        previous = set()
+        misses = 0
+        while time.monotonic() < deadline:
+            time.sleep(20)
+            try:
+                result = subprocess.run(cmd, input=status, capture_output=True, text=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                result = None
+            if result is None or result.returncode:
+                misses += 1
+                print("status_ssh_unavailable=" + str(misses), flush=True)
+                if misses >= 3:
+                    raise RuntimeError("Conexao de acompanhamento indisponivel; tarefa local pode continuar. Nao relancar.")
+                continue
+            misses = 0
+            lines = {line for line in result.stdout.splitlines() if pattern.fullmatch(line)}
+            for line in sorted(lines - previous):
+                print(line, flush=True)
+            previous = lines
+            if {"INSTALL_CONFIRMED", "ActiveState=active", "SubState=exited", "ExecMainStatus=0", "Result=success"} <= lines:
+                print("INSTALL_VERIFIED=1", flush=True)
+                return
+            if "ActiveState=failed" in lines or "LoadState=not-found" in lines or "ActiveState=inactive" in lines:
+                raise RuntimeError("Tarefa local nao concluida; nao relancar automaticamente.")
+        raise RuntimeError("Prazo de acompanhamento encerrado; consultar estado da tarefa local.")
 
 if __name__ == "__main__":
     try:
