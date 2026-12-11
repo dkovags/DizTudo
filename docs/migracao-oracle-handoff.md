@@ -179,7 +179,7 @@ Depois de 30 dias, e só com pedido explícito do Diego.
 1. Manter a conta gratuita; qualquer conversão para *Pay As You Go* depende de decisão posterior explícita.
 2. Informar onde está a chave privada SSH de `infra/oracle/diztudo-bd.pub`.
 3. Decidir se o repositório vira privado antes do *runner* autohospedado.
-4. F1 na micro-2 aprovada e aplicada em 11/12/2026, com a remoção do kdump (documento de acesso, seção 6). Falta aprovar o teste de conexão a partir do cPanel (deploy) e, em etapa própria, a preparação da micro-1. Cortes ainda não foram realizados.
+4. F1 na micro-2 aprovada e aplicada em 11/12/2026, com a remoção do kdump (documento de acesso, seção 6). Teste de conexão a partir do cPanel aprovado e concluído (7/7 bases com TLS, só leitura). Falta, em etapas próprias e com aprovação, a troca de *driver* (F2) e a preparação da micro-1. Cortes ainda não foram realizados.
 
 ## Acesso às VMs e instalação do PostgreSQL
 
