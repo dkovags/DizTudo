@@ -1,6 +1,8 @@
 # Provisionamento Always Free: duas Ampere prioritárias e duas AMD Micro. Aprovado em 10/12/2026.
 # Tentativas até as quatro VMs estarem RUNNING, sem ampliar cotas ou apagar recursos.
 # Nova rodada autorizada em 11/12: timeout de criação ampliado para 120 s; inventário antes de qualquer criação.
+# Correção de 11/12 (Duet): o agendamento do GitHub disparou só 3 rodadas desde 09/12, então cada execução
+# passa a tentar por até 340 min, a cada 3 min; 429 da OCI vira espera; uma criação por vez, sem fila concorrente.
 name: Oracle – criar máquina do banco
 
 on:
@@ -17,18 +19,19 @@ permissions:
 
 concurrency:
   group: oracle-criar-maquina
-  cancel-in-progress: true   # substitui a versão anterior; rodadas curtas evitam cancelamentos pelo agendamento
+  cancel-in-progress: false  # execução longa; um disparo do agendamento espera a atual terminar, sem cancelá-la
 
 jobs:
   criar:
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 355
     env:
       OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: 'True'
       TENANCY: ocid1.tenancy.oc1..aaaaaaaabv3tzwefjazll6infl44qod2qnicngau72q6xrigyzbmfbdjvxea
       USUARIO: ocid1.user.oc1..aaaaaaaa5my6or364hvvqd2f54ilcxyi7za4jj3prcej656svfbqvkuufs5a
       DIGITAL: 9d:25:92:d0:c9:b4:35:8e:54:16:f4:d2:93:11:98:85
       REGIAO: sa-saopaulo-1
+      PROVISIONAR_PRAZO_MIN: '340'
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4

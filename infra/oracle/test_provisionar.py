@@ -69,4 +69,49 @@ class TestProvisionamento(unittest.TestCase):
                 p.run()
                 self.assertFalse(os.path.exists(output))
                 network.assert_not_called()
+    def test_limite_429_nao_e_ambiguo(self):
+        e=p.error_category('{"code":"TooManyRequests","message":"Too many requests for the user"}')
+        self.assertEqual(e.category,"limite")
+    def test_piso_do_inventario(self):
+        vms={n:None for n,_ in p.TARGETS}
+        vms["diztudo-bd"]={"lifecycle-state":"RUNNING"}
+        vms["diztudo-micro-1"]={"lifecycle-state":"RUNNING"}
+        self.assertEqual(p.inventory_floor(vms),dict(cores=1,memory=6,micro=1,storage=100))
+    def _cli(self,*args):
+        if args[:2]==("iam","region-subscription"):
+            return [{"region-name":"sa-saopaulo-1","is-home-region":True}]
+        if args[:2]==("iam","availability-domain"): return [{"name":"AD1"}]
+        raise AssertionError(args)
+    def _relogio(self,passo=60):
+        t=[0.0]
+        def mono(): t[0]+=passo; return t[0]
+        return mono
+    def test_execucao_longa_429_espera_e_continua(self):
+        amd={"shape":p.AMD,"lifecycle-state":"RUNNING"}
+        vms=[{**amd,"display-name":"diztudo-micro-1"},{**amd,"display-name":"diztudo-micro-2"}]
+        usage=dict(cores=0,memory=0,micro=2,storage=100)
+        avail=dict(cores=2,memory=12,micro=0,storage=100)
+        launches=[p.OCIError("TooManyRequests","limite")]+[p.OCIError("InternalError","capacidade")]*100
+        with patch.dict(os.environ,{"TENANCY":"teste","REGIAO":"sa-saopaulo-1"}), patch.object(p,"LONGA",True), patch.object(p,"PRAZO_MIN",20), patch.object(p,"oci",side_effect=self._cli), patch.object(p,"list_instances",return_value=vms), patch.object(p,"network",return_value={"id":"sub"}), patch.object(p,"limits",return_value=(usage,{"AD1":avail})), patch.object(p,"launch",side_effect=launches) as launch, patch.object(p.time,"sleep") as sleep, patch.object(p.time,"monotonic",side_effect=self._relogio(30)):
+            p.run()
+        nomes=[c.args[3] for c in launch.call_args_list]
+        self.assertEqual(nomes[0],"diztudo-bd")
+        self.assertGreaterEqual(len(nomes),2)  # o 429 não encerrou a execução
+        self.assertTrue(sleep.called)
+    def test_execucao_longa_ambiguo_encerra(self):
+        with patch.dict(os.environ,{"TENANCY":"teste","REGIAO":"sa-saopaulo-1"}), patch.object(p,"LONGA",True), patch.object(p,"PRAZO_MIN",20), patch.object(p,"oci",side_effect=self._cli), patch.object(p,"list_instances",return_value=[]), patch.object(p,"network",return_value={"id":"sub"}), patch.object(p,"limits",return_value=(dict(cores=0,memory=0,micro=0,storage=0),{"AD1":dict(p.CAPS)})), patch.object(p,"launch",side_effect=[p.OCIError("Timeout","inconclusivo")]) as launch, patch.object(p.time,"sleep"):
+            with self.assertRaises(p.OCIError): p.run()
+            self.assertEqual(launch.call_count,1)
+    def test_execucao_longa_espera_transicao_antes_da_proxima(self):
+        amd={"shape":p.AMD,"lifecycle-state":"RUNNING"}
+        base=[{**amd,"display-name":"diztudo-micro-1"},{**amd,"display-name":"diztudo-micro-2"}]
+        bd={"display-name":"diztudo-bd","shape":p.ARM,"shape-config":{"ocpus":1,"memory-in-gbs":6}}
+        estados=iter([base,base,base,[*base,{**bd,"lifecycle-state":"PROVISIONING"}]]+[[*base,{**bd,"lifecycle-state":"RUNNING"}]]*50)
+        usage=dict(cores=0,memory=0,micro=2,storage=100)  # cotas ainda sem refletir a Ampere criada
+        with patch.dict(os.environ,{"TENANCY":"teste","REGIAO":"sa-saopaulo-1"}), patch.object(p,"LONGA",True), patch.object(p,"PRAZO_MIN",20), patch.object(p,"oci",side_effect=self._cli), patch.object(p,"list_instances",side_effect=lambda c: next(estados)), patch.object(p,"network",return_value={"id":"sub"}), patch.object(p,"limits",return_value=(usage,{"AD1":dict(cores=2,memory=12,micro=0,storage=100)})) as lim, patch.object(p,"launch",side_effect=[{"id":"bd"},p.OCIError("InternalError","capacidade")]+[p.OCIError("InternalError","capacidade")]*20) as launch, patch.object(p.time,"sleep"), patch.object(p.time,"monotonic",side_effect=self._relogio(60)):
+            p.run()
+        nomes=[c.args[3] for c in launch.call_args_list]
+        self.assertEqual(nomes[0],"diztudo-bd")
+        self.assertEqual(nomes[1],"diztudo-processamento")
+        self.assertNotIn("diztudo-bd",nomes[1:])
 if __name__=="__main__": unittest.main()

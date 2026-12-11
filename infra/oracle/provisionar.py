@@ -22,6 +22,12 @@ LIMITS = {
     "storage": ("block-storage", "total-storage-gb"),
 }
 DEAD = {"TERMINATED"}
+TRANSIT = ("PROVISIONING", "STARTING", "TERMINATING", "CREATING_IMAGE")
+# Prazo interno da execução. Curto (8 min) por padrão; o workflow usa execução longa porque o
+# agendamento do GitHub não entrega a cadência de 15 minutos (PD0031, 11/12/2026).
+PRAZO_MIN = int(os.environ.get("PROVISIONAR_PRAZO_MIN", "8"))
+LONGA = PRAZO_MIN > 15
+ESPERA = 180
 
 class OCIError(Exception):
     def __init__(self, code, category):
@@ -35,6 +41,9 @@ def error_category(raw):
         return OCIError(code, "capacidade")
     if code in ("LimitExceeded", "QuotaExceeded"):
         return OCIError(code, "cota")
+    if code == "TooManyRequests":
+        # HTTP 429: a OCI recusou a requisição sem processá-la; não há criação ambígua.
+        return OCIError(code, "limite")
     return OCIError(code, "inconclusivo")
 
 def oci(*args):
@@ -73,6 +82,19 @@ def verify_shape(vm, shape):
         cfg = vm.get("shape-config") or {}
         if cfg.get("ocpus") != 1 or cfg.get("memory-in-gbs") != 6:
             raise RuntimeError("Ampere existente fora de 1 OCPU/6 GB; não redimensionar automaticamente.")
+
+def inventory_floor(vms):
+    """Uso mínimo deduzido do inventário, para não depender só da atualização das cotas."""
+    floor = {k: 0 for k in LIMITS}
+    for name, shape in TARGETS:
+        if vms.get(name):
+            floor["storage"] += BOOT
+            if shape == ARM:
+                floor["cores"] += 1
+                floor["memory"] += 6
+            else:
+                floor["micro"] += 1
+    return floor
 
 def limits(compartment, ads):
     usage = {k: 0 for k in LIMITS}
@@ -148,46 +170,62 @@ def run():
     ads = [r["name"] for r in oci("iam","availability-domain","list","-c",c)]
     if not ads:
         raise RuntimeError("Nenhum domínio de disponibilidade.")
-    deadline = time.monotonic()+8*60
+    deadline = time.monotonic()+PRAZO_MIN*60
     while time.monotonic()<deadline:
-        vms = status(list_instances(c))
-        for name,shape in TARGETS:
-            vm=vms[name]
-            if vm: verify_shape(vm,shape)
-            print(name+": "+(vm["lifecycle-state"] if vm else "ausente"),flush=True)
-        if all(v and v["lifecycle-state"]=="RUNNING" for v in vms.values()):
-            print("Quatro máquinas RUNNING.")
-            with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("complete=true\n")
-            return
-        if any(v and v["lifecycle-state"] in ("PROVISIONING","STARTING","TERMINATING","CREATING_IMAGE") for v in vms.values()):
-            print("Instância em transição; aguardar próxima rodada para conferir uso real.")
-            return
-        sub=network(c)
-        allowed=[ad for ad in ads if not sub.get("availability-domain") or sub["availability-domain"]==ad]
-        # A1 sempre primeiro, AMD depois, inclusive quando as A1 falharem por capacidade.
-        for name,shape in TARGETS:
-            if time.monotonic()>=deadline: return
-            if status(list_instances(c))[name]: continue
-            usage,avail=limits(c,ads)
-            print("Uso confirmado (OCPU A1 / GB RAM A1 / Micro / GB disco): "+str([usage[k] for k in LIMITS]))
-            for ad in allowed:
-                if not fits(usage,avail[ad],shape): continue
-                print("Tentando "+name+" ("+shape+", 50 GB)")
-                try:
-                    vm=launch(c,ad,sub,name,shape)
-                except OCIError as e:
-                    print(name+": "+str(e))
-                    if e.category not in ("capacidade","cota"):
-                        raise  # resposta ambígua: não repetir criação na rodada
-                    continue
-                print(name+": criação aceita; confirmar inventário e cotas antes da próxima VM.")
-                # Uma criação por rodada evita que a latência de atualização das cotas cause excedentes.
+        try:
+            if cycle(c, ads, deadline):
                 return
-            else:
-                print(name+": sem capacidade ou margem gratuita verificável.")
-        remaining=deadline-time.monotonic()
-        if remaining<180: return
-        time.sleep(180)
+        except OCIError as e:
+            if e.category != "limite":
+                raise
+            print("Limite de requisições da OCI (429); nenhuma criação processada. Nova tentativa após espera.", flush=True)
+        if deadline-time.monotonic() < ESPERA: return
+        time.sleep(ESPERA)
+
+def cycle(c, ads, deadline):
+    """Uma rodada de verificação e, no máximo, uma criação. Retorna True para encerrar a execução."""
+    vms = status(list_instances(c))
+    for name,shape in TARGETS:
+        vm=vms[name]
+        if vm: verify_shape(vm,shape)
+        print(name+": "+(vm["lifecycle-state"] if vm else "ausente"),flush=True)
+    if all(v and v["lifecycle-state"]=="RUNNING" for v in vms.values()):
+        print("Quatro máquinas RUNNING.")
+        with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("complete=true\n")
+        return True
+    if any(v and v["lifecycle-state"] in TRANSIT for v in vms.values()):
+        print("Instância em transição; aguardar próxima rodada para conferir uso real.")
+        return not LONGA
+    sub=network(c)
+    allowed=[ad for ad in ads if not sub.get("availability-domain") or sub["availability-domain"]==ad]
+    # A1 sempre primeiro, AMD depois, inclusive quando as A1 falharem por capacidade.
+    for name,shape in TARGETS:
+        if time.monotonic()>=deadline: return True
+        current=status(list_instances(c))
+        if current[name]: continue
+        if any(v and v["lifecycle-state"] in TRANSIT for v in current.values()):
+            print("Instância em transição; nenhuma criação nesta rodada.")
+            return not LONGA
+        usage,avail=limits(c,ads)
+        floor=inventory_floor(current)
+        usage={k:max(usage[k],floor[k]) for k in usage}
+        print("Uso confirmado (OCPU A1 / GB RAM A1 / Micro / GB disco): "+str([usage[k] for k in LIMITS]))
+        for ad in allowed:
+            if not fits(usage,avail[ad],shape): continue
+            print("Tentando "+name+" ("+shape+", 50 GB)")
+            try:
+                vm=launch(c,ad,sub,name,shape)
+            except OCIError as e:
+                print(name+": "+str(e))
+                if e.category not in ("capacidade","cota"):
+                    raise  # 429 vira espera; resposta ambígua encerra a execução sem nova criação
+                continue
+            print(name+": criação aceita; confirmar inventário e cotas antes da próxima VM.")
+            # Uma criação por rodada; a próxima só depois de a VM sair da transição e o uso ser relido.
+            return not LONGA
+        else:
+            print(name+": sem capacidade ou margem gratuita verificável.")
+    return False
 
 if __name__=="__main__":
     try:
