@@ -178,11 +178,30 @@ for line in s.splitlines():
 PYLOG
 fi
 journalctl -k -b --no-pager -q 2>/dev/null | awk 'tolower($0) ~ /memory cgroup out of memory|oom-kill|killed process/{n++} END{print "kernel_oom_current_boot=" n+0}'
+
+# Reconciliar tarefa v3 sem relançar nem interromper processos.
+unit=diztudo-pg17-install-v3.service
+for prop in LoadState ActiveState SubState Result ExecMainStatus; do
+    value=$(systemctl show "$unit" -p "$prop" --value 2>/dev/null || true)
+    printf 'v3_%s=%s\n' "$prop" "$value"
+done
+awk '/^SwapFree:/{printf "swap_free_mib=%d\n",$2/1024}' /proc/meminfo
+if test -r /proc/pressure/memory; then
+    awk '/^full /{for(i=2;i<=NF;i++)if($i~/^avg10=/){sub(/^avg10=/,"",$i);print "memory_full_avg10=" $i}}' /proc/pressure/memory
+fi
+if test -f /var/lib/diztudo-pg17-install-v3/result.log; then
+    awk '/^PHASE=[a-z_]+$/{phase=$0} END{if(phase!="")print "v3_last_" phase}' /var/lib/diztudo-pg17-install-v3/result.log
+    if grep -Fxq INSTALL_CONFIRMED /var/lib/diztudo-pg17-install-v3/result.log; then echo v3_install_confirmed=1; else echo v3_install_confirmed=0; fi
+else echo v3_result_log_absent=1; fi
+if timeout 10 rpm -qa >/dev/null 2>&1; then echo rpm_read_ok=1; else echo rpm_read_ok=0; fi
+if systemctl is-active --quiet postgresql-17 && test -x /usr/pgsql-17/bin/psql; then
+    timeout 10 runuser -u postgres -- /usr/pgsql-17/bin/psql -X -w -At -d postgres -c "select 'server_version='||current_setting('server_version');" 2>/dev/null || true
+fi
 echo RECOVERY_END
 '''
         result = subprocess.run(cmd, input=script, capture_output=True, text=True, timeout=90)
         for line in result.stdout.splitlines():
-            if re.fullmatch(r"RECOVERY_(BEGIN|END)|[a-z0-9_-]+=[0-9]+|(?:ActiveState|SubState|Result)=[a-z-]+|ExecMainStatus=[0-9]+|error_token=[a-zA-Z0-9_.-]+", line):
+            if re.fullmatch(r"RECOVERY_(BEGIN|END)|[a-z0-9_-]+=[0-9]+|(?:ActiveState|SubState|Result)=[a-z-]+|ExecMainStatus=[0-9]+|error_token=[a-zA-Z0-9_.-]+|v3_(?:LoadState|ActiveState|SubState|Result)=[a-z-]+|v3_ExecMainStatus=[0-9]+|v3_last_PHASE=[a-z_]+|(?:memory_full_avg10|server_version)=[0-9.]+", line):
                 print(line, flush=True)
         require(result.returncode == 0 and "RECOVERY_END" in result.stdout.splitlines(),
                 "Diagnostico de recuperacao nao confirmado; codigo SSH=" + str(result.returncode))
