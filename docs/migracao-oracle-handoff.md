@@ -47,14 +47,22 @@ Decisão do usuário em 10/12/2026: duas Ampere A1 prioritárias, duas AMD Micro
 |---|---|---:|---:|---:|
 | diztudo-bd | VM.Standard.A1.Flex | 1 | 6 GB | 50 GB |
 | diztudo-processamento | VM.Standard.A1.Flex | 1 | 6 GB | 50 GB |
-| diztudo-micro-1 (adoção de Systems) | VM.Standard.E2.1.Micro | 1/8 | 1 GB | 47 GB |
+| diztudo-micro-1 (antiga Systems) | VM.Standard.E2.1.Micro | 1/8 | 1 GB | 50 GB |
 | diztudo-micro-2 | VM.Standard.E2.1.Micro | 1/8 | 1 GB | 50 GB |
 
 Limite Always Free: 2 OCPU/12 GB Ampere, duas Micro e 200 GB de volumes em conjunto. Referência: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm.
 
 Workflow existente oracle-criar-maquina.yml, agendamento a cada 15 minutos, rodadas curtas com novas tentativas em intervalos de 3 minutos quando possível. Sem corte em 16/12. Script infra/oracle/provisionar.py verifica região principal, existência e cotas antes de cada criação; tenta A1 antes das AMD; uma criação aceita por rodada para permitir atualização de uso. Só desabilita após as quatro RUNNING. Não remover nem redimensionar existentes; se cotas/uso não forem verificáveis, parar a rodada com aviso. Sem mudança da modalidade da conta, sem autorização de gasto.
 
-Em 11/12, inventário identificou duas AMD operacionais (Systems e diztudo-micro-2), 97 GB de volumes contabilizados e 0 OCPU Ampere. O usuário autorizou adequar Systems à arquitetura: renomeação pontual para diztudo-micro-1, preservando o disco de 47 GB (total projetado 197 GB), dados e serviços. Função planejada: coleta de documentos; verificar serviços existentes e acesso SSH antes de instalar ou migrar tarefas. A confirmação operacional da renomeação deve ser registrada no PD0031. O provisionador existente reconhece o novo nome e não precisa criar terceira AMD.
+Em 11/12, inventário identificou duas AMD operacionais. Systems foi renomeada para diztudo-micro-1 (execução 48709775740, CT0259); o volume de inicialização foi ampliado de 47 para 50 GB após backup completo AVAILABLE (execução 48710107219, CT0260). A VM permaneceu RUNNING; a expansão da partição/sistema de arquivos interno ainda precisa ser verificada por SSH. Ambas as AMD têm 50 GB de volume, total atual 100 GB e projetado 200 GB com as duas A1. O provisionador reconhece os nomes atuais e deve continuar tentando as duas Ampere, sem criar uma terceira AMD.
+
+### Arquitetura provisória aprovada em 11/12/2026
+
+Enquanto as Ampere não estiverem disponíveis, a diztudo-micro-2 será o servidor provisório PostgreSQL 17 para as sete bases e a diztudo-micro-1 será responsável por coleta e processamento dos dados (extração, filas e tarefas auxiliares). Não aguardar as Ampere para preparar a infraestrutura provisória. Não confundir a definição de funções com serviços já implantados. Preservar os serviços e dados existentes na antiga Systems; inventariar o sistema interno e confirmar o acesso SSH antes de instalar componentes. A classificação geral continua pausada até autorização específica.
+
+A micro-2 deve ser dedicada ao banco, com configuração conservadora para 1 GB de RAM: proposta inicial de shared_buffers=128 MB, work_mem=1 MB, maintenance_work_mem=32 MB, max_connections=15, swap de 2 GB se necessária e espaço disponível. Calibrar com medições de memória, conexões e latência; restaurações e manutenção pesadas em série. Na micro-1, limitar coleta/processamento a um trabalhador por vez inicialmente, sem OCR ou extração paralela intensiva até testes de recursos. Esses parâmetros são propostas para homologação da F1, não configurações aplicadas.
+
+As fases F1 a F5 passam a admitir a micro-2 como destino inicial, mantendo os portões de aprovação de cada fase, a validação por base, a reversão e a preservação do Neon. Quando as A1 forem provisionadas e homologadas, transferir o PostgreSQL da micro-2 para diztudo-bd e as tarefas pesadas da micro-1 para diztudo-processamento, mediante ensaio, cópia final, validação e corte aprovado. Manter as AMD como infraestrutura complementar, sem descartar ou apagar recursos. Após o corte, atualizar conexões e responsabilidades somente com aprovação. A micro-2 poderá ser destinada a coleta auxiliar/monitoramento após a migração; a micro-1 continuará a coleta.
 
 Situação anterior: indisponibilidade de capacidade, 4 OCPU rejeitadas por cota. Execução antiga 48679541086. Conferir o novo Actions e registrar o resultado real no contexto PD0031. O arquivo de chave SSH pública e o segredo OCI existentes continuam os mesmos. Não expor credenciais. Próximas fases exigem os portões de aprovação da seção 5.
 
@@ -72,13 +80,15 @@ Situação anterior: indisponibilidade de capacidade, 4 OCPU rejeitadas por cota
   - porta 5432 aberta só para o IP de saída do cPanel (está em `diag_portas.ip_saida`), na *Security List* da OCI e no *firewall* da VM;
   - `hostssl` no `pg_hba.conf`. Um certificado autoassinado basta para `sslmode=require`; Let's Encrypt em `db.kovags.com` permite `verify-full`.
 - **SSH:** só por chave. Para operar sem SSH de fora, a recomendação é um *runner* autohospedado do GitHub Actions na VM, só com conexões de saída e com *workflows* `runs-on: self-hosted` disparados por push em `main` (nunca por *pull request*). O repositório é público, então isso precisa do "sim" do Diego; o ideal é torná-lo privado antes (decisão pendente).
-- **Se só as Micro saírem (1 GB de RAM):** `shared_buffers` de 256 MB, `work_mem` de 4 MB, `max_connections` de 40 e swap de 2 GB. Quando a A1 sair, muda-se de máquina com o mesmo procedimento da fase 3.
+- **Destino provisório:** micro-2 dedicada ao PostgreSQL e micro-1 dedicada à coleta e ao processamento, conforme seção 3. Os parâmetros conservadores propostos para 1 GB de RAM devem ser validados na F1; a configuração definitiva da A1 será dimensionada após testes. A migração posterior da micro-2 para a A1 seguirá ensaio (F3), corte aprovado (F4) e estabilização (F5).
 
 ## 5. Plano por fases
 
 Cada fase termina num portão, com o "sim" do Diego no chat.
 
-### F1 – Preparar a VM (configuração persistente: precisa de aprovação)
+### F1 – Preparar as VMs (configuração persistente: precisa de aprovação)
+
+Destino inicial: diztudo-micro-2 para o banco. Antes de executar, confirmar acesso SSH autorizado e inventariar o ambiente. Preparar a micro-1 em etapa própria para coleta/processamento, sem comprometer serviços preexistentes nem retomar a classificação pausada.
 
 1. Instalar o PostgreSQL 17 e configurar TLS, `pg_hba`, *firewall*, papéis e os *databases* vazios.
 2. Configurar o backup:
@@ -165,4 +175,4 @@ Depois de 30 dias, e só com pedido explícito do Diego.
 1. Manter a conta gratuita; qualquer conversão para *Pay As You Go* depende de decisão posterior explícita.
 2. Informar onde está a chave privada SSH de `infra/oracle/diztudo-bd.pub`.
 3. Decidir se o repositório vira privado antes do *runner* autohospedado.
-4. Aprovar a F1 quando a VM existir.
+4. Aprovar a execução da F1 na micro-2 e a preparação da micro-1 após a conferência de acesso e serviços existentes. A decisão arquitetural provisória está aprovada; instalação e cortes ainda não foram realizados.
