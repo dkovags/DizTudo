@@ -85,6 +85,21 @@ deployment:
       "$php_cli" bin/diag-oracle-micro2.php "$cred" "$base.json" >> "$base.log" 2>&1;
       /bin/rm -f "$cred";
       /bin/mkdir -p "$base-concluido"'
+    # F2 do PD0031 (autorizada pelo Diego): troca db.driver de neon_http para pdo no config.php, ainda no Neon (mesmas URLs),
+    # com cópia config.php.antes-pdo. Antes confere as conexões; depois faz testes de fumaça (CLI e API web) e, se falharem,
+    # volta sozinho. Uma tentativa só. Resultado no log privado e em diztudo.backup_execucoes (tarefa troca_driver).
+    - >-
+      /bin/sh -c '
+      cd /home/kovagsco/public_html/api/diztudo || exit 1;
+      php_cli=$(command -v php) || exit 1;
+      umask 077;
+      base=/home/kovagsco/troca-driver-pdo;
+      if [ -d "$base-concluido" ]; then exit 0; fi;
+      /bin/mkdir -p "$base-concluido";
+      { echo "--- $(date "+%F %T")";
+      "$php_cli" bin/trocar-driver.php /home/kovagsco/public_html/api/diztudo/config/config.php;
+      echo "Código de saída: $?";
+      } >> "$base.log" 2>&1'
     # Piloto autorizado do caderno 74687 (PD0021). Roda a cada deploy até dar certo, no máximo 5 tentativas no total;
     # cada tentativa acrescenta ao log privado a resposta detalhada da IA (HTTP, cota estourada, espera pedida).
     # Depois do sucesso, o marcador "concluido" impede repetição. Retirar esta etapa quando o piloto for conferido.
