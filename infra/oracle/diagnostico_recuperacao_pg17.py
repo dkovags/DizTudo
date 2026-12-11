@@ -1,10 +1,12 @@
-"""PD0031: executar somente o instalador versionado na micro-2, com chave do host fixada."""
+"""PD0031: diagnostico de recuperacao somente leitura, com chave SSH fixada."""
 import ipaddress
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import socket
+import time
 import tempfile
 
 import oci
@@ -67,18 +69,45 @@ def main():
     expected_fp = "SHA256:jQJUpNwxCy0HiZ5Robf8u9z1fkZCcpFrCqYlmX1E9bM"
     with tempfile.TemporaryDirectory() as tmp:
         known = Path(tmp) / "known_hosts"
-        scan = subprocess.run(["ssh-keyscan", "-T", "10", "-t", "ed25519,ecdsa,rsa", str(ip)],
-                              capture_output=True, text=True, timeout=45)
         matches = []
-        for line in scan.stdout.splitlines():
-            if len(line.split()) != 3 or line.split()[0] != str(ip):
-                continue
-            known.write_text(line + "\n")
-            fp = subprocess.run(["ssh-keygen", "-lf", str(known)], capture_output=True,
-                                text=True, timeout=10)
-            if expected_fp in fp.stdout.split():
-                matches.append(line)
-        require(len(matches) == 1, "Chave do servidor nao corresponde ao diagnostico aprovado.")
+        for attempt in range(1, 4):
+            print("probe_attempt=" + str(attempt), flush=True)
+            try:
+                with socket.create_connection((str(ip), 22), timeout=8) as conn:
+                    print("tcp22_connected=1", flush=True)
+                    conn.settimeout(8)
+                    try:
+                        banner = conn.recv(256)
+                        print("ssh_banner=" + str(int(banner.startswith(b"SSH-"))), flush=True)
+                    except socket.timeout:
+                        print("ssh_banner_timeout=1", flush=True)
+            except OSError as exc:
+                print("tcp22_connected=0; reason=" + type(exc).__name__, flush=True)
+            scan = subprocess.run(["ssh-keyscan", "-T", "12", "-t", "ed25519,ecdsa,rsa", str(ip)],
+                                  capture_output=True, text=True, timeout=45)
+            seen = set()
+            for line in scan.stdout.splitlines():
+                parts = line.split()
+                if len(parts) != 3 or parts[0] != str(ip):
+                    continue
+                known.write_text(line + "\n")
+                fp = subprocess.run(["ssh-keygen", "-lf", str(known)], capture_output=True,
+                                    text=True, timeout=10)
+                if fp.returncode != 0:
+                    continue
+                digest = re.search(r"SHA256:[A-Za-z0-9+/=]+", fp.stdout)
+                if not digest:
+                    continue
+                seen.add(digest.group())
+                if digest.group() == expected_fp and line not in matches:
+                    matches.append(line)
+            print("host_keys_received=" + str(len(seen)), flush=True)
+            print("host_key_expected_seen=" + str(int(bool(matches))), flush=True)
+            if seen:
+                break
+            if attempt < 3:
+                time.sleep(5)
+        require(len(matches) == 1, "Chave esperada ausente: sem resposta SSH ou identidade divergente.")
         known.write_text(matches[0] + "\n")
         print("ssh_host_key_pinned=1", flush=True)
         cmd = ["ssh", "-F", "/dev/null", "-i", key, "-o", "IdentitiesOnly=yes",
