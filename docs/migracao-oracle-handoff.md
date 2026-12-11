@@ -4,7 +4,7 @@ De Claude para Codex, 10/12/2026. Leia antes o `AGENTS.md`, cujas regras de apro
 
 ## 1. Objetivo
 
-Tirar as bases do DizTudo do Neon gratuito, onde cada branch tem limite de 1 GB e a central já está em 791 MB, e levá-las para um PostgreSQL 17 próprio numa VM *Always Free* da Oracle (região sa-saopaulo-1). Requisitos: custo zero, sem perda de dados e com caminho de volta em cada etapa.
+Tirar as bases do DizTudo do Neon gratuito, onde cada branch tem limite de 1 GB e a central já está em 791 MB, e levá-las para um PostgreSQL 17 próprio em duas VMs Ampere *Always Free* da Oracle (região sa-saopaulo-1). Requisitos: custo zero, sem perda de dados e com caminho de volta em cada etapa.
 
 **Entram:**
 
@@ -39,19 +39,22 @@ O total é de cerca de 1,9 GB, todas em PostgreSQL 17. As seis bases de questõe
 
 O *driver* vale para tudo: `App::conectar` e `BasesQuestoes::doConfig` leem o mesmo `db.driver`. Com `pdo`, o `PdoDatabase` conecta tanto no Neon quanto em qualquer outro PostgreSQL, porque só acrescenta `options=endpoint` quando o *host* termina em `.neon.tech`. Por isso dá para trocar o *driver* antes de trocar os *hosts*.
 
-## 3. Situação da VM na Oracle (bloqueio atual)
+## 3. Provisionamento das VMs (PD0031)
 
-- **Workflow:** `.github/workflows/oracle-criar-maquina.yml`, agendado de 15 em 15 minutos até 16/12/2026. Cada rodada tenta por até 5h40.
-- **O que ele cria:**
-  - a rede (VCN, sub-rede pública e *internet gateway*), se ainda não existir;
-  - as Micro `diztudo-micro-1` e `-2` (VM.Standard.E2.1.Micro, 50 GB de disco cada);
-  - a A1 `diztudo-bd` (Ampere; tenta 2 OCPU e 12 GB, depois 1 e 6, depois 4 e 24, com 100 GB de disco).
-- **Credenciais:** segredo `OCI_PRIVATE_KEY` (chave de API). A chave SSH pública está em `infra/oracle/diztudo-bd.pub`. A chave privada correspondente não está no repositório; confirme com o Diego onde está antes de depender de SSH.
-- **Resultado em 10/12:** nenhuma VM foi criada.
-  - A A1 e as Micro retornaram "Out of host capacity".
-  - A configuração de 4 OCPU retornou LimitExceeded.
-  - A rodada 48485674757 terminou cancelada por tempo. Confira se ainda há rodadas agendadas.
-- **O que mais ajuda:** o Diego converter a conta para *Pay As You Go*. Ela continua gratuita dentro dos limites do *Always Free*, tem prioridade de capacidade e elimina o risco de a Oracle recuperar instâncias ociosas. Só ele pode fazer isso, porque envolve cartão. Sugira também um alerta de orçamento de US$ 1.
+Decisão do usuário em 10/12/2026: duas Ampere A1 prioritárias, duas AMD Micro provisórias e complementares, até quatro simultâneas.
+
+| Nome | Shape | OCPU | RAM | Disco |
+|---|---|---:|---:|---:|
+| diztudo-bd | VM.Standard.A1.Flex | 1 | 6 GB | 50 GB |
+| diztudo-processamento | VM.Standard.A1.Flex | 1 | 6 GB | 50 GB |
+| diztudo-micro-1 | VM.Standard.E2.1.Micro | 1/8 | 1 GB | 50 GB |
+| diztudo-micro-2 | VM.Standard.E2.1.Micro | 1/8 | 1 GB | 50 GB |
+
+Limite Always Free: 2 OCPU/12 GB Ampere, duas Micro e 200 GB de volumes em conjunto. Referência: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm.
+
+Workflow existente oracle-criar-maquina.yml, agendamento a cada 15 minutos, rodadas curtas com novas tentativas em intervalos de 3 minutos quando possível. Sem corte em 16/12. Script infra/oracle/provisionar.py verifica região principal, existência e cotas antes de cada criação; tenta A1 antes das AMD; uma criação aceita por rodada para permitir atualização de uso. Só desabilita após as quatro RUNNING. Não remover nem redimensionar existentes; se cotas/uso não forem verificáveis, parar a rodada com aviso. Sem mudança da modalidade da conta, sem autorização de gasto.
+
+Situação anterior: indisponibilidade de capacidade, 4 OCPU rejeitadas por cota. Execução antiga 48679541086. Conferir o novo Actions e registrar o resultado real no contexto PD0031. O arquivo de chave SSH pública e o segredo OCI existentes continuam os mesmos. Não expor credenciais. Próximas fases exigem os portões de aprovação da seção 5.
 
 ## 4. Arquitetura de destino
 
@@ -157,7 +160,7 @@ Depois de 30 dias, e só com pedido explícito do Diego.
 
 ## 8. Pendências do Diego
 
-1. Converter a conta da Oracle para *Pay As You Go*, o que mais ajuda a destravar a VM.
+1. Manter a conta gratuita; qualquer conversão para *Pay As You Go* depende de decisão posterior explícita.
 2. Informar onde está a chave privada SSH de `infra/oracle/diztudo-bd.pub`.
 3. Decidir se o repositório vira privado antes do *runner* autohospedado.
 4. Aprovar a F1 quando a VM existir.
