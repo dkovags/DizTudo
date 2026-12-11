@@ -1,6 +1,6 @@
 // DizTudo 2.0: painel alimentado pelo estado real e pelas regras do planejador.
 import { $, esc, pct } from './util.js';
-import { gerarPlano, horasDoDia } from '../dominio/plano.js';
+import { gerarPlano, horasDoDia } from '../dominio/plano.js?v=26';
 import { hoje, ds, somarDias } from '../dominio/datas.js';
 import { listarLacunas, dominioMedido } from '../dominio/proficiencia.js';
 const NOMES={inicio:'Visão geral',radar:'Radar DizTudo',edital:'Meus concursos',plano:'Plano DizTudo',questoes:'Questões',lacunas:'Revisão e lacunas',desempenho:'Desempenho',acervo:'Acervo',provas:'Provas reais',perfil:'Meu perfil',admin:'Administração',disciplina:'Disciplina'};

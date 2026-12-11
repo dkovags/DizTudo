@@ -3,7 +3,7 @@ import { $, esc, pct, cor, linkSeguro } from './util.js';
 import { listarLacunas, dominioMedido, erroMaisComum } from '../dominio/proficiencia.js';
 import { ERROS } from '../dominio/bancas.js';
 import { proxAula } from '../dominio/material.js';
-import { gerarPlano, TIPOS } from '../dominio/plano.js';
+import { gerarPlano, TIPOS } from '../dominio/plano.js?v=26';
 import { hoje } from '../dominio/datas.js';
 
 export function montar(ctx){

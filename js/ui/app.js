@@ -1,23 +1,23 @@
 // Aplicação: junta estado, repositório, IA e as telas.
 import { $ } from './util.js';
-import { normalizarEstado } from '../dados/estado.js';
+import { normalizarEstado } from '../dados/estado.js?v=26';
 import { listarTopicos } from '../dominio/prioridade.js';
 import { incidencia } from '../dominio/provas.js';
 import { BANCAS } from '../dominio/bancas.js';
 import { isoParaBR, hoje } from '../dominio/datas.js';
-import { liberarFuturo } from '../dominio/plano.js';
+import { liberarFuturo } from '../dominio/plano.js?v=26';
 import * as linha from './linha.js?v=22';
 import * as edital from './edital.js?v=14';
 import * as perfil from './perfil.js?v=15';
-import * as plano from './plano.js?v=25';
+import * as plano from './plano.js?v=26';
 import * as questoes from './questoes.js?v=12';
 import * as lacunas from './lacunas.js?v=15';
 import * as provas from './provas.js?v=8';
 
 import * as radar from './radar.js?v=8';
 
-import * as visual from './visual-v2.js?v=23';
-import * as disciplina from './disciplina.js?v=23';
+import * as visual from './visual-v2.js?v=26';
+import * as disciplina from './disciplina.js?v=26';
 const TELAS = { edital, perfil, plano, questoes, lacunas, provas, radar, disciplina,
   inicio: { montar: visual.montar, render: visual.inicio },
   desempenho: { montar() {}, render(ctx) { visual.desempenho(ctx); } },

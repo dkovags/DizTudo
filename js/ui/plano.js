@@ -1,12 +1,14 @@
 // Aba 3: plano até a prova, por semana, com semana fixa, atrasados e impressão.
 import { $, esc, pct, num, cor, DIAS, linkSeguro } from './util.js';
-import { gerarPlano, congelar, semana, minutos, listarAtrasados, redistribuirAtrasados, descartarAtrasados, ATRASO_MAX_FRACAO, TIPOS } from '../dominio/plano.js';
+import { gerarPlano, congelar, semana, minutos, listarAtrasados, redistribuirAtrasados, descartarAtrasados, ATRASO_MAX_FRACAO, TIPOS } from '../dominio/plano.js?v=26';
 import { FORMULAS } from '../dominio/prioridade.js';
 import { BANCAS } from '../dominio/bancas.js';
 import { hoje, isoParaBR, deISO, ds } from '../dominio/datas.js';
 import { copiarAgenda, moverAtividade, ordenarAtividade, trocarAtividades } from '../dominio/ajuste-plano.js?v=24';
-import { horasDoDia } from '../dominio/plano.js';
+import { horasDoDia } from '../dominio/plano.js?v=26';
 import { proxAula } from '../dominio/material.js';
+import { excluidosPlano, retirarConteudo, reincluirConteudo, retirarAtividade } from '../dominio/exclusoes-plano.js?v=26';
+import { nrm } from '../dominio/edital.js';
 
 let semIdx = 0;
 
@@ -35,7 +37,7 @@ function diaHTML(S, d) {
     + (d.previsao ? ' <span class="small mute" style="font-weight:400">previsão</span>' : '');
   const aviso = d.prova ? '<p class="no">Dia da prova</p>'
     : d.vespera ? '<p class="small mute">Véspera · revisão leve</p>' : '';
-  const corpo = d.blocos.length ? d.blocos.map((b, j) => blocoHTML(S, d, b, j)).join('') : (d.prova ? '' : '<p class="small mute">Sem horas disponíveis.</p>');
+  const corpo = d.blocos.length ? d.blocos.map((b, j) => blocoHTML(S, d, b, j)).join('') : (d.prova ? '' : '<p class="small mute">Sem atividades previstas.</p>');
   return `<div data-plan-dia="${esc(d.key)}" ${!d.previsao&&!d.prova&&!d.vespera&&S.agenda[d.key]?'data-plan-destino':''} class="day${d.vespera ? ' vespera' : ''}${d.previsao ? ' previsao' : ''}"><h3>${DIAS[d.dia.getDay()]} ${dm(d.dia)}${marcas}<small class="plan-day-hours">${num(d.blocos.reduce((a,b)=>a+b.dur,0)/60)}h</small></h3>${!d.prova&&!d.previsao&&S.agenda[d.key]?`<button class="plan-edit-day dt-link" type="button" data-ajustar-dia="${esc(d.key)}">Editar atividades</button>`:''}${aviso}${corpo}</div>`;
 }
 
@@ -111,7 +113,7 @@ function montarMovimento(ctx){
     const row=grip.closest('[data-plan-id]'), dia=row.closest('[data-plan-dia]').dataset.planDia, id=row.dataset.planId;
     const agenda=copiarAgenda(ctx.S,hoje()), b=agenda[dia]?.blocos.find(x=>x.id===id);
     if(!b||ctx.S.done[id])return;
-    selecao={dia,id};$('planMoverNome').textContent=(ctx.achar(b.top)?.t.nome||b.top)+' · '+b.dur+' min';
+    selecao={dia,id,top:b.top};$('planDomino').textContent='Já domino este conteúdo';$('planDomino').removeAttribute('data-confirmar');$('planRemoverBloco').textContent='Remover esta atividade';$('planRemoverBloco').removeAttribute('data-confirmar');$('planMoverNome').textContent=(ctx.achar(b.top)?.t.nome||b.top)+' · '+b.dur+' min';
     data.replaceChildren(new Option('Selecione o dia',''));
     for(const k of Object.keys(agenda)){if(k!==dia&&!(ctx.S.prova&&ds(new Date(deISO(k).getFullYear(),deISO(k).getMonth(),deISO(k).getDate()+1))===ctx.S.prova))data.add(new Option(isoParaBR(k),k));}
     atualizarTrocas();dlg.showModal();
@@ -120,6 +122,17 @@ function montarMovimento(ctx){
   $('planMoverFechar').addEventListener('click',()=>dlg.close());
   dlg.addEventListener('close',()=>{selecao=null;});
   $('planMoverSalvar').addEventListener('click',()=>{if(!selecao)return;const e=executar(selecao.dia,selecao.id,data.value,troca.value);if(e){erro.textContent=e;return;}dlg.close();});
+  $('planRemoverBloco').addEventListener('click',()=>{
+    if(!selecao)return;
+    const b=$('planRemoverBloco');if(!b.dataset.confirmar){b.dataset.confirmar='1';b.textContent='Confirmar remoção';erro.textContent='Somente esta atividade será retirada. O conteúdo continua no plano.';return;}
+    if(!retirarAtividade(ctx.S,selecao.dia,selecao.id,hoje())){erro.textContent='Esta atividade não pode ser removida.';return;}
+    dlg.close();render(ctx);ctx.salvar();aviso('Atividade removida.');
+  });
+  $('planDomino').addEventListener('click',()=>{
+    if(!selecao)return;
+    const b=$('planDomino');if(!b.dataset.confirmar){b.dataset.confirmar='1';b.textContent='Confirmar retirada do conteúdo';erro.textContent='Retira este conteúdo do plano, inclusive revisões. O edital e o desempenho são preservados.';return;}
+    retirarConteudo(ctx.S,selecao.top,hoje());dlg.close();render(ctx);ctx.salvar();aviso('Conteúdo retirado. Você pode reincluí-lo em Ajustar plano.');
+  });
   semanaEl.addEventListener('click',e=>{const grip=e.target.closest('[data-plan-grip]');if(!grip)return;if(performance.now()<suprimirClique){e.preventDefault();return;}abrir(grip);});
   function limparAlvo(){if(alvo)alvo.classList.remove('plan-drop-target');alvo=null;}
   function detectar(){
@@ -172,8 +185,27 @@ function montarMovimento(ctx){
   document.addEventListener('pointercancel',e=>{if(gesto?.pointer===e.pointerId)terminar();});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&gesto)terminar();});
 }
+function renderConteudos(ctx){
+  const tops=ctx.topicos(), ids=excluidosPlano(ctx.S), select=$('planConteudoDisc'), ant=select.value;
+  const nomes=[...new Set(tops.map(t=>t.d.nome))];
+  if(JSON.stringify([...select.options].slice(1).map(o=>o.value))!==JSON.stringify(nomes)){
+    select.replaceChildren(new Option('Todas',''),...nomes.map(n=>new Option(n,n)));select.value=nomes.includes(ant)?ant:'';
+  }
+  const busca=nrm($('planConteudoBusca').value).trim(), so=$('planSoRetirados').checked;
+  const lista=tops.filter(t=>(!select.value||t.d.nome===select.value)&&(!so||ids.has(t.id))&&nrm(t.d.nome+' '+t.t.nome).includes(busca));
+  $('planConteudosTitulo').textContent='Conteúdos do plano'+(ids.size?' ('+tops.filter(t=>ids.has(t.id)).length+' retirados)':'');
+  $('planConteudoLista').innerHTML=lista.map(t=>'<div class="plan-conteudo-item"><span><b>'+esc(t.t.nome)+'</b><small>'+esc(t.d.nome)+'</small></span><button type="button" class="btn alt" data-plan-conteudo="'+esc(t.id)+'" data-retirado="'+(ids.has(t.id)?'1':'0')+'">'+(ids.has(t.id)?'Reincluir':'Retirar')+'</button></div>').join('')||'<p class="small mute">Nenhum conteúdo encontrado.</p>';
+}
 export function montar(ctx) {
   montarMovimento(ctx);
+  for(const [id,event] of [['planConteudoDisc','change'],['planConteudoBusca','input'],['planSoRetirados','change']])$(id).addEventListener(event,()=>renderConteudos(ctx));
+  $('planConteudoLista').addEventListener('click',e=>{
+    const b=e.target.closest('[data-plan-conteudo]');if(!b)return;
+    const id=b.dataset.planConteudo;if(!ctx.achar(id))return;
+    if(!b.dataset.confirmar){b.dataset.confirmar='1';b.textContent='Confirmar';$('planConteudoMsg').textContent=b.dataset.retirado==='1'?'Reincluir e recalcular as atividades pendentes?':'Retirar do plano, preservando edital e desempenho?';return;}
+    if(b.dataset.retirado==='1'){reincluirConteudo(ctx.S,id);ctx.replanejar();}else retirarConteudo(ctx.S,id,hoje());
+    render(ctx);ctx.salvar();$('planConteudoMsg').textContent=b.dataset.retirado==='1'?'Conteúdo reincluído.':'Conteúdo retirado.';
+  });
   const cfg=$('planConfig'), data=$('planData'), horas=$('planHoras'), dlg=$('planDiaDialog');
   function ajustarData(){horas.value=data.value?horasDoDia(ctx.S,deISO(data.value)).h:'';}
   $('planAjustar').addEventListener('click',()=>{cfg.open=!cfg.open;if(cfg.open){data.min=ds(hoje());data.value=ds(hoje());ajustarData();}});
@@ -262,5 +294,6 @@ export function render(ctx) {
   $('semProx').disabled = semIdx >= P.semanas - 1;
   $('semNota').textContent = S.prova ? '' : 'Sem data da prova · plano de 4 semanas.';
   $('semana').innerHTML = vis.map(d => diaHTML(S, d)).join('');
+  renderConteudos(ctx);
   $('prioBody').innerHTML = [...P.tops].sort((a, b) => b.prio - a.prio).map(t => `<tr><td>${esc(t.t.nome)}${t.inc > 1.2 ? ' <span class="small mute">alta incidência</span>' : ''}</td><td><span class="dot" style="background:${cor(t.i)}"></span>${esc(t.d.nome)}</td><td class="n">${pct(t.p)}</td><td class="n">${t.prio.toFixed(2)}</td></tr>`).join('');
 }

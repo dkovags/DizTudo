@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, integracao/mapa-mobile-compacto, integracao/cabecalho-simples, integracao/painel-mapa-compacto, integracao/mapa-estacoes-proximas, integracao/titulos-unicos, integracao/plano-ajustavel, integracao/plano-arrastar, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, integracao/mapa-mobile-compacto, integracao/cabecalho-simples, integracao/painel-mapa-compacto, integracao/mapa-estacoes-proximas, integracao/titulos-unicos, integracao/plano-ajustavel, integracao/plano-arrastar, integracao/plano-conteudos-dominados, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -16,6 +16,8 @@ jobs:
           node --input-type=module --check < js/ui/app.js
           node --input-type=module --check < js/ui/plano.js
           node --input-type=module --check < js/dominio/ajuste-plano.js
+          node --input-type=module --check < js/dominio/plano.js
+          node --input-type=module --check < js/dominio/exclusoes-plano.js
           node --input-type=module --check < js/ui/edital.js
           node --input-type=module --check < js/ui/acervo.js
           node --input-type=module --check < js/ui/visual-v2.js
@@ -37,9 +39,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=25"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=25"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=26"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=26"></script><script type="module">
           import { desenhar, linhasRotulo } from './js/ui/linha.js?v=22';
-          import { partesConcurso } from './js/ui/visual-v2.js?v=23';
+          import { partesConcurso } from './js/ui/visual-v2.js?v=26';
           import { indicesPorFormato } from './js/ui/questoes.js?v=12';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
@@ -186,8 +188,8 @@ jobs:
           s=s.replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
           Path('test-ui-local.html').write_text(s)
           t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-          t=t.replace('<script type="module" src="js/main.js?v=25"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=25';
+          t=t.replace('<script type="module" src="js/main.js?v=26"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=26';
           const el=id=>document.getElementById(id);
           const ctx=iniciarApp({repo:{salvar:()=>true,flush:async()=>{}},modo:'prototipo',dados:null,provas:[]});
           el('gate').hidden=true;
@@ -202,8 +204,8 @@ jobs:
           for papel in ('estudante','administrador'):
               admin='true' if papel=='administrador' else 'false'
               t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-              t=t.replace('<script type="module" src="js/main.js?v=25"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=25';
+              t=t.replace('<script type="module" src="js/main.js?v=26"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=26';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw Error(msg)};
           try{

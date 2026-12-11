@@ -5,6 +5,7 @@
 // não foram marcados como feitos viram "atrasados": o candidato escolhe redistribuí-los
 // (entram numa fila e ocupam até metade do tempo de cada dia) ou descartá-los.
 import { ds, deISO, somarDias, diasEntre } from './datas.js';
+import { excluidosPlano } from './exclusoes-plano.js?v=26';
 
 export const REVISOES = [1, 7, 30];          // dias após o estudo
 export const RETA_FINAL = 30;                // dias antes da prova
@@ -36,8 +37,9 @@ export function gerarPlano(S, tops, h0, opts = {}) {
   const falta = prova ? diasEntre(h0, prova) : null;
   const reta = falta != null && falta <= RETA_FINAL;
   const n = prova ? Math.max(1, Math.min(falta + 1, 400)) : 28;
+  const excluidos=excluidosPlano(S), ativos=tops.filter(t=>!excluidos.has(t.id));
   const porId = id => tops.find(t => t.id === id);
-  const fila = (opts.atrasados || []).filter(a => porId(a.top)).map(a => ({ ...a }));
+  const fila = (opts.atrasados || []).filter(a => porId(a.top)&&!excluidos.has(a.top)).map(a => ({ ...a }));
   const agenda = S.agenda || {};
   const hojeKey = ds(h0);
   const alloc = {};
@@ -58,7 +60,7 @@ export function gerarPlano(S, tops, h0, opts = {}) {
     const estudou = t => { (est[t.id] = est[t.id] || []); if (!est[t.id].includes(key)) est[t.id].push(key); };
     const add = (t, tipo, dur, extra = {}) => {
       let j = blocos.length, id;
-      do { id = `${key}|${t.id}|${j++}`; } while (blocos.some(b => b.id === id));
+      do { id = `${key}|${t.id}|${j++}`; } while (blocos.some(b => b.id === id)||(S.done||{})[id]);
       blocos.push({ id, t, tipo, dur, hora, ...extra });
       hora += dur; min -= dur;
       if (ehEstudo(tipo)) { alloc[t.id] = (alloc[t.id] || 0) + 1; estudou(t); }
@@ -71,7 +73,7 @@ export function gerarPlano(S, tops, h0, opts = {}) {
     if (fixo) {
       fixo.blocos.forEach(b => {
         const t = porId(b.top);
-        if (!t) return;
+        if (!t || excluidos.has(b.top)&&!(S.done||{})[b.id]) return;
         blocos.push({ ...b, t, hora });
         hora += b.dur; min -= b.dur;
         if (ehEstudo(b.tipo)) { alloc[t.id] = (alloc[t.id] || 0) + 1; estudou(t); }
@@ -84,8 +86,8 @@ export function gerarPlano(S, tops, h0, opts = {}) {
     // Véspera: só revisão leve dos tópicos de maior peso, já estudados.
     if (ateProva === 1) {
       min = Math.min(min, VESPERA_MAX_MIN - (Math.round(h * 60) - min));
-      const estudados = tops.filter(t => est[t.id] && est[t.id].length);
-      const base = (estudados.length ? estudados : tops).slice().sort((a, b) => (b.inc * b.d.q / b.d.top.length) - (a.inc * a.d.q / a.d.top.length));
+      const estudados = ativos.filter(t => est[t.id] && est[t.id].length);
+      const base = (estudados.length ? estudados : ativos).slice().sort((a, b) => (b.inc * b.d.q / b.d.top.length) - (a.inc * a.d.q / a.d.top.length));
       for (const t of base) {
         if (min < 30) break;
         add(t, TIPOS.vespera, 30);
@@ -100,7 +102,7 @@ export function gerarPlano(S, tops, h0, opts = {}) {
     const rev = [];
     Object.entries(est).forEach(([id, dts]) => dts.forEach(x => {
       const dd = diasEntre(deISO(x), dia);
-      if (REVISOES.includes(dd) && !rev.includes(id)) rev.push(id);
+      if (REVISOES.includes(dd) && !excluidos.has(id) && !rev.includes(id)) rev.push(id);
     }));
     const maxRev = Math.floor(min / (retaDia ? 2 : 3) / 30);
     rev.slice(0, maxRev).forEach(id => { const t = porId(id); if (t && min >= 30) add(t, TIPOS.revisao, 30); });
@@ -119,7 +121,7 @@ export function gerarPlano(S, tops, h0, opts = {}) {
     while (min >= 30) {
       const dur = min >= 60 ? 60 : 30;
       let best = null, bv = -1;
-      tops.forEach(t => { const v = t.prio / (1 + (alloc[t.id] || 0)); if (v > bv) { bv = v; best = t; } });
+      ativos.forEach(t => { const v = t.prio / (1 + (alloc[t.id] || 0)); if (v > bv) { bv = v; best = t; } });
       if (!best) break;
       add(best, retaDia || best.p >= 0.6 ? TIPOS.questoes : TIPOS.teoria, dur);
     }
@@ -161,26 +163,26 @@ export function congelar(S, plano, h0, janela = JANELA_FIXA) {
 // Mantém o que já foi feito hoje e devolve à fila os atrasados que estavam encaixados.
 export function liberarFuturo(S, h0) {
   const hk = ds(h0);
-  const devolver = [];
+  const devolver = [], excluidos=excluidosPlano(S);
   for (const k of Object.keys(S.agenda || {})) {
     if (k < hk) continue;
     const a = S.agenda[k];
-    const feito = b => k === hk && (S.done || {})[b.id];
-    a.blocos.forEach(b => { if (b.origem && !feito(b)) devolver.push({ id: b.origem, top: b.top, tipo: b.tipo, dur: b.dur, de: b.de }); });
+    const feito = b => (S.done || {})[b.id];
+    a.blocos.forEach(b => { if (b.origem && !feito(b) && !excluidos.has(b.top)) devolver.push({ id: b.origem, top: b.top, tipo: b.tipo, dur: b.dur, de: b.de }); });
     const feitos = a.blocos.filter(feito);
     if (feitos.length) S.agenda[k] = { parcial: true, blocos: feitos };
     else delete S.agenda[k];
   }
   const ids = new Set(devolver.map(f => f.id));
-  S.fila = [...devolver, ...(S.fila || []).filter(f => !ids.has(f.id))];
+  S.fila = [...devolver, ...(S.fila || []).filter(f => !ids.has(f.id)&&!excluidos.has(f.top))];
 }
 
 // Blocos de dias anteriores não feitos, ainda não redistribuídos nem descartados.
 export function listarAtrasados(S, tops, h0) {
   const hk = ds(h0);
-  const out = [];
+  const out = [], excluidos=excluidosPlano(S);
   Object.keys(S.agenda || {}).filter(k => k < hk).sort().forEach(k => S.agenda[k].blocos.forEach(b => {
-    if ((S.done || {})[b.id] || (S.remanejados || {})[b.id] || b.tipo === TIPOS.vespera) return;
+    if ((S.done || {})[b.id] || (S.remanejados || {})[b.id] || excluidos.has(b.top) || b.tipo === TIPOS.vespera) return;
     const t = tops.find(x => x.id === b.top);
     if (t) out.push({ ...b, t, data: k });
   }));
