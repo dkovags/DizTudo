@@ -2,6 +2,8 @@
 # A verificação de acesso aprovada pelo Diego no chat em 11/12/2026 ("Rodar") mostrou a chave SSH recusada e o plugin
 # Run Command já ligado na micro-1; este passo manda pelo agente o mesmo inventário fixo de leitura. Não instala nada,
 # não altera chaves, plugins, rede ou serviços da micro-1, nem o Neon ou o cPanel. Logs públicos: só campos saneados.
+# Segunda execução: a primeira (48876159209) foi recusada pela OCI (InvalidParameter) porque o roteiro passava do
+# limite de 4 KB do Run Command; agora vai compactado, em duas partes, e a saída volta compactada (limite de 1 KB).
 name: Oracle – inventário da micro-1 pelo agente
 on:
   push:
@@ -14,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   inventariar:
-    if: github.ref == 'refs/heads/main' && github.run_number == 1 && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main' && github.run_number == 2 && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
