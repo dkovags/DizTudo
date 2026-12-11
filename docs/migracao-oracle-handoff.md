@@ -176,3 +176,7 @@ Depois de 30 dias, e só com pedido explícito do Diego.
 2. Informar onde está a chave privada SSH de `infra/oracle/diztudo-bd.pub`.
 3. Decidir se o repositório vira privado antes do *runner* autohospedado.
 4. Aprovar a execução da F1 na micro-2 e a preparação da micro-1 após a conferência de acesso e serviços existentes. A decisão arquitetural provisória está aprovada; instalação e cortes ainda não foram realizados.
+
+## Acesso às VMs e instalação do PostgreSQL
+
+O diagnóstico F1 falhou por falta de acesso (Cloud Agent sem resposta, chave privada ausente). Siga `docs/migracao-oracle-acesso-instalacao.md` (caminhos A, B e C, e os cuidados da instalação).
