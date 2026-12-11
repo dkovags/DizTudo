@@ -74,7 +74,8 @@ echo DIAG_END
 
 SAFE = re.compile(r"DIAG_(BEGIN|END)|[a-z0-9_]+=[A-Za-z0-9_.:+~=-]{0,80}")
 
-def main():
+def executar(remote, safe, timeout=1500, depois=None):
+    """Conecta na micro-2 com a chave de host fixada e executa um script fixo, imprimindo só linhas seguras."""
     cfg = oci.config.from_file()
     require(cfg["region"] == "sa-saopaulo-1", "Regiao inesperada.")
     compartment = os.environ["TENANCY"]
@@ -119,12 +120,17 @@ def main():
                "-o", "GlobalKnownHostsFile=/dev/null", "-o", "ConnectTimeout=15", "-o", "ConnectionAttempts=1",
                "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "ServerAliveInterval=15",
                "-o", "ServerAliveCountMax=8", "-o", "LogLevel=ERROR", "-T", "opc@" + str(ip), "sudo -n bash -s"]
-        r = subprocess.run(cmd, input=REMOTE, capture_output=True, text=True, timeout=1500)
+        r = subprocess.run(cmd, input=remote, capture_output=True, text=True, timeout=timeout)
         lines = r.stdout.splitlines()
         for line in lines:
-            if SAFE.fullmatch(line):
+            if safe.fullmatch(line):
                 print(line, flush=True)
         require(r.returncode == 0 and "DIAG_END" in lines, "Diagnostico incompleto; codigo SSH=" + str(r.returncode))
+        extra = depois(cmd) if depois else None
+        return lines, extra
+
+def main():
+    executar(REMOTE, SAFE)
 
 if __name__ == "__main__":
     try:
