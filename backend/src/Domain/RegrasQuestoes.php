@@ -883,6 +883,20 @@ final class RegrasQuestoes
         return self::taxonomia()[3][$disciplina] ?? [];
     }
 
+    /**
+     * Regras de roteamento do roteiro de classificação (PD0021), enviadas em todo pedido de classificação.
+     * Ajustes vêm da revisão diária das classificações do Haiku pelo Opus, sempre aprovados pelo Diego.
+     */
+    public const REGRAS_CLASSIFICACAO = "Regras:\n"
+        . "- Classifique pelo que a questão cobra como um todo, não por uma palavra solta ou pelo tema de uma alternativa.\n"
+        . "- Assunto: escolha a folha mais defensável da lista; deixe \"\" só quando nenhuma folha servir.\n"
+        . "- Legislação: classifique pelo ramo jurídico do conteúdo (tributário, constitucional, administrativo, penal etc.); "
+        . "use leg só para norma exclusiva de um órgão (regimento, estatuto ou lei orgânica dele).\n"
+        . "- Redes de computadores em red; segurança da informação em sgi; gerenciamento de projetos em agr.\n"
+        . "- Matemática básica (operações, porcentagem, proporção, juros, problemas aritméticos) em mat; rlm só para lógica formal e raciocínio lógico.\n"
+        . "- Português, inglês e espanhol: pelo que o comando pede (gramática, interpretação de informação explícita, inferência).\n"
+        . "- Saúde: SUS, políticas e vigilância em sus; conteúdo clínico na disciplina da profissão.\n";
+
     /** Pedido à IA para um grupo de questões (já separadas). */
     public static function prompt(string $banca, array $questoes, array $provaveis = []): string
     {
@@ -907,6 +921,7 @@ final class RegrasQuestoes
         }
         return "Classifique cada questão de concurso público brasileiro (banca $banca) por disciplina e, quando houver lista, por assunto. "
             . "Use o contexto (comando ou título da seção) quando o texto da questão sozinho não bastar.\n"
+            . self::REGRAS_CLASSIFICACAO
             . "Códigos de disciplina: $disc.\nCódigos de assunto (só para estas disciplinas; nas demais use \"\"):$ass\n"
             . 'Responda SOMENTE com JSON válido, um objeto por questão, sem comentários: [{"n":1,"d":"por","a":"p01"}]' . "\n\nQuestões:\n"
             . implode("\n", $linhas);
