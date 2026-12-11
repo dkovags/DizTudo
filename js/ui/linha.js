@@ -75,11 +75,11 @@ export function desenhar(ctx) {
   }
   const margem=mobile?5:12, fim=offsets[n-1];
   const esquerda=Math.ceil(Math.max(mobile?20:R+12,...larguras.map((w,i)=>w*PROJ-offsets[i]+margem)));
-  const direita=Math.ceil(Math.max(mobile?20:R+12,...rotulos.map((ls,i)=>(ls.length-1)*entre*PROJ+TAM+margem-(fim-offsets[i])))));
+  const direita=mobile?Math.ceil(Math.max(20,...rotulos.map((ls,i)=>(ls.length-1)*entre*PROJ+TAM+margem-(fim-offsets[i])))):Math.ceil(Math.max(R+12,(linhas-1)*entre*PROJ+TAM+12));
   const natural=esquerda+direita+fim;
   const largura=Math.max(disponivel,natural);
   const sobra=largura-natural;
-  const x0=mobile||n===1?esquerda+sobra/2:esquerda;
+  const x0=mobile?esquerda+sobra/2:n>1?esquerda:Math.max(esquerda,Math.min(largura-direita,Math.floor(largura/2)));
   const passo=n>1&&!mobile?sobra/(n-1):0;
   const yNome=Y+R+(mobile?10:17);
   const altura=Math.ceil(yNome+Math.max(...rotulos.map((ls,i)=>(larguras[i]+(ls.length-1)*entre)*PROJ))+TAM+(mobile?6:10));
