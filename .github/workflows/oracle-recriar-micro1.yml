@@ -1,4 +1,4 @@
-# 2ª execução (11/12/2026): a 1ª apagou a micro-1 antiga, mas as Ampere iam na frente e o limite 429 encerrava cada rodada
+# 3ª execução (a 2ª parou nos testes, que herdavam o filtro) – 2ª tentativa real (11/12/2026): a 1ª apagou a micro-1 antiga, mas as Ampere iam na frente e o limite 429 encerrava cada rodada
 # antes de a micro-1 ser tentada (uma tentativa só, sem vaga). Agora o provisionador tenta só a micro-1, por até 110 min.
 # PD0031 – recria a diztudo-micro-1 do zero. Decisão do Diego no chat em 11/12/2026 ("Recrie a vm" e, depois de ver
 # as opções e o risco, "Recriar do zero"): a chave privada da antiga Systems não existe mais e o agente da Oracle não
@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   recriar:
-    if: github.ref == 'refs/heads/main' && github.run_number == 2 && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main' && github.run_number == 3 && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 130
     env:
@@ -37,7 +37,7 @@ jobs:
         timeout-minutes: 3
         run: |
           python3 -m py_compile infra/oracle/recriar_micro1.py
-          python3 -m unittest discover -s infra/oracle -p 'test_*.py'
+          env -u PROVISIONAR_ALVOS python3 -m unittest discover -s infra/oracle -p 'test_*.py'
       - name: Configurar a CLI e o SDK da Oracle
         env:
           CHAVE: ${{ secrets.OCI_PRIVATE_KEY }}
