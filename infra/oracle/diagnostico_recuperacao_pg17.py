@@ -138,11 +138,51 @@ if test -f "$log"; then
   done
 else echo install_log_exists=0; fi
 journalctl -k -b --no-pager -q 2>/dev/null | awk 'tolower($0) ~ /out of memory|oom-kill|killed process/{n++} END{print "kernel_oom_events=" n+0}'
+
+# Diagnóstico da segunda tentativa: somente leitura; nunca imprimir URLs ou logs brutos.
+unit=diztudo-pg17-install-v2.service
+systemctl show "$unit" -p ActiveState -p SubState -p Result -p ExecMainStatus
+for repo in ol9_baseos_latest ol9_appstream ol9_codeready_builder pgdg-common pgdg17; do
+  if grep -qFx "[$repo]" /etc/yum.repos.d/*.repo 2>/dev/null; then
+    printf 'repo_%s=1\n' "$repo"
+  else printf 'repo_%s=0\n' "$repo"; fi
+done
+if test -f "$log"; then
+  python3 - "$log" <<'PYLOG'
+import sys,re
+from pathlib import Path
+s=Path(sys.argv[1]).read_text(errors="replace")
+patterns={
+ "metadata":r"failed to download metadata|cannot download repomd|cannot prepare internal mirrorlist",
+ "unknown_repo":r"unknown repo|no matching repo",
+ "http_404":r"\b404\b",
+ "http_403":r"\b403\b",
+ "dns":r"could not resolve|curl error \(6\)",
+ "timeout":r"timed out|timeout|curl error \(28\)",
+ "dependency":r"nothing provides|conflicting requests|cannot install the best candidate",
+ "filtered":r"modular filtering|exclude filtering",
+ "gpg":r"gpg check failed|public key.*not installed|gpg signature",
+ "no_match":r"no match for argument|unable to find a match",
+ "transaction":r"transaction test error|rpm transaction failed",
+ "disk":r"no space left|more space needed",
+ "memory":r"out of memory|cannot allocate memory|killed",
+ "unsupported_release":r"unsupported|release version",
+}
+for k,p in patterns.items():
+ print("cause_"+k+"="+str(len(re.findall(p,s,re.I))))
+# Somente nomes de pacotes e repos conhecidos, sem conteúdo livre.
+for line in s.splitlines():
+ if re.search(r"nothing provides|conflicting requests|cannot install|failed to download metadata|unknown repo|no matching repo",line,re.I):
+  for token in re.findall(r"\b(?:pgdg17|pgdg-common|ol9_[a-z_]+|postgresql17(?:-[a-z0-9]+)?|libicu(?:[a-z0-9-]+)?|libzstd(?:[a-z0-9-]+)?|libxml2|libxslt|llvm-libs|libpq|openssl-libs|libicu[.]so[.][0-9]+|libldap[.]so[.][0-9]+)\b",line):
+   print("error_token="+token)
+PYLOG
+fi
+journalctl -k -b --no-pager -q 2>/dev/null | awk 'tolower($0) ~ /memory cgroup out of memory|oom-kill|killed process/{n++} END{print "kernel_oom_current_boot=" n+0}'
 echo RECOVERY_END
 '''
         result = subprocess.run(cmd, input=script, capture_output=True, text=True, timeout=90)
         for line in result.stdout.splitlines():
-            if re.fullmatch(r"RECOVERY_(BEGIN|END)|[a-z0-9_-]+=[0-9]+", line):
+            if re.fullmatch(r"RECOVERY_(BEGIN|END)|[a-z0-9_-]+=[0-9]+|(?:ActiveState|SubState|Result)=[a-z-]+|ExecMainStatus=[0-9]+|error_token=[a-zA-Z0-9_.-]+", line):
                 print(line, flush=True)
         require(result.returncode == 0 and "RECOVERY_END" in result.stdout.splitlines(),
                 "Diagnostico de recuperacao nao confirmado; codigo SSH=" + str(result.returncode))
