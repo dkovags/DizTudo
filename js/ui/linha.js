@@ -55,7 +55,7 @@ export function desenhar(ctx) {
   const disc = ctx.S.disc, n = disc.length;
   if (!n) { svg.replaceChildren(); fig.style.width = ''; fig.style.height = ''; return; }
   const mobile=window.matchMedia('(max-width: 780px)').matches;
-  const R=mobile?13:24, Y=mobile?24:34, PASSO=mobile?44:74;
+  const R=mobile?13:24, Y=mobile?24:34, PASSO=mobile?40:74;
   const anel=mobile?3.5:6, trilho=mobile?4:8, valorTam=mobile?10:14;
   const TAM=mobile?9:disponivel<500?10:11, entre=TAM+(mobile?1:3);
   const medida = document.createElement('canvas').getContext('2d');
@@ -65,14 +65,22 @@ export function desenhar(ctx) {
   const medir = s => Math.ceil((medida ? medida.measureText(s).width : s.length*TAM)*1.12);
   const larguras=rotulos.map(ls=>Math.max(...ls.map(medir)));
   const linhas=Math.max(...rotulos.map(ls=>ls.length));
-  const passoMin=Math.max(PASSO,Math.ceil((linhas*entre+TAM)*Math.SQRT2+(mobile?2:12)));
-  // As linhas paralelas à diagonal crescem para a direita e para baixo.
-  const margem=mobile?5:12;
-  const esquerda=Math.ceil(Math.max(mobile?22:R+12,...larguras.map((w,i)=>w*PROJ-i*passoMin+margem)));
-  const direita=Math.ceil(Math.max(mobile?22:R+12,(linhas-1)*entre*PROJ+TAM+margem));
-  const largura=Math.max(disponivel,esquerda+direita+(n-1)*passoMin);
-  const passo=n>1?(largura-esquerda-direita)/(n-1):0;
-  const x0=n>1?esquerda:Math.max(esquerda,Math.min(largura-direita,Math.floor(largura/2)));
+  // No celular, o espaço extra de um rótulo longo afeta somente a próxima estação.
+  // A projeção perpendicular à diagonal protege os textos de sobreposição.
+  const passoMin=Math.max(PASSO,Math.ceil((linhas*entre+TAM)*Math.SQRT2+12));
+  const offsets=[0];
+  for(let i=1;i<n;i++){
+    const gap=mobile?Math.max(PASSO,Math.ceil(((rotulos[i-1].length-1)*entre+TAM+3)*Math.SQRT2)):passoMin;
+    offsets.push(offsets[i-1]+gap);
+  }
+  const margem=mobile?5:12, fim=offsets[n-1];
+  const esquerda=Math.ceil(Math.max(mobile?20:R+12,...larguras.map((w,i)=>w*PROJ-offsets[i]+margem)));
+  const direita=Math.ceil(Math.max(mobile?20:R+12,...rotulos.map((ls,i)=>(ls.length-1)*entre*PROJ+TAM+margem-(fim-offsets[i])))));
+  const natural=esquerda+direita+fim;
+  const largura=Math.max(disponivel,natural);
+  const sobra=largura-natural;
+  const x0=mobile||n===1?esquerda+sobra/2:esquerda;
+  const passo=n>1&&!mobile?sobra/(n-1):0;
   const yNome=Y+R+(mobile?10:17);
   const altura=Math.ceil(yNome+Math.max(...rotulos.map((ls,i)=>(larguras[i]+(ls.length-1)*entre)*PROJ))+TAM+(mobile?6:10));
   fig.style.width = largura+'px';
@@ -80,14 +88,14 @@ export function desenhar(ctx) {
   svg.setAttribute('viewBox', '0 0 '+largura+' '+altura);
   svg.style.color = 'var(--ink)';
   const tops = ctx.topicos();
-  const x = i => x0+i*passo;
+  const x = i => x0+offsets[i]+i*passo;
   let s = '';
   for(let i=0;i<n-1;i++) s += '<line x1="'+x(i)+'" y1="'+Y+'" x2="'+x(i+1)+'" y2="'+Y+'" stroke="'+cor(i)+'" stroke-width="'+trilho+'" stroke-linecap="round"/>';
   disc.forEach((d,i) => {
     const cx=x(i), m=dominioMedido(ctx.S,tops,d), valor=m==null?'–':pct(m);
     const descricao=nomes[i]+': '+(m==null?'ainda sem respostas':valor+' de domínio medido');
     s += '<g class="dt-estacao" role="button" tabindex="0" data-disciplina="'+i+'" aria-label="'+esc(descricao+' — abrir disciplina')+'"><title>'+esc(descricao+' — abrir disciplina')+'</title>'
-      + (mobile?'<rect x="'+(cx-22)+'" y="'+(Y-22)+'" width="44" height="44" fill="transparent" pointer-events="all"/>':'')
+      + (mobile?'<rect x="'+(cx-20)+'" y="'+(Y-22)+'" width="40" height="44" fill="transparent" pointer-events="all"/>':'')
       + '<circle cx="'+cx+'" cy="'+Y+'" r="'+R+'" fill="var(--bg)" stroke="'+cor(i)+'" stroke-width="'+anel+'"/>'
       + '<text class="dt-estacao-valor" x="'+cx+'" y="'+Y+'" text-anchor="middle" dominant-baseline="central" font-family="Figtree, sans-serif" font-weight="800" font-size="'+valorTam+'" fill="currentColor">'+valor+'</text>'
       + '<line x1="'+cx+'" y1="'+(Y+R+3)+'" x2="'+cx+'" y2="'+(yNome-6)+'" stroke="currentColor" stroke-opacity=".4" stroke-width="1.5"/>'

@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, integracao/mapa-mobile-compacto, integracao/cabecalho-simples, integracao/painel-mapa-compacto, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, integracao/mapa-mobile-compacto, integracao/cabecalho-simples, integracao/painel-mapa-compacto, integracao/mapa-estacoes-proximas, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -36,8 +36,8 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=21"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=21"></script><script type="module">
-          import { desenhar, linhasRotulo } from './js/ui/linha.js?v=21';
+          s=s.replace('<script type="module" src="js/main.js?v=22"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=22"></script><script type="module">
+          import { desenhar, linhasRotulo } from './js/ui/linha.js?v=22';
           import { partesConcurso } from './js/ui/visual-v2.js?v=21';
           import { indicesPorFormato } from './js/ui/questoes.js?v=12';
           const el=id=>document.getElementById(id);
@@ -125,7 +125,7 @@ jobs:
             const mobile=innerWidth<=780, circ=est[0].querySelector('circle');
             check(Number(circ.getAttribute('r'))===(mobile?13:24),'raio responsivo');
             check(Number(circ.getAttribute('stroke-width'))===(mobile?3.5:6),'anel responsivo');
-            check(!mobile||Number(est[0].querySelector('rect').getAttribute('width'))===44,'alvo de toque 44px');
+            check(!mobile||Number(est[0].querySelector('rect').getAttribute('width'))===40&&Number(est[0].querySelector('rect').getAttribute('height'))===44,'alvo de toque 40 por 44px');
             check(!mobile||Number(labels[0].getAttribute('font-size'))===9,'diagonal compacta no celular');
             go('questoes');
             const amostra=[{tipo:'ME'},{tipo:'CE'},{tipo:'ME'}];
@@ -149,6 +149,12 @@ jobs:
               const janela=el('dtMapScroll'), larguraOriginal=janela.style.width;
               const simples=['Português','Inglês','Dir. Admin.','Dir. Const.','TI','Linguística','Matemática','Redação'].map(nome=>({nome}));
               for(const [w,min] of [[300,6],[350,7],[400,8]]){janela.style.width=w+'px';janela.style.maxWidth='none';desenhar({S:{disc:simples,prof:{}},topicos:()=>[]});const cs=[...el('metro').querySelectorAll('circle')];const visiveis=cs.filter(c=>Number(c.getAttribute('cx'))+Number(c.getAttribute('r'))+2<=janela.clientWidth).length;check(visiveis>=min,'densidade mobile '+w+'px');}
+              const compostas=['Língua Portuguesa','Língua Inglesa','Direito Administrativo e Administração Pública','Direito Constitucional e Regimento Interno','Tecnologia da Informação e Dados','Linguística','Reconhecimento de Padrões e Aprendizado de Máquina','Processo Legislativo e Regimentos','Redação'].map(nome=>({nome}));
+              janela.style.width='300px';desenhar({S:{disc:compostas,prof:{}},topicos:()=>[]});
+              const gs=[...el('metro').querySelectorAll('.dt-estacao')], xs=gs.map(g=>Number(g.querySelector('circle').getAttribute('cx')));
+              check(xs.slice(1,6).every((x,i)=>Math.abs(x-xs[i]-40)<.1),'rótulo longo não aumenta todos os intervalos');
+              check(xs.filter(x=>x+15<=300).length>=6,'seis estações com nomes compostos');
+              for(let i=1;i<gs.length;i++){const a=gs[i-1].querySelector('rect').getBBox(),b=gs[i].querySelector('rect').getBBox();check(a.x+a.width<=b.x+.1,'alvos sem sobreposição');}
               janela.style.width=larguraOriginal;janela.style.maxWidth='';
               // Validar rolagem com 16 estações.
               desenhar({S:{disc:[...disc,...disc,...disc.slice(0,2)],prof},topicos:()=>tops});
@@ -164,8 +170,8 @@ jobs:
           s=s.replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
           Path('test-ui-local.html').write_text(s)
           t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-          t=t.replace('<script type="module" src="js/main.js?v=21"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=21';
+          t=t.replace('<script type="module" src="js/main.js?v=22"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=22';
           const el=id=>document.getElementById(id);
           const ctx=iniciarApp({repo:{salvar:()=>true,flush:async()=>{}},modo:'prototipo',dados:null,provas:[]});
           el('gate').hidden=true;
@@ -180,8 +186,8 @@ jobs:
           for papel in ('estudante','administrador'):
               admin='true' if papel=='administrador' else 'false'
               t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-              t=t.replace('<script type="module" src="js/main.js?v=21"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=21';
+              t=t.replace('<script type="module" src="js/main.js?v=22"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=22';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw Error(msg)};
           try{
