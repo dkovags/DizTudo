@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, integracao/mapa-mobile-compacto, integracao/cabecalho-simples, integracao/painel-mapa-compacto, integracao/mapa-estacoes-proximas, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, integracao/mapa-mobile-compacto, integracao/cabecalho-simples, integracao/painel-mapa-compacto, integracao/mapa-estacoes-proximas, integracao/titulos-unicos, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -36,9 +36,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=22"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=22"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=23"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=23"></script><script type="module">
           import { desenhar, linhasRotulo } from './js/ui/linha.js?v=22';
-          import { partesConcurso } from './js/ui/visual-v2.js?v=21';
+          import { partesConcurso } from './js/ui/visual-v2.js?v=23';
           import { indicesPorFormato } from './js/ui/questoes.js?v=12';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
@@ -82,20 +82,20 @@ jobs:
               sel.innerHTML=original;sel.value=valor;sel.dispatchEvent(new Event('change'));inp.blur();
             }
             el('cadBox').hidden=true;el('cadPaiBox').hidden=true;go('inicio');
-            check(!el('inicio').hidden,'inicio');check(el('inicio').querySelector('h1').textContent==='Visão geral'&&!el('inicio').querySelector('.dt-eyebrow'),'sem slogan');const partes=partesConcurso({cargo:'Câmara dos Deputados – Analista Legislativo – Registro e Redação',cargoAlvo:'Analista Legislativo – Registro e Redação'});check(partes.orgao==='Câmara dos Deputados'&&partes.cargo==='Analista Legislativo'&&partes.especialidade==='Registro e Redação','título separado');check(partesConcurso({cargo:'Cargo único'}).cargo==='Cargo único','cargo simples preservado');
+            check(!el('inicio').hidden,'inicio');check(el('dtCrumb').tagName==='H1'&&el('dtCrumb').textContent==='Visão geral'&&!el('inicio').querySelector('h1,.dt-eyebrow'),'sem slogan');const partes=partesConcurso({cargo:'Câmara dos Deputados – Analista Legislativo – Registro e Redação',cargoAlvo:'Analista Legislativo – Registro e Redação'});check(partes.orgao==='Câmara dos Deputados'&&partes.cargo==='Analista Legislativo'&&partes.especialidade==='Registro e Redação','título separado');check(partesConcurso({cargo:'Cargo único'}).cargo==='Cargo único','cargo simples preservado');
             check(el('dtRespostas').textContent==='0','respostas vazias reais');
-            go('edital');check(el('mcFluxo').hidden&&!el('mcVazio').hidden,'estado vazio limpo');el('mcAdicionar').click();check(!el('mcOrigens').hidden,'origens');el('mcImportar').click();check(!el('mcImport').hidden&&!el('mcTexto').open,'importação sem texto bruto');el('mcManual').click();check(!el('mcRevisao').hidden&&el('mcAvancado').open,'edição opcional');el('cargo').value='Teste de interface';el('prog').value='Português | 10: Interpretação; Concordância';el('prog').dispatchEvent(new Event('input'));el('aplicar').click();check(!el('mcAtivo').hidden&&el('mcFluxo').hidden&&el('mcTopicos').textContent==='2','concurso ativo e fluxo recolhido');el('mcEditar').click();check(el('mcTitulo').textContent==='Configurar preparação'&&el('aplicar').textContent==='Salvar alterações'&&!el('mcAvancado').open,'configuração sem edição automática');check(el('mcResumoCargo').textContent==='Teste de interface'&&el('mcResumoDisc').textContent==='1','resumo real');el('cargo').value='Rascunho cancelado';el('mcCancelar').click();check(el('mcCargo').textContent==='Teste de interface','cancelamento preserva concurso');el('mcAdicionar').click();el('mcImportar').click();check(el('prog').value===''&&el('mcCargo').textContent==='Teste de interface','rascunho novo sem substituir alvo');el('mcCancelar').click();
+            go('edital');check(el('mcFluxo').hidden&&!el('mcVazio').hidden,'estado vazio limpo');check(!el('edital').querySelector('h2')&&el('mcAdicionar').getBoundingClientRect().height>0,'concursos sem título duplicado e com adicionar');el('mcAdicionar').click();check(!el('mcOrigens').hidden,'origens');el('mcImportar').click();check(!el('mcImport').hidden&&!el('mcTexto').open,'importação sem texto bruto');el('mcManual').click();check(!el('mcRevisao').hidden&&el('mcAvancado').open,'edição opcional');el('cargo').value='Teste de interface';el('prog').value='Português | 10: Interpretação; Concordância';el('prog').dispatchEvent(new Event('input'));el('aplicar').click();check(!el('mcAtivo').hidden&&el('mcFluxo').hidden&&el('mcTopicos').textContent==='2','concurso ativo e fluxo recolhido');el('mcEditar').click();check(el('mcTitulo').textContent==='Configurar preparação'&&el('aplicar').textContent==='Salvar alterações'&&!el('mcAvancado').open,'configuração sem edição automática');check(el('mcResumoCargo').textContent==='Teste de interface'&&el('mcResumoDisc').textContent==='1','resumo real');el('cargo').value='Rascunho cancelado';el('mcCancelar').click();check(el('mcCargo').textContent==='Teste de interface','cancelamento preserva concurso');el('mcAdicionar').click();el('mcImportar').click();check(el('prog').value===''&&el('mcCargo').textContent==='Teste de interface','rascunho novo sem substituir alvo');el('mcCancelar').click();
             el('mcAdicionar').click();el('mcAcervo').click();const cat=el('buscaRes').querySelector('[data-ed]');check(!!cat,'catálogo');cat.click();check(el('mcTitulo').textContent==='Iniciar preparação'&&el('aplicar').textContent==='Iniciar preparação'&&!el('mcAvancado').open&&!el('mcDetalhesPrograma').open,'acervo com resumo sem edição');check(!!el('mcResumoOrgao').textContent&&!!el('mcResumoCargo').textContent&&el('mcResumoCargo').textContent!==el('cargo').value,'órgão separado do cargo');el('mcCancelar').click();
             go('inicio');check(el('dtAlvo').textContent==='Teste de interface','concurso real');check(el('dtAgenda').textContent.includes('Português'),'agenda calculada');
-            go('plano');check(!el('plano').hidden&&el('semana').children.length>0,'plano real');checkCards(el('kpis'));check(el('kpis').children.length===2&&!el('planConfig').open,'agenda compacta');check(el('printTit').querySelectorAll('tbody').length===el('semana').children.length,'relatório de todos os dias');check(el('printTit').querySelectorAll('.pr-square').length===el('semana').querySelectorAll('[data-done]').length,'atividades preservadas no relatório');const c=el('semana').querySelector('input[data-done]');check(!!c,'bloco');c.click();check(el('printTit').textContent.includes('✓'),'conclusão atualizada no relatório');
+            go('plano');check(!el('plano').hidden&&el('semana').children.length>0,'plano real');check(!el('plano').querySelector('h2#planoTit')&&el('imprimir').getBoundingClientRect().height>0,'plano sem título duplicado e com impressão');checkCards(el('kpis'));check(el('kpis').children.length===2&&!el('planConfig').open,'agenda compacta');check(el('printTit').querySelectorAll('tbody').length===el('semana').children.length,'relatório de todos os dias');check(el('printTit').querySelectorAll('.pr-square').length===el('semana').querySelectorAll('[data-done]').length,'atividades preservadas no relatório');const c=el('semana').querySelector('input[data-done]');check(!!c,'bloco');c.click();check(el('printTit').textContent.includes('✓'),'conclusão atualizada no relatório');
             go('inicio');check(el('dtHoras').textContent!=='0h','horas concluídas');checkCards(document.querySelector('.dt-metrics'));
-            for(const id of ['questoes','lacunas','desempenho','acervo','perfil','radar']){go(id);check(!el(id).hidden,'tela '+id);}
+            for(const id of ['questoes','lacunas','desempenho','acervo','perfil','radar']){go(id);check(!el(id).hidden,'tela '+id);check(!Array.from(el(id).querySelectorAll('h1,h2')).some(n=>n.textContent.trim()===el('dtCrumb').textContent.trim()),'sem título duplicado '+id);}
             check(el('radarMsg').textContent.includes('API'),'radar modo local');
             go('inicio');
             const estacao=el('metro').querySelector('.dt-estacao');
             check(estacao.getAttribute('role')==='button'&&estacao.getAttribute('tabindex')==='0','estação acessível');
             estacao.dispatchEvent(new MouseEvent('click',{bubbles:true}));
-            check(!el('disciplina').hidden&&el('dtDiscTitle').textContent==='Português','entrar na disciplina');
+            check(!el('disciplina').hidden&&el('dtCrumb').textContent==='Português'&&!el('dtDiscColor').hidden&&document.activeElement===el('dtCrumb'),'entrar na disciplina');
             check(el('dtDiscTopics').querySelectorAll('article').length===2,'assuntos reais');
             check(el('dtDiscTopics').textContent.includes('Ainda não avaliado'),'sem domínio fictício');
             el('dtDiscFilter').value='lacunas';el('dtDiscFilter').dispatchEvent(new Event('change'));
@@ -170,8 +170,8 @@ jobs:
           s=s.replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
           Path('test-ui-local.html').write_text(s)
           t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-          t=t.replace('<script type="module" src="js/main.js?v=22"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=22';
+          t=t.replace('<script type="module" src="js/main.js?v=23"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=23';
           const el=id=>document.getElementById(id);
           const ctx=iniciarApp({repo:{salvar:()=>true,flush:async()=>{}},modo:'prototipo',dados:null,provas:[]});
           el('gate').hidden=true;
@@ -186,8 +186,8 @@ jobs:
           for papel in ('estudante','administrador'):
               admin='true' if papel=='administrador' else 'false'
               t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-              t=t.replace('<script type="module" src="js/main.js?v=22"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=22';
+              t=t.replace('<script type="module" src="js/main.js?v=23"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=23';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw Error(msg)};
           try{

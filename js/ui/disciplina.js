@@ -20,7 +20,7 @@ export function render(ctx){
   const plano=gerarPlano(S,all,hoje(),{atrasados:S.fila});
   const revisoes=(plano.dias[0]?.blocos||[]).filter(b=>b.t.d===d&&!S.done[b.id]&&[TIPOS.revisao,TIPOS.vespera].includes(b.tipo));
   const min=revisoes.reduce((a,b)=>a+b.dur,0);
-  $('dtDiscTitle').textContent=d.nome;$('dtDiscColor').style.background=cor(ctx.disciplinaIdx);
+  $('dtDiscColor').style.background=cor(ctx.disciplinaIdx);
   const metricas=[['Domínio medido',med==null?'–':pct(med)],['Lacunas',lac.size],['Questões respondidas',n],['Taxa de acerto',n?pct(ok/n):'–']];
   if(revisoes.length)metricas.push(['Revisões de hoje',revisoes.length],['Tempo de revisão',min+' min']);
   $('dtDiscMetrics').innerHTML=metricas.map(([k,v])=>'<div class="dt-card dt-metric"><div class="dt-label">'+k+'</div><strong>'+v+'</strong></div>').join('');

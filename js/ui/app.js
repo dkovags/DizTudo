@@ -16,8 +16,8 @@ import * as provas from './provas.js?v=8';
 
 import * as radar from './radar.js?v=8';
 
-import * as visual from './visual-v2.js?v=21';
-import * as disciplina from './disciplina.js?v=4';
+import * as visual from './visual-v2.js?v=23';
+import * as disciplina from './disciplina.js?v=23';
 const TELAS = { edital, perfil, plano, questoes, lacunas, provas, radar, disciplina,
   inicio: { montar: visual.montar, render: visual.inicio },
   desempenho: { montar() {}, render(ctx) { visual.desempenho(ctx); } },
@@ -59,7 +59,7 @@ export function iniciarApp({ repo, modo, dados, provas: listaProvas, api = null,
     ctx.disciplinaIdx = idx;
     $('dtDiscFilter').value = filtro;
     ctx.abrir('disciplina');
-    $('dtDiscTitle').focus({preventScroll:true});
+    $('dtCrumb').focus({preventScroll:true});
   };
   ctx.render = () => {
     const S = ctx.S;

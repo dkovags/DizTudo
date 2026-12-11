@@ -21,6 +21,7 @@ export function montar(ctx){
 }
 export function navegar(ctx){
   $('dtCrumb').textContent=ctx.aba==='disciplina'?(ctx.S.disc[ctx.disciplinaIdx]?.nome||'Disciplina'):(NOMES[ctx.aba]||'DizTudo');
+  $('dtDiscColor').hidden=ctx.aba!=='disciplina';
   if(location.hash!=='#'+ctx.aba)history.replaceState(null,'',location.pathname+location.search+'#'+ctx.aba);
   if(menuAberto)menu(false);window.scrollTo(0,0);
 }
