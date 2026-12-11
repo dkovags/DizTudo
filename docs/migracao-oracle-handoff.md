@@ -47,12 +47,14 @@ Decisão do usuário em 10/12/2026: duas Ampere A1 prioritárias, duas AMD Micro
 |---|---|---:|---:|---:|
 | diztudo-bd | VM.Standard.A1.Flex | 1 | 6 GB | 50 GB |
 | diztudo-processamento | VM.Standard.A1.Flex | 1 | 6 GB | 50 GB |
-| diztudo-micro-1 | VM.Standard.E2.1.Micro | 1/8 | 1 GB | 50 GB |
+| diztudo-micro-1 (adoção de Systems) | VM.Standard.E2.1.Micro | 1/8 | 1 GB | 47 GB |
 | diztudo-micro-2 | VM.Standard.E2.1.Micro | 1/8 | 1 GB | 50 GB |
 
 Limite Always Free: 2 OCPU/12 GB Ampere, duas Micro e 200 GB de volumes em conjunto. Referência: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm.
 
 Workflow existente oracle-criar-maquina.yml, agendamento a cada 15 minutos, rodadas curtas com novas tentativas em intervalos de 3 minutos quando possível. Sem corte em 16/12. Script infra/oracle/provisionar.py verifica região principal, existência e cotas antes de cada criação; tenta A1 antes das AMD; uma criação aceita por rodada para permitir atualização de uso. Só desabilita após as quatro RUNNING. Não remover nem redimensionar existentes; se cotas/uso não forem verificáveis, parar a rodada com aviso. Sem mudança da modalidade da conta, sem autorização de gasto.
+
+Em 11/12, inventário identificou duas AMD operacionais (Systems e diztudo-micro-2), 97 GB de volumes contabilizados e 0 OCPU Ampere. O usuário autorizou adequar Systems à arquitetura: renomeação pontual para diztudo-micro-1, preservando o disco de 47 GB (total projetado 197 GB), dados e serviços. Função planejada: coleta de documentos; verificar serviços existentes e acesso SSH antes de instalar ou migrar tarefas. A confirmação operacional da renomeação deve ser registrada no PD0031. O provisionador existente reconhece o novo nome e não precisa criar terceira AMD.
 
 Situação anterior: indisponibilidade de capacidade, 4 OCPU rejeitadas por cota. Execução antiga 48679541086. Conferir o novo Actions e registrar o resultado real no contexto PD0031. O arquivo de chave SSH pública e o segredo OCI existentes continuam os mesmos. Não expor credenciais. Próximas fases exigem os portões de aprovação da seção 5.
 
