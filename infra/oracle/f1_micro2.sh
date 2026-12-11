@@ -116,7 +116,7 @@ phase=backup; echo "PHASE=$phase"
 install -d -m 700 -o postgres -g postgres "$bkdir"
 par="$cfgdir/backup-par"
 if [[ -n "${PAR_URL:-}" ]]; then
-  [[ "$PAR_URL" =~ ^https://objectstorage\.sa-saopaulo-1\.oraclecloud\.com/p/[^[:space:]]+/o/$ ]] || { echo "::par_formato"; exit 4; }
+  [[ "$PAR_URL" =~ ^https://(objectstorage\.sa-saopaulo-1\.oraclecloud\.com|[a-z0-9]+\.objectstorage\.sa-saopaulo-1\.oci\.customer-oci\.com)/p/[^[:space:]]+/o/$ ]] || { echo "::par_formato"; exit 4; }
   printf '%s\n' "$PAR_URL" > "$par"; chmod 600 "$par"; chown root:root "$par"
 fi
 unset PAR_URL

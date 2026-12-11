@@ -121,13 +121,20 @@ def bucket(cfg, compartment):
     print("bucket_privado=1", flush=True)
     return os_client, ns
 
+PAR_RE = re.compile(r"https://(objectstorage\.sa-saopaulo-1\.oraclecloud\.com|[a-z0-9]+\.objectstorage\.sa-saopaulo-1\.oci\.customer-oci\.com)/p/\S+/o/")
+
 def criar_par(os_client, ns):
+    # PAR com este nome sem cópia na VM não tem uso (o endereço só aparece na criação): revoga antes.
+    antigos = [p.id for p in all_rows(os_client.list_preauthenticated_requests, ns, BUCKET) if p.name == PAR_NAME]
+    for pid in antigos:
+        os_client.delete_preauthenticated_request(ns, BUCKET, pid)
+    print("par_orfaos_revogados=" + str(len(antigos)), flush=True)
     par = os_client.create_preauthenticated_request(ns, BUCKET,
         oci.object_storage.models.CreatePreauthenticatedRequestDetails(
             name=PAR_NAME, access_type="AnyObjectReadWrite", bucket_listing_action="Deny",
             time_expires=PAR_EXPIRA)).data
     url = getattr(par, "full_path", None) or ("https://objectstorage.sa-saopaulo-1.oraclecloud.com" + par.access_uri)
-    require(re.fullmatch(r"https://objectstorage\.sa-saopaulo-1\.oraclecloud\.com/p/\S+/o/", url), "Formato do PAR inesperado.")
+    require(PAR_RE.fullmatch(url), "Formato do PAR inesperado.")
     print("par_criado=1", flush=True)
     print("par_expira=" + PAR_EXPIRA.date().isoformat(), flush=True)
     return url
