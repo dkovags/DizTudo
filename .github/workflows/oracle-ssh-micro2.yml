@@ -1,0 +1,50 @@
+# PD0031: diagnóstico autorizado da micro-2, sem instalação ou configuração remota.
+name: Oracle – SSH diagnóstico micro-2
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/oracle-ssh-micro2.yml']
+permissions:
+  contents: read
+concurrency:
+  group: oracle-ssh-micro2
+  cancel-in-progress: false
+jobs:
+  diagnostico:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      TENANCY: ocid1.tenancy.oc1..aaaaaaaabv3tzwefjazll6infl44qod2qnicngau72q6xrigyzbmfbdjvxea
+      USUARIO: ocid1.user.oc1..aaaaaaaa5my6or364hvvqd2f54ilcxyi7za4jj3prcej656svfbqvkuufs5a
+      DIGITAL: 9d:25:92:d0:c9:b4:35:8e:54:16:f4:d2:93:11:98:85
+      REGIAO: sa-saopaulo-1
+      ORACLE_SSH_KEY_FILE: ${{ runner.temp }}/diztudo-oracle-ssh/key
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: infra
+      - name: Validar scripts e preparar SDK no runner
+        run: |
+          python3 -m py_compile infra/oracle/diagnostico_ssh_micro2.py infra/oracle/diagnostico_f1.py
+          python3 -m pip install --quiet oci
+      - name: Preparar credenciais temporárias no runner
+        env:
+          OCI_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          SSH_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+        run: |
+          test -n "$OCI_KEY" || { echo "::error::Segredo OCI_PRIVATE_KEY ausente"; exit 1; }
+          test -n "$SSH_KEY" || { echo "::error::Segredo ORACLE_SSH_PRIVATE_KEY ausente"; exit 1; }
+          umask 077
+          mkdir -p "$HOME/.oci" "$(dirname "$ORACLE_SSH_KEY_FILE")"
+          printf '%s\n' "$OCI_KEY" > "$HOME/.oci/chave.pem"
+          printf '%s\n' "$SSH_KEY" > "$ORACLE_SSH_KEY_FILE"
+          chmod 600 "$HOME/.oci/chave.pem" "$ORACLE_SSH_KEY_FILE"
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=%s\n' "$USUARIO" "$DIGITAL" "$TENANCY" "$REGIAO" "$HOME/.oci/chave.pem" > "$HOME/.oci/config"
+      - name: Diagnóstico SSH de leitura na micro-2
+        run: python3 -u infra/oracle/diagnostico_ssh_micro2.py
+      - name: Remover credenciais temporárias
+        if: always()
+        run: rm -f "$HOME/.oci/chave.pem" "$HOME/.oci/config" "$ORACLE_SSH_KEY_FILE"
