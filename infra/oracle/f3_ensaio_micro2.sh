@@ -51,7 +51,7 @@ with x(cat, v) as (
   union all select 'esq:sequencias', c.oid::regclass::text || ' ' || format_type(s.seqtypid, null) || ' ' || s.seqincrement || ' ' || s.seqmin || ' ' || s.seqmax || ' ' || s.seqcycle
     from pg_sequence s join pg_class c on c.oid = s.seqrelid
   union all select 'esq:extensoes', extname || ':' || extversion from pg_extension where extname <> 'plpgsql'
-  union all select 'esq:colunas', a.attrelid::regclass::text || ' ' || a.attnum || ' ' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod)
+  union all select 'esq:colunas', a.attrelid::regclass::text || ' ' || row_number() over (partition by a.attrelid order by a.attnum) || ' ' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod)
       || ' ' || a.attnotnull || ' ' || coalesce(pg_get_expr(ad.adbin, ad.adrelid), '') || ' ' || a.attidentity::text || a.attgenerated::text
     from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
     left join pg_attrdef ad on ad.adrelid = a.attrelid and ad.adnum = a.attnum
@@ -115,6 +115,16 @@ for par in $ORDEM; do
   out "disco_livre_mib_$base=$(df -BM --output=avail "$W" | awk 'NR==2{gsub(/M/,"");print $1}')"
   n=$(psql_l -d "$db" -c "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r','p','m','v','S') and n.nspname not in ('pg_catalog','information_schema') and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')" 2>/dev/null) \
     || { out "erro_$base=base_vm_inacessivel"; break; }
+  if [ "$n" != 0 ] && [ -n "${F3_LIMPAR:-}" ]; then
+    # Reexecução do ensaio: só limpa se tudo o que há na base é do dono_<base> (carga do próprio ensaio; a F1 deixou vazia).
+    alheios=$(psql_l -d "$db" -c "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg\_toast%' and c.relowner <> '$dono'::regrole and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')")
+    if [ "$alheios" = 0 ]; then
+      psql_l -d "$db" -q -c "drop owned by $dono" -c "grant connect, temporary on database $db to $dono" >/dev/null 2>&1 && out "limpa_$base=$n"
+      n=$(psql_l -d "$db" -c "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r','p','m','v','S') and n.nspname not in ('pg_catalog','information_schema') and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')")
+    else
+      out "erro_$base=objetos_de_outro_dono_$alheios"; break
+    fi
+  fi
   [ "$n" = 0 ] || { out "erro_$base=base_vm_nao_vazia_$n"; break; }
   f="$W/$base.dump"; neon="$W/$base.neon"; vm="$W/$base.vm"; grants="$W/$base.grants.sql"; err="$W/$base.restore.err"
   rm -f "$f" "$neon" "$vm" "$grants" "$err" "$W/$base.dump.rc"

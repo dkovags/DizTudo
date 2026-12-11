@@ -123,7 +123,7 @@ def main():
               "chmod 700 /root/diztudo-f3/ensaio.sh\n"
               "bash -n /root/diztudo-f3/ensaio.sh && echo script_sintaxe_ok=1\n"
               "rm -f /var/lib/diztudo-f3/resultado.env\n"
-              "systemd-run --quiet --unit=diztudo-f3-ensaio --collect --property=Nice=5 /bin/bash /root/diztudo-f3/ensaio.sh\n"
+              "systemd-run --quiet --unit=diztudo-f3-ensaio --collect --property=Nice=5 --setenv=F3_LIMPAR=1 /bin/bash /root/diztudo-f3/ensaio.sh\n"
               "echo ensaio_iniciado=1\necho DIAG_END\n")
     linhas = ssh(inicio, 180)
     require("ensaio_iniciado=1" in linhas, "Ensaio nao iniciou.")

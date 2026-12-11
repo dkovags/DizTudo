@@ -1,6 +1,7 @@
 # PD0031 – F3: ensaio de carga Neon -> micro-2 (pg_dump da foto do Neon, pg_restore na base vazia da VM, validação
 # por contagem e md5 de todas as tabelas, esquema, sequências e permissões). Só sobe para a main depois do sim do
-# Diego no chat. Uso único. No Neon só lê; não muda cPanel, config.php, micro-1 nem VMs. Nunca imprime senha.
+# Diego no chat (11/12/2026). Segunda execução: a primeira parou num falso alarme da comparação de colunas
+# (colunas apagadas no Neon mudam a numeração); esta refaz a base já carregada pelo próprio ensaio. No Neon só lê; não muda cPanel, config.php, micro-1 nem VMs. Nunca imprime senha.
 name: Oracle – F3 ensaio de carga na micro-2
 on:
   push:
@@ -13,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ensaio:
-    if: github.ref == 'refs/heads/main' && github.run_number == 1 && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main' && github.run_number == 2 && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
