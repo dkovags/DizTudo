@@ -42,3 +42,9 @@ Script único e idempotente em `infra/oracle/instalar_postgres.sh`, executado pe
 
 - Dizer onde está a chave privada SSH do par `diztudo-bd.pub`, **sem colar o conteúdo no chat**. Se existir, cadastrá-la como segredo `ORACLE_SSH_PRIVATE_KEY` no GitHub.
 - Se não existir, aprovar o caminho B.
+
+## 5. Registro de execução – 11/12/2026
+
+- Caminho A aprovado e confirmado na execução [48713482898](https://github.com/dkovags/DizTudo/actions/runs/48713482898): micro-2, Oracle Linux 9.8, x86_64, sudo disponível, 945 MiB RAM, 601 MiB disponíveis, 944 MiB de swap inicial, 23.835 MiB livres na raiz, PGDG HTTP 200. Chave SSH correspondente à pública versionada. A micro-1 não foi acessada.
+- Instalação local aprovada pelo usuário no chat. Execução [48714153497](https://github.com/dkovags/DizTudo/actions/runs/48714153497): identidade SSH fixada, swap ampliado a 2.064 MiB; sessão interrompida na fase packages (SSH 255, sem diagnóstico específico no log do runner). Não declarar PostgreSQL instalado nem repetir a instalação às cegas.
+- Diagnóstico de recuperação somente leitura disparado na execução [48715885634](https://github.com/dkovags/DizTudo/actions/runs/48715885634), para verificar pacotes, serviço, cluster, processos e indicadores saneados de erros/OOM. Aguardar evidência do estado efetivo antes de retomar. Sem alteração do Neon, cPanel, micro-1 ou abertura da porta 5432. O instalador inicial mantém o banco no loopback; rede cPanel é etapa posterior.
