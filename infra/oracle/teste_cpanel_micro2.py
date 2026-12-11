@@ -75,8 +75,17 @@ def apagar_credencial():
 def main():
     host = ip_publico()
     print("FASE=senha_na_vm", flush=True)
-    lines, _ = executar("set -u\necho DIAG_BEGIN\nprintf 'SENHA_API:%s\\n' \"$(grep '^PG_SENHA_DIZTUDO_API=' /etc/diztudo/pg-credenciais.env | cut -d= -f2-)\"\necho DIAG_END\n",
-                        SAFE, timeout=120)
+    script = "set -u\necho DIAG_BEGIN\nprintf 'SENHA_API:%s\\n' \"$(grep '^PG_SENHA_DIZTUDO_API=' /etc/diztudo/pg-credenciais.env | cut -d= -f2-)\"\necho DIAG_END\n"
+    # A chave de host pode demorar a aparecer no ssh-keyscan; tenta de novo só nesse caso, sem enviar comando.
+    for tentativa in range(1, 11):
+        try:
+            lines, _ = executar(script, SAFE, timeout=120)
+            break
+        except RuntimeError as exc:
+            if "Chave de host esperada ausente" not in str(exc) or tentativa == 10:
+                raise
+            print("chave_de_host_ausente_tentativa=%d" % tentativa, flush=True)
+            time.sleep(30)
     senhas = [l.split(":", 1)[1] for l in lines if l.startswith("SENHA_API:")]
     require(len(senhas) == 1 and re.fullmatch(r"[A-Za-z0-9]{40}", senhas[0]), "Senha do diztudo_api nao lida.")
     senha = senhas[0]

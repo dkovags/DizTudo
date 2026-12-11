@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   diagnostico:
-    if: github.ref == 'refs/heads/main' && github.run_number == 1 && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main' && github.run_number == 2 && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
