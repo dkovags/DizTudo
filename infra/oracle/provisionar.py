@@ -21,7 +21,7 @@ LIMITS = {
     "micro": ("compute", "standard-e2-micro-core-count"),
     "storage": ("block-storage", "total-storage-gb"),
 }
-DEAD = {"TERMINATED", "TERMINATING"}
+DEAD = {"TERMINATED"}
 
 class OCIError(Exception):
     def __init__(self, code, category):
@@ -156,6 +156,9 @@ def run():
         if all(v and v["lifecycle-state"]=="RUNNING" for v in vms.values()):
             print("Quatro máquinas RUNNING.")
             with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("complete=true\n")
+            return
+        if any(v and v["lifecycle-state"] in ("PROVISIONING","STARTING","TERMINATING","CREATING_IMAGE") for v in vms.values()):
+            print("Instância em transição; aguardar próxima rodada para conferir uso real.")
             return
         sub=network(c)
         allowed=[ad for ad in ads if not sub.get("availability-domain") or sub["availability-domain"]==ad]

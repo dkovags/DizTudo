@@ -1,4 +1,6 @@
 import unittest
+import os
+import tempfile
 from unittest.mock import patch
 import provisionar as p
 
@@ -30,4 +32,33 @@ class TestProvisionamento(unittest.TestCase):
     def test_cota_inconclusiva(self):
         with patch.object(p,"oci",return_value={"available":2,"used":None}):
             with self.assertRaises(RuntimeError): p.limits("test",["AD1"])
+    def test_fallback_amd_sem_capacidade_arm(self):
+        usage=dict(cores=0,memory=0,micro=0,storage=0)
+        avail=dict(p.CAPS)
+        def cli(*args):
+            if args[:2]==("iam","region-subscription"):
+                return [{"region-name":"sa-saopaulo-1","is-home-region":True}]
+            if args[:2]==("iam","availability-domain"): return [{"name":"AD1"}]
+            raise AssertionError(args)
+        with patch.dict(os.environ,{"TENANCY":"teste","REGIAO":"sa-saopaulo-1"}), patch.object(p,"oci",side_effect=cli), patch.object(p,"list_instances",return_value=[]), patch.object(p,"network",return_value={"id":"sub"}), patch.object(p,"limits",return_value=(usage,{"AD1":avail})), patch.object(p,"launch",side_effect=[p.OCIError("InternalError","capacidade"),p.OCIError("InternalError","capacidade"),{"id":"micro"}]) as launch:
+            p.run()
+            self.assertEqual([call.args[3] for call in launch.call_args_list],[p.TARGETS[i][0] for i in range(3)])
+    def test_somente_quatro_running_concluem(self):
+        vms=[{"display-name":n,"shape":s,"shape-config":{"ocpus":1,"memory-in-gbs":6},"lifecycle-state":"RUNNING"} for n,s in p.TARGETS]
+        def cli(*args):
+            if args[:2]==("iam","region-subscription"):
+                return [{"region-name":"sa-saopaulo-1","is-home-region":True}]
+            if args[:2]==("iam","availability-domain"): return [{"name":"AD1"}]
+            raise AssertionError(args)
+        with tempfile.TemporaryDirectory() as tmp:
+            output=os.path.join(tmp,"output")
+            with patch.dict(os.environ,{"TENANCY":"teste","REGIAO":"sa-saopaulo-1","GITHUB_OUTPUT":output}), patch.object(p,"oci",side_effect=cli), patch.object(p,"list_instances",return_value=vms), patch.object(p,"network") as network:
+                p.run()
+                network.assert_not_called()
+                with open(output) as f: self.assertEqual(f.read(),"complete=true\n")
+                vms[-1]["lifecycle-state"]="PROVISIONING"
+                os.remove(output)
+                p.run()
+                self.assertFalse(os.path.exists(output))
+                network.assert_not_called()
 if __name__=="__main__": unittest.main()
