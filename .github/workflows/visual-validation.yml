@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, integracao/mapa-mobile-compacto, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, integracao/mapa-mobile-compacto, integracao/cabecalho-simples, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -36,7 +36,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=19"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=19"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=20"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=20"></script><script type="module">
           import { desenhar, linhasRotulo } from './js/ui/linha.js?v=19';
           import { indicesPorFormato } from './js/ui/questoes.js?v=12';
           const el=id=>document.getElementById(id);
@@ -54,6 +54,9 @@ jobs:
           }
           try {
             check(el('gate').hidden,'gate local');
+            check(!el('dtSearch')&&!el('dtQuery')&&!el('dtModules'),'cabeçalho sem busca');
+            go('lacunas');const crumb=el('dtCrumb');check(crumb.textContent==='Revisão e lacunas'&&crumb.scrollWidth<=crumb.clientWidth+1,'título legível no cabeçalho');
+            check(crumb.getBoundingClientRect().right<=el('dtTheme').getBoundingClientRect().left,'título e tema sem sobreposição');go('inicio');
             check(!el('dtPrioridades').open,'prioridades recolhidas');
             check(Array.from(document.querySelectorAll('.dt-context')).every(d=>!d.open),'ajudas recolhidas');
             check(el('qNote').tagName==='DETAILS','aviso IA contextual');
@@ -101,7 +104,7 @@ jobs:
             check(!!el('qDiscBusca')&&!!el('qPaiBusca')&&!!el('qTopBusca'),'três combos pesquisáveis IA');
             for(const id of ['qDisc','qPai','qTop'])check(el(id).options[0].textContent==='Todos'&&el(id).options[0].value==='','Todos '+id);
             go('lacunas');check(!el('lacunas').contains(el('bk')),'backup fora de revisão');
-            go('perfil');check(el('perfil').contains(el('bk'))&&!el('dtSettings').open&&!el('dtRestore').open,'backup local recolhido');check(el('pfDisponibilidade').open&&!el('pfPreferencias').open&&!el('pfMateriais').open,'perfil por finalidade');check(document.querySelector('[data-tab="admin"]').hidden&&el('dtAdminGrupo').hidden&&!el('dtModules').querySelector('[value="Taxonomia"]'),'admin ausente em perfil comum');go('admin');check(el('admin').hidden&&!el('inicio').hidden,'acesso direto admin negado');go('perfil');
+            go('perfil');check(el('perfil').contains(el('bk'))&&!el('dtSettings').open&&!el('dtRestore').open,'backup local recolhido');check(el('pfDisponibilidade').open&&!el('pfPreferencias').open&&!el('pfMateriais').open,'perfil por finalidade');check(document.querySelector('[data-tab="admin"]').hidden&&el('dtAdminGrupo').hidden,'admin ausente em perfil comum');go('admin');check(el('admin').hidden&&!el('inicio').hidden,'acesso direto admin negado');go('perfil');
             go('desempenho');el('dtPerfDisc').querySelector('[data-open-disc]').click();check(!el('disciplina').hidden,'abrir pelo desempenho');
             el('dtDiscBack').click();check(!el('desempenho').hidden,'voltar ao desempenho');
             go('inicio');
@@ -156,8 +159,8 @@ jobs:
           s=s.replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
           Path('test-ui-local.html').write_text(s)
           t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-          t=t.replace('<script type="module" src="js/main.js?v=19"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=19';
+          t=t.replace('<script type="module" src="js/main.js?v=20"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=20';
           const el=id=>document.getElementById(id);
           const ctx=iniciarApp({repo:{salvar:()=>true,flush:async()=>{}},modo:'prototipo',dados:null,provas:[]});
           el('gate').hidden=true;
@@ -172,8 +175,8 @@ jobs:
           for papel in ('estudante','administrador'):
               admin='true' if papel=='administrador' else 'false'
               t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-              t=t.replace('<script type="module" src="js/main.js?v=19"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=19';
+              t=t.replace('<script type="module" src="js/main.js?v=20"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=20';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw Error(msg)};
           try{
@@ -184,7 +187,7 @@ jobs:
             el('gate').hidden=true;
             const btn=document.querySelector('[data-tab="admin"]');
             check(btn.hidden===!admin&&el('dtAdminGrupo').hidden===!admin,'menu pelo papel');
-            check(!!el('dtModules').querySelector('[value="Taxonomia"]')===admin,'busca pelo papel');
+            check(!el('dtSearch')&&!el('dtQuery')&&!el('dtModules'),'sem busca de módulos');
             ctx.abrir('admin');check(ctx.aba===(admin?'admin':'inicio'),'rota protegida');
             ctx.abrir('perfil');check(el('pfBackupLocal').hidden,'backup indisponível no portal');
             check(el('pfExportar')&&!el('pfExportar').hidden,'exportação disponível');
