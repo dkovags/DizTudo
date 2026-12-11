@@ -210,7 +210,7 @@ jobs:
           const check=(ok,msg)=>{if(!ok)throw Error(msg)};
           try{
             const admin=ADMIN_FLAG;
-            const repo={salvar:()=>true,flush:async()=>{},descricao:'Teste'};
+            let salvo=null;const repo={salvar:(k,v)=>{if(k==='dados')salvo=JSON.parse(JSON.stringify(v));return true;},flush:async()=>{},descricao:'Teste'};
             const api={chamar:async()=>({certames:[],itens:[],conteudos:[]})};
             const ctx=iniciarApp({repo,modo:'portal',dados:null,provas:[],api,usuario:{admin}});
             el('gate').hidden=true;
@@ -222,6 +222,25 @@ jobs:
             check(el('pfExportar')&&!el('pfExportar').hidden,'exportação disponível');
             const antes=JSON.stringify(ctx.S);el('bk').value=JSON.stringify({disc:[],prof:{},horas:[],done:{}});
             el('restaurar').click();el('restaurar').click();check(JSON.stringify(ctx.S)===antes,'restauração não ativa no portal');
+            ctx.abrir('edital');el('mcAdicionar').click();el('mcImportar').click();el('mcManual').click();
+            el('cargo').value='Concurso teste exclusões';el('prog').value='Português | 10: Interpretação; Concordância';
+            el('prog').dispatchEvent(new Event('input'));el('aplicar').click();ctx.abrir('plano');
+            const grip=()=>el('semana').querySelector('[data-plan-grip]:not([hidden])');
+            const first=grip().closest('[data-plan-id]').dataset.planId;
+            grip().click();el('planRemoverBloco').click();el('planRemoverBloco').click();
+            check(!el('planMoverDialog').open&&!Array.from(el('semana').querySelectorAll('[data-plan-id]')).some(x=>x.dataset.planId===first),'remoção individual');
+            check(Object.keys(ctx.S.planoExcluidos).length===0,'remoção individual não exclui conteúdo');
+            const g=grip(),top=g.closest('[data-plan-id]').querySelector('[data-top]').dataset.top,nome=ctx.achar(top).t.nome;
+            const edital=JSON.stringify(ctx.S.disc),prof=JSON.stringify(ctx.S.prof);
+            g.click();el('planDomino').click();el('planDomino').click();
+            check(!el('planMoverDialog').open&&!Array.from(el('semana').querySelectorAll('[data-top]')).some(x=>x.dataset.top===top),'conteúdo retirado da semana');
+            check(!el('printTit').textContent.includes(nome),'conteúdo retirado do PDF');
+            check(JSON.stringify(ctx.S.disc)===edital&&JSON.stringify(ctx.S.prof)===prof,'edital e desempenho preservados');
+            check(Object.values(salvo.planoExcluidos).flat().includes(top),'preferência salva na conta simulada');
+            el('planAjustar').click();el('planConteudos').open=true;el('planSoRetirados').click();el('planConteudoBusca').value=nome;el('planConteudoBusca').dispatchEvent(new Event('input'));
+            const b=el('planConteudoLista').querySelector('[data-retirado="1"]');check(b&&b.dataset.planConteudo===top,'gerenciar retirados');b.click();b.click();
+            check(!Object.values(salvo.planoExcluidos).flat().includes(top),'reinclusão salva');check(Array.from(el('semana').querySelectorAll('[data-top]')).some(x=>x.dataset.top===top),'reinclusão na agenda');
+
             document.body.dataset.uiTest='passed';
           }catch(e){document.body.dataset.uiTest='failed';document.body.dataset.uiError=e.message;}
           </script>'''.replace('ADMIN_FLAG',admin))
