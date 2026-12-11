@@ -1,0 +1,56 @@
+# PD0031: configuração inicial autorizada do PostgreSQL 17 já instalado na micro-2 (11/12/2026).
+# Sem DNF, sem repositórios remotos, só loopback, sem papéis nem bases; tarefa systemd v4 de uso único.
+name: Oracle – configurar PostgreSQL 17 micro-2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/oracle-configurar-postgres-micro2.yml']
+permissions:
+  contents: read
+concurrency:
+  group: oracle-ssh-micro2
+  cancel-in-progress: false
+jobs:
+  configuracao:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TENANCY: ocid1.tenancy.oc1..aaaaaaaabv3tzwefjazll6infl44qod2qnicngau72q6xrigyzbmfbdjvxea
+      USUARIO: ocid1.user.oc1..aaaaaaaa5my6or364hvvqd2f54ilcxyi7za4jj3prcej656svfbqvkuufs5a
+      DIGITAL: 9d:25:92:d0:c9:b4:35:8e:54:16:f4:d2:93:11:98:85
+      REGIAO: sa-saopaulo-1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: infra
+      - name: Validar scripts e preparar SDK no runner
+        run: |
+          python3 -m py_compile infra/oracle/executar_configuracao_micro2.py
+          bash -n infra/oracle/configurar_postgres.sh
+          ! grep -nE '^[^#]*\b(dnf|curl|yum)\b' infra/oracle/configurar_postgres.sh | grep -v 'pgrep -x dnf'
+          python3 -m pip install --quiet oci
+      - name: Preparar credenciais temporárias no runner
+        env:
+          ORACLE_SSH_KEY_FILE: ${{ runner.temp }}/diztudo-oracle-ssh/key
+          OCI_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          SSH_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+        run: |
+          test -n "$OCI_KEY" || { echo "::error::Segredo OCI_PRIVATE_KEY ausente"; exit 1; }
+          test -n "$SSH_KEY" || { echo "::error::Segredo ORACLE_SSH_PRIVATE_KEY ausente"; exit 1; }
+          umask 077
+          mkdir -p "$HOME/.oci" "$(dirname "$ORACLE_SSH_KEY_FILE")"
+          printf '%s\n' "$OCI_KEY" > "$HOME/.oci/chave.pem"
+          printf '%s\n' "$SSH_KEY" > "$ORACLE_SSH_KEY_FILE"
+          chmod 600 "$HOME/.oci/chave.pem" "$ORACLE_SSH_KEY_FILE"
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=%s\n' "$USUARIO" "$DIGITAL" "$TENANCY" "$REGIAO" "$HOME/.oci/chave.pem" > "$HOME/.oci/config"
+      - name: Configuração inicial do PostgreSQL 17 na micro-2
+        env:
+          ORACLE_SSH_KEY_FILE: ${{ runner.temp }}/diztudo-oracle-ssh/key
+        run: python3 -u infra/oracle/executar_configuracao_micro2.py
+      - name: Remover credenciais temporárias
+        if: always()
+        env:
+          ORACLE_SSH_KEY_FILE: ${{ runner.temp }}/diztudo-oracle-ssh/key
+        run: rm -f "$HOME/.oci/chave.pem" "$HOME/.oci/config" "$ORACLE_SSH_KEY_FILE"
