@@ -1,0 +1,55 @@
+# PD0031 – recria a diztudo-micro-1 do zero. Decisão do Diego no chat em 11/12/2026 ("Recrie a vm" e, depois de ver
+# as opções e o risco, "Recriar do zero"): a chave privada da antiga Systems não existe mais e o agente da Oracle não
+# responde, então a VM é apagada com o disco (o backup completo de hoje fica guardado) e o provisionar.py a cria de
+# novo na sub-rede da micro-2, com Oracle Linux 9, 50 GB e a chave diztudo-bd.pub. Se faltar vaga de AMD, o
+# provisionador segue tentando por até 90 min (e as rodadas agendadas continuam depois). Uso único.
+name: Oracle – recriar a micro-1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/oracle-recriar-micro1.yml']
+permissions:
+  contents: read
+concurrency:
+  group: oracle-criar-maquina
+  cancel-in-progress: false
+jobs:
+  recriar:
+    if: github.ref == 'refs/heads/main' && github.run_number == 1 && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: 'True'
+      TENANCY: ocid1.tenancy.oc1..aaaaaaaabv3tzwefjazll6infl44qod2qnicngau72q6xrigyzbmfbdjvxea
+      USUARIO: ocid1.user.oc1..aaaaaaaa5my6or364hvvqd2f54ilcxyi7za4jj3prcej656svfbqvkuufs5a
+      DIGITAL: 9d:25:92:d0:c9:b4:35:8e:54:16:f4:d2:93:11:98:85
+      REGIAO: sa-saopaulo-1
+      PROVISIONAR_PRAZO_MIN: '90'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: infra
+      - name: Testar regras de provisionamento (sem acesso à OCI)
+        timeout-minutes: 3
+        run: |
+          python3 -m py_compile infra/oracle/recriar_micro1.py
+          python3 -m unittest discover -s infra/oracle -p 'test_*.py'
+      - name: Configurar a CLI e o SDK da Oracle
+        env:
+          CHAVE: ${{ secrets.OCI_PRIVATE_KEY }}
+        run: |
+          test -n "$CHAVE" || { echo "::error::Falta o segredo OCI_PRIVATE_KEY"; exit 1; }
+          test -s infra/oracle/diztudo-bd.pub
+          pip install -q oci-cli
+          mkdir -p ~/.oci && umask 077
+          printf '%s\n' "$CHAVE" > ~/.oci/chave.pem
+          chmod 600 ~/.oci/chave.pem
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=%s\n' "$USUARIO" "$DIGITAL" "$TENANCY" "$REGIAO" ~/.oci/chave.pem > ~/.oci/config
+      - name: Apagar a micro-1 antiga (backup de hoje preservado)
+        run: python3 -u infra/oracle/recriar_micro1.py
+      - name: Criar a nova micro-1 (provisionador)
+        run: python3 -u infra/oracle/provisionar.py
+      - name: Limpar a chave
+        if: always()
+        run: rm -rf ~/.oci
