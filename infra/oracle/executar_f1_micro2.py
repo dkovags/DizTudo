@@ -66,7 +66,7 @@ def rede(cfg, compartment):
                 for s in subnet.security_list_ids or [])
     print("security_list_5432_aberta_geral=" + str(int(geral)), flush=True)
     require(not geral, "Lista de seguranca ja abre 5432 para qualquer origem; parar e revisar.")
-    nsgs = [n for n in all_rows(net.list_network_security_groups, compartment, vcn_id=subnet.vcn_id)
+    nsgs = [n for n in all_rows(net.list_network_security_groups, compartment_id=compartment, vcn_id=subnet.vcn_id)
             if n.display_name == NSG_NAME and n.lifecycle_state != "TERMINATED"]
     require(len(nsgs) <= 1, "Mais de um NSG com o mesmo nome.")
     if nsgs:
