@@ -20,6 +20,11 @@ if [[ -d "$data" && ! -e "$data/PG_VERSION" ]]; then
     [[ -z $(ls -A "$data") ]]
 fi
 command -v openssl >/dev/null
+# Abortar antes de alterar pacotes se a VM ainda estiver pressionada.
+awk '/^MemAvailable:/{printf "ram_available_mib=%d\n",$2/1024; if($2<300*1024) exit 1}' /proc/meminfo
+if pgrep -x dnf >/dev/null || pgrep -x rpm >/dev/null; then echo PACKAGE_MANAGER_BUSY; exit 1; fi
+rpm -qa >/dev/null
+printf 'rpm_read_ok=1\n'
 curl -fsSI --connect-timeout 10 --max-time 30 https://download.postgresql.org/ >/dev/null
 phase=swap
 printf 'PHASE=%s\n' "$phase"
@@ -48,11 +53,18 @@ printf 'PHASE=%s\n' "$phase"
 log=/var/log/diztudo-postgres17-install.log
 touch "$log"
 chmod 600 "$log"
-dnf -qy --setopt=max_parallel_downloads=1 module disable postgresql >>"$log" 2>&1
+dnf_safe() { dnf -qy --setopt=max_parallel_downloads=1 --setopt=install_weak_deps=False --setopt=timeout=30 --setopt=retries=2 "$@"; }
+printf 'PHASE=module\n'
+phase=module
+dnf_safe --disablerepo='*' --enablerepo=ol9_appstream module disable postgresql >>"$log" 2>&1
+phase=repo
+printf 'PHASE=repo\n'
 if ! rpm -q pgdg-redhat-repo >/dev/null 2>&1; then
-    dnf -qy --setopt=max_parallel_downloads=1 install https://download.postgresql.org/pub/repos/yum/reporpms/EL-9-x86_64/pgdg-redhat-repo-latest.noarch.rpm >>"$log" 2>&1
+    dnf_safe --disablerepo='*' install https://download.postgresql.org/pub/repos/yum/reporpms/EL-9-x86_64/pgdg-redhat-repo-latest.noarch.rpm >>"$log" 2>&1
 fi
-dnf -qy --setopt=max_parallel_downloads=1 install postgresql17-server postgresql17-contrib >>"$log" 2>&1
+phase=pgdg_packages
+printf 'PHASE=pgdg_packages\n'
+dnf_safe --disablerepo='*' --enablerepo=ol9_baseos_latest --enablerepo=ol9_appstream --enablerepo=pgdg-common --enablerepo=pgdg17 install postgresql17-server postgresql17-contrib >>"$log" 2>&1
 rpm -q postgresql17-server postgresql17-contrib --qf '%{NAME}=%{VERSION}\n'
 phase=initdb
 printf 'PHASE=%s\n' "$phase"
