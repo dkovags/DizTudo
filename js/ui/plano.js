@@ -1,6 +1,6 @@
 // Aba 3: plano até a prova, por semana, com semana fixa, atrasados e impressão.
 import { $, esc, pct, num, cor, DIAS, linkSeguro } from './util.js';
-import { gerarPlano, congelar, semana, minutos, listarAtrasados, redistribuirAtrasados, descartarAtrasados, ATRASO_MAX_FRACAO } from '../dominio/plano.js';
+import { gerarPlano, congelar, semana, minutos, listarAtrasados, redistribuirAtrasados, descartarAtrasados, ATRASO_MAX_FRACAO, TIPOS } from '../dominio/plano.js';
 import { FORMULAS } from '../dominio/prioridade.js';
 import { BANCAS } from '../dominio/bancas.js';
 import { hoje, isoParaBR, deISO, ds } from '../dominio/datas.js';
@@ -24,7 +24,9 @@ function blocoHTML(S, d, b, j) {
   const au = proxAula(S, b.t.id);
   const mat = au ? `<br><span class="k">Material: ${linkSeguro(au.link) ? `<a href="${esc(au.link)}" target="_blank" rel="noopener">${esc(au.titulo)}</a>` : esc(au.titulo)}</span>` : '';
   const atr = b.de ? `<span class="atr">Atrasado de ${dm(deISO(b.de))}</span> · ` : '';
-  return `<div class="blk"><span class="t" title="Ordem do bloco no dia">${j + 1}º</span><span><span class="dot" style="background:${cor(b.t.i)}"></span>${esc(b.t.t.nome)}<br><span class="plan-disc">${esc(b.t.d.nome)}</span><br><span class="k">${atr}${b.tipo} · ${b.dur} min</span>${mat}</span><input type="checkbox" data-done="${esc(b.id)}" data-top="${esc(b.t.id)}" data-day="${d.key}" ${S.done[b.id] ? 'checked' : ''} aria-label="Concluído"></div>`;
+  const editavel=!d.previsao&&!d.prova&&!d.vespera&&b.tipo!==TIPOS.vespera&&!!S.agenda[d.key];
+  const grip=editavel?`<button class="plan-grip nao-imprimir" type="button" data-plan-grip aria-label="Mover ${esc(b.t.t.nome)}" title="Arraste ou toque para mover" ${S.done[b.id]?'hidden':''}><svg viewBox="0 0 16 20" width="16" height="20" aria-hidden="true"><path d="M5 4h.01M11 4h.01M5 10h.01M11 10h.01M5 16h.01M11 16h.01" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button>`:'';
+  return `<div class="blk" data-plan-id="${esc(b.id)}"><span class="plan-order"><span class="t" title="Ordem do bloco no dia">${j + 1}º</span>${grip}</span><span><span class="dot" style="background:${cor(b.t.i)}"></span>${esc(b.t.t.nome)}<br><span class="plan-disc">${esc(b.t.d.nome)}</span><br><span class="k">${atr}${b.tipo} · ${b.dur} min</span>${mat}</span><input type="checkbox" data-done="${esc(b.id)}" data-top="${esc(b.t.id)}" data-day="${d.key}" ${S.done[b.id] ? 'checked' : ''} aria-label="Concluído"></div>`;
 }
 
 function diaHTML(S, d) {
@@ -34,7 +36,7 @@ function diaHTML(S, d) {
   const aviso = d.prova ? '<p class="no">Dia da prova</p>'
     : d.vespera ? '<p class="small mute">Véspera · revisão leve</p>' : '';
   const corpo = d.blocos.length ? d.blocos.map((b, j) => blocoHTML(S, d, b, j)).join('') : (d.prova ? '' : '<p class="small mute">Sem horas disponíveis.</p>');
-  return `<div class="day${d.vespera ? ' vespera' : ''}${d.previsao ? ' previsao' : ''}"><h3>${DIAS[d.dia.getDay()]} ${dm(d.dia)}${marcas}<small class="plan-day-hours">${num(d.blocos.reduce((a,b)=>a+b.dur,0)/60)}h</small></h3>${!d.prova&&!d.previsao&&S.agenda[d.key]?`<button class="plan-edit-day dt-link" type="button" data-ajustar-dia="${esc(d.key)}">Editar atividades</button>`:''}${aviso}${corpo}</div>`;
+  return `<div data-plan-dia="${esc(d.key)}" ${!d.previsao&&!d.prova&&!d.vespera&&S.agenda[d.key]?'data-plan-destino':''} class="day${d.vespera ? ' vespera' : ''}${d.previsao ? ' previsao' : ''}"><h3>${DIAS[d.dia.getDay()]} ${dm(d.dia)}${marcas}<small class="plan-day-hours">${num(d.blocos.reduce((a,b)=>a+b.dur,0)/60)}h</small></h3>${!d.prova&&!d.previsao&&S.agenda[d.key]?`<button class="plan-edit-day dt-link" type="button" data-ajustar-dia="${esc(d.key)}">Editar atividades</button>`:''}${aviso}${corpo}</div>`;
 }
 
 // Relatório em fluxo contínuo, independente dos cards da interface.
@@ -89,7 +91,89 @@ function abrirEdicao(ctx,dia){
   const agenda=copiarAgenda(ctx.S,hoje());if(!agenda[dia])return;
   edicao={dia,agenda};$('planDiaTitulo').textContent='Atividades de '+isoParaBR(dia);$('planDiaMsg').textContent='';renderEdicao(ctx);$('planDiaDialog').showModal();
 }
+function montarMovimento(ctx){
+  const semanaEl=$('semana'), dlg=$('planMoverDialog'), data=$('planMoverData'), troca=$('planMoverTroca'), erro=$('planMoverErro'), msg=$('planMoverMsg');
+  let selecao=null, gesto=null, suprimirClique=0, frame=0, ghost=null, alvo=null, timer=0;
+  function aviso(t){clearTimeout(timer);msg.textContent=t;msg.hidden=false;timer=setTimeout(()=>{msg.hidden=true;},5500);}
+  function executar(origem,id,destino,outro=''){
+    const agenda=copiarAgenda(ctx.S,hoje());
+    const e=outro?trocarAtividades(ctx.S,agenda,origem,id,destino,outro):moverAtividade(ctx.S,agenda,origem,id,destino);
+    if(e)return e;
+    Object.assign(ctx.S.agenda,agenda);ctx.salvar();render(ctx);aviso(outro?'Atividades trocadas.':'Atividade movida para '+isoParaBR(destino)+'.');return '';
+  }
+  function atualizarTrocas(){
+    const k=data.value, agenda=copiarAgenda(ctx.S,hoje());
+    troca.replaceChildren(new Option('Sem troca',''));
+    for(const b of agenda[k]?.blocos||[]){if(!ctx.S.done[b.id]&&b.tipo!==TIPOS.vespera)troca.add(new Option((ctx.achar(b.top)?.t.nome||b.top)+' · '+b.dur+' min',b.id));}
+    troca.disabled=!k||troca.options.length<2;erro.textContent='';
+  }
+  function abrir(grip){
+    const row=grip.closest('[data-plan-id]'), dia=row.closest('[data-plan-dia]').dataset.planDia, id=row.dataset.planId;
+    const agenda=copiarAgenda(ctx.S,hoje()), b=agenda[dia]?.blocos.find(x=>x.id===id);
+    if(!b||ctx.S.done[id])return;
+    selecao={dia,id};$('planMoverNome').textContent=(ctx.achar(b.top)?.t.nome||b.top)+' · '+b.dur+' min';
+    data.replaceChildren(new Option('Selecione o dia',''));
+    for(const k of Object.keys(agenda)){if(k!==dia&&!(ctx.S.prova&&ds(new Date(deISO(k).getFullYear(),deISO(k).getMonth(),deISO(k).getDate()+1))===ctx.S.prova))data.add(new Option(isoParaBR(k),k));}
+    atualizarTrocas();dlg.showModal();
+  }
+  data.addEventListener('change',atualizarTrocas);
+  $('planMoverFechar').addEventListener('click',()=>dlg.close());
+  dlg.addEventListener('close',()=>{selecao=null;});
+  $('planMoverSalvar').addEventListener('click',()=>{if(!selecao)return;const e=executar(selecao.dia,selecao.id,data.value,troca.value);if(e){erro.textContent=e;return;}dlg.close();});
+  semanaEl.addEventListener('click',e=>{const grip=e.target.closest('[data-plan-grip]');if(!grip)return;if(performance.now()<suprimirClique){e.preventDefault();return;}abrir(grip);});
+  function limparAlvo(){if(alvo)alvo.classList.remove('plan-drop-target');alvo=null;}
+  function detectar(){
+    limparAlvo();if(!gesto?.ativo)return;
+    const el=document.elementFromPoint(gesto.x,gesto.y),dia=el?.closest('[data-plan-destino]');
+    if(!dia||dia.dataset.planDia===gesto.dia)return;
+    const row=el.closest('[data-plan-id]');
+    alvo=row||dia;alvo.classList.add('plan-drop-target');
+  }
+  function animar(){
+    if(!gesto?.ativo)return;
+    const top=72,bottom=innerHeight-70,y=gesto.y;
+    const v=y<top+40?-Math.min(18,(top+40-y)/3):y>bottom-40?Math.min(18,(y-bottom+40)/3):0;
+    if(v){window.scrollBy(0,v);detectar();}
+    frame=requestAnimationFrame(animar);
+  }
+  function terminar(){
+    cancelAnimationFrame(frame);limparAlvo();ghost?.remove();ghost=null;semanaEl.classList.remove('plan-dragging');
+    if(gesto?.grip.hasPointerCapture?.(gesto.pointer))gesto.grip.releasePointerCapture(gesto.pointer);
+    gesto=null;
+  }
+  semanaEl.addEventListener('pointerdown',e=>{
+    const grip=e.target.closest('[data-plan-grip]');if(!grip||grip.hidden||e.button!==0||gesto)return;
+    const row=grip.closest('[data-plan-id]'),dia=row.closest('[data-plan-dia]').dataset.planDia;
+    gesto={grip,row,dia,id:row.dataset.planId,pointer:e.pointerId,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,ativo:false};
+    try{grip.setPointerCapture(e.pointerId);}catch{}
+  });
+  document.addEventListener('pointermove',e=>{
+    if(!gesto||gesto.pointer!==e.pointerId)return;
+    gesto.x=e.clientX;gesto.y=e.clientY;
+    if(!gesto.ativo&&Math.hypot(gesto.x-gesto.x0,gesto.y-gesto.y0)<8)return;
+    if(!gesto.ativo){
+      gesto.ativo=true;semanaEl.classList.add('plan-dragging');
+      ghost=document.createElement('div');ghost.className='plan-drag-ghost';
+      const b=ctx.S.agenda[gesto.dia]?.blocos.find(b=>b.id===gesto.id);
+      ghost.textContent=ctx.achar(b?.top)?.t.nome||'Atividade';document.body.append(ghost);
+      frame=requestAnimationFrame(animar);
+    }
+    e.preventDefault();ghost.style.left=gesto.x+'px';ghost.style.top=gesto.y+'px';detectar();
+  },{passive:false});
+  document.addEventListener('pointerup',e=>{
+    if(!gesto||gesto.pointer!==e.pointerId)return;
+    if(!gesto.ativo){terminar();return;}
+    gesto.x=e.clientX;gesto.y=e.clientY;detectar();
+    const dia=alvo?.closest('[data-plan-destino]')?.dataset.planDia, outro=alvo?.dataset.planId||'',{id,dia:origem}=gesto;
+    suprimirClique=performance.now()+400;terminar();
+    if(!dia)return;
+    const err=executar(origem,id,dia,outro);if(err)aviso(err);
+  });
+  document.addEventListener('pointercancel',e=>{if(gesto?.pointer===e.pointerId)terminar();});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&gesto)terminar();});
+}
 export function montar(ctx) {
+  montarMovimento(ctx);
   const cfg=$('planConfig'), data=$('planData'), horas=$('planHoras'), dlg=$('planDiaDialog');
   function ajustarData(){horas.value=data.value?horasDoDia(ctx.S,deISO(data.value)).h:'';}
   $('planAjustar').addEventListener('click',()=>{cfg.open=!cfg.open;if(cfg.open){data.min=ds(hoje());data.value=ds(hoje());ajustarData();}});
@@ -144,6 +228,7 @@ export function montar(ctx) {
       delete S.done[id];
       if (S.estudos[top]) S.estudos[top] = S.estudos[top].filter(x => x !== day);
     }
+    const grip=e.target.closest('[data-plan-id]')?.querySelector('[data-plan-grip]');if(grip)grip.hidden=e.target.checked;
     ctx.salvar();
     atualizarResumo(ctx);
   });

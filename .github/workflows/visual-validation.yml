@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, integracao/mapa-mobile-compacto, integracao/cabecalho-simples, integracao/painel-mapa-compacto, integracao/mapa-estacoes-proximas, integracao/titulos-unicos, integracao/plano-ajustavel, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, integracao/mapa-mobile-compacto, integracao/cabecalho-simples, integracao/painel-mapa-compacto, integracao/mapa-estacoes-proximas, integracao/titulos-unicos, integracao/plano-ajustavel, integracao/plano-arrastar, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -37,7 +37,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=24"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=24"></script><script type="module">
+          s=s.replace('<script type="module" src="js/main.js?v=25"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=25"></script><script type="module">
           import { desenhar, linhasRotulo } from './js/ui/linha.js?v=22';
           import { partesConcurso } from './js/ui/visual-v2.js?v=23';
           import { indicesPorFormato } from './js/ui/questoes.js?v=12';
@@ -89,6 +89,21 @@ jobs:
             el('mcAdicionar').click();el('mcAcervo').click();const cat=el('buscaRes').querySelector('[data-ed]');check(!!cat,'catálogo');cat.click();check(el('mcTitulo').textContent==='Iniciar preparação'&&el('aplicar').textContent==='Iniciar preparação'&&!el('mcAvancado').open&&!el('mcDetalhesPrograma').open,'acervo com resumo sem edição');check(!!el('mcResumoOrgao').textContent&&!!el('mcResumoCargo').textContent&&el('mcResumoCargo').textContent!==el('cargo').value,'órgão separado do cargo');el('mcCancelar').click();
             go('inicio');check(el('dtAlvo').textContent==='Teste de interface','concurso real');check(el('dtAgenda').textContent.includes('Português'),'agenda calculada');
             go('plano');check(!el('plano').hidden&&el('semana').children.length>0,'plano real');check(!el('plano').querySelector('h2#planoTit')&&el('imprimir').getBoundingClientRect().height>0,'plano sem título duplicado e com impressão');checkCards(el('kpis'));check(el('kpis').children.length===2&&!el('planConfig').open,'agenda compacta');check(el('printTit').querySelectorAll('tbody').length===el('semana').children.length,'relatório de todos os dias');check(el('printTit').querySelectorAll('.pr-square').length===el('semana').querySelectorAll('[data-done]').length,'atividades preservadas no relatório');const c=el('semana').querySelector('input[data-done]');check(!!c,'bloco');c.click();check(el('printTit').textContent.includes('✓'),'conclusão atualizada no relatório');el('planAjustar').click();check(el('planConfig').open&&el('planData').value!==''&&el('planHoras').value!=='','ajuste visível e preenchido');el('planAjustar').click();const edit=el('semana').querySelector('[data-ajustar-dia]');check(!!edit,'edição por dia');edit.click();check(el('planDiaDialog').open&&el('planDiaLista').children.length>0,'editor de atividades');el('planDiaFechar').click();check(!el('planDiaDialog').open&&el('printTit').textContent.includes('✓'),'cancelamento preserva conclusões');
+            const grips=()=>[...el('semana').querySelectorAll('[data-plan-grip]:not([hidden])')];
+            const g=grips()[0], source=g.closest('[data-plan-id]'), day=source.closest('[data-plan-dia]').dataset.planDia, orig=source.dataset.planId;
+            check(!!g&&c.closest('[data-plan-id]').querySelector('[data-plan-grip]').hidden,'concluída sem arraste');
+            g.click();check(el('planMoverDialog').open,'toque na caixa abre movimento');const dates=el('planMoverData');check(dates.options.length>1,'destinos de movimento');dates.selectedIndex=1;dates.dispatchEvent(new Event('change'));check(el('planMoverTroca').options.length>=1,'alternativa de troca');el('planMoverFechar').click();
+            check(!el('planMoverDialog').open&&source.isConnected,'cancelamento de movimento');
+            const duration=r=>r.querySelector('.k').textContent.match(/(\\d+) min/)?.[1];
+            const target=grips().map(x=>x.closest('[data-plan-id]')).find(r=>r.closest('[data-plan-dia]').dataset.planDia!==day&&duration(r)===duration(source));
+            check(!!target,'destino de troca por arraste');
+            const targetId=target.dataset.planId,targetDay=target.closest('[data-plan-dia]').dataset.planDia;
+            target.scrollIntoView({block:'center'});const rr=target.getBoundingClientRect(),xx=rr.left+rr.width/2,yy=rr.top+rr.height/2;
+            g.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:77,pointerType:'touch',button:0,clientX:xx-25,clientY:yy-25}));
+            document.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,cancelable:true,pointerId:77,pointerType:'touch',clientX:xx,clientY:yy}));
+            document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:77,pointerType:'touch',clientX:xx,clientY:yy}));
+            check(![...el('semana').querySelectorAll('[data-plan-id]')].some(r=>r.dataset.planId===orig||r.dataset.planId===targetId)&&el('planMoverMsg').textContent==='Atividades trocadas.','troca direta por arraste');
+            check(el('printTit').textContent.includes('✓'),'arraste preserva conclusão e relatório');
             go('inicio');check(el('dtHoras').textContent!=='0h','horas concluídas');checkCards(document.querySelector('.dt-metrics'));
             for(const id of ['questoes','lacunas','desempenho','acervo','perfil','radar']){go(id);check(!el(id).hidden,'tela '+id);check(!Array.from(el(id).querySelectorAll('h1,h2')).some(n=>n.textContent.trim()===el('dtCrumb').textContent.trim()),'sem título duplicado '+id);}
             check(el('radarMsg').textContent.includes('API'),'radar modo local');
@@ -171,8 +186,8 @@ jobs:
           s=s.replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
           Path('test-ui-local.html').write_text(s)
           t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-          t=t.replace('<script type="module" src="js/main.js?v=24"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=24';
+          t=t.replace('<script type="module" src="js/main.js?v=25"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=25';
           const el=id=>document.getElementById(id);
           const ctx=iniciarApp({repo:{salvar:()=>true,flush:async()=>{}},modo:'prototipo',dados:null,provas:[]});
           el('gate').hidden=true;
@@ -187,8 +202,8 @@ jobs:
           for papel in ('estudante','administrador'):
               admin='true' if papel=='administrador' else 'false'
               t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-              t=t.replace('<script type="module" src="js/main.js?v=24"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=24';
+              t=t.replace('<script type="module" src="js/main.js?v=25"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=25';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw Error(msg)};
           try{
