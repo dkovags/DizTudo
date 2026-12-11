@@ -138,9 +138,14 @@ final class App
      * bloco, o mesmo modelo de ia. Devolve o modelo e o rótulo provedor:modelo gravado em cadernos.modelo_ia.
      * @return array{0:?Modelo, 1:string}
      */
-    public static function modeloClassificacao(Config $config): array
+    public static function modeloClassificacao(Config $config, ?string $modeloForcado = null, ?int $maxForcado = null, ?int $timeout = null): array
     {
         $c = $config->get('ia.classificacao');
+        if (($modeloForcado !== null || $maxForcado !== null) && is_array($c) && !empty($c['chave'])) {
+            // avaliação de outro modelo (avaliar-ia --modelo): mesma chave do bloco, só muda modelo, limite de saída e espera
+            if ($modeloForcado !== null) $c['modelo'] = $modeloForcado;
+            if ($maxForcado !== null) $c['max_tokens'] = $maxForcado;
+        }
         if (!is_array($c) || empty($c['chave'])) {
             $prov = (string)$config->get('ia.provedor', 'gemini');
             return [self::modelo($config), $prov . ':' . (string)$config->get('ia.modelo', $prov === 'anthropic' ? 'claude-sonnet-5-5' : 'gemini-3.5-flash')];
@@ -150,7 +155,7 @@ final class App
         $max = (int)($c['max_tokens'] ?? 8000);
         $m = match ($prov) {
             'gemini' => new ClienteGemini((string)$c['chave'], $modelo, $max),
-            'anthropic' => new ClienteAnthropic((string)$c['chave'], $modelo, $max),
+            'anthropic' => new ClienteAnthropic((string)$c['chave'], $modelo, $max, $timeout ?? 120),
             default => throw new \RuntimeException('ia.classificacao.provedor deve ser "gemini" ou "anthropic"'),
         };
         return [$m, "$prov:$modelo"];

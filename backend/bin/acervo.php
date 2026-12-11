@@ -28,7 +28,8 @@ declare(strict_types=1);
 //   php bin/acervo.php bases | rotacionar – tamanho das bases de questões | passa para a base auxiliar os concursos que
 //                                          saíram da janela da principal (Cebraspe: 10 anos); mensal com questoes.rotacao_mensal
 //   php bin/acervo.php piloto-fgv <arquivo_id> – classifica um único caderno com a base FGV pausada
-//   php bin/acervo.php avaliar-ia <arquivo_id>... – mede a IA da classificação contra as classificações prontas
+//   php bin/acervo.php avaliar-ia [--modelo=claude-…] [--max-tokens=n] [--resumo] <arquivo_id>... – mede a IA da classificação
+//                                          contra as classificações prontas (--modelo: Haiku, Sonnet ou Opus 5.5 com a mesma chave)
 //   php bin/acervo.php resumo
 require __DIR__ . '/../src/bootstrap.php';
 
@@ -724,7 +725,15 @@ switch ($cmd) {
             $log('avaliar-ia: falta o bloco ia.classificacao (provedor, modelo, chave) no config.php');
             exit(2);
         }
-        [$modeloAval, $rotuloAval] = App::modeloClassificacao($config);
+        $opcAval = [];
+        foreach (array_slice($argv, 2) as $a) if (preg_match('/^--([a-z-]+)(?:=(.*))?$/D', $a, $m)) $opcAval[$m[1]] = $m[2] ?? true;
+        $modeloForcado = isset($opcAval['modelo']) ? (string)$opcAval['modelo'] : null;
+        if ($modeloForcado !== null && !in_array($modeloForcado, ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'], true)) {
+            $log("avaliar-ia: modelo $modeloForcado fora da lista (Haiku, Sonnet ou Opus 5.5)");
+            exit(2);
+        }
+        $maxForcado = isset($opcAval['max-tokens']) ? max(1000, min(32000, (int)$opcAval['max-tokens'])) : null;
+        [$modeloAval, $rotuloAval] = App::modeloClassificacao($config, $modeloForcado, $maxForcado, $modeloForcado !== null || $maxForcado !== null ? 600 : null);
         $servAval = new ClassificacaoService(new QuestoesRepository($db, $basesQ), $repo, $modeloAval, 100000);
         $somaAval = ['questoes' => 0, 'disciplina' => 0, 'assunto' => 0, 'pedidos' => 0, 'tokens_entrada' => 0, 'tokens_saida' => 0];
         foreach (array_slice($argv, 2) as $idAval) {
@@ -737,7 +746,7 @@ switch ($cmd) {
                 continue;
             }
             $log("avaliar-ia $idAval ($bancaAval, $rotuloAval): " . json_encode(array_diff_key($ra, ['divergencias' => 1]), JSON_UNESCAPED_UNICODE));
-            foreach ($ra['divergencias'] as $dv) $log("  diverge $dv");
+            if (empty($opcAval['resumo'])) foreach ($ra['divergencias'] as $dv) $log("  diverge $dv");
             foreach ($somaAval as $k => $_) $somaAval[$k] += $ra[$k];
         }
         $pct = fn($a) => $somaAval['questoes'] ? round(100 * $a / $somaAval['questoes']) . '%' : '-';

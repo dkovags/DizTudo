@@ -834,6 +834,10 @@ confere(!$eA->sobrecarga && str_contains($eA->getMessage(), 'model: not found'),
 igual([get_class($mC), $rC], [\DizTudo\Infra\Anthropic\ClienteAnthropic::class, 'anthropic:claude-haiku-5-5'], 'classificação com bloco próprio usa o Haiku');
 [$mC, $rC] = \DizTudo\App::modeloClassificacao(new \DizTudo\Application\Config(['ia' => ['provedor' => 'gemini', 'chave' => 'g', 'modelo' => 'gemini-3.5-flash']]));
 igual([get_class($mC), $rC], [\DizTudo\Infra\Gemini\ClienteGemini::class, 'gemini:gemini-3.5-flash'], 'sem bloco, a classificação usa o modelo geral');
+[$mC, $rC] = \DizTudo\App::modeloClassificacao(new \DizTudo\Application\Config(['ia' => ['classificacao' => ['provedor' => 'anthropic', 'modelo' => 'claude-haiku-5-5', 'chave' => 'a']]]), 'claude-sonnet-5-5', 16000, 600);
+igual([get_class($mC), $rC], [\DizTudo\Infra\Anthropic\ClienteAnthropic::class, 'anthropic:claude-sonnet-5-5'], 'avaliar-ia --modelo troca o modelo com a mesma chave');
+[$mC, $rC] = \DizTudo\App::modeloClassificacao(new \DizTudo\Application\Config(['ia' => ['provedor' => 'gemini', 'chave' => 'g', 'modelo' => 'gemini-3.5-flash']]), 'claude-opus-5-5');
+igual($rC, 'gemini:gemini-3.5-flash', 'sem bloco próprio, --modelo não cria cliente da Anthropic');
 
 // Cebraspe antiga, sem linha em branco: o comando do grupo seguinte (e o caso clínico) vêm colados no item
 $cola = "Considerando o quadro, julgue os itens a seguir.\n\n1 O primeiro item afirma algo correto sobre o tema.\n\n"

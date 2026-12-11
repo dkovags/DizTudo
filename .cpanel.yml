@@ -167,6 +167,16 @@ deployment:
       echo "Código de saída: $codigo";
       if [ "$codigo" -eq 0 ]; then /bin/mkdir -p "$base-concluido"; fi;
       } >> /home/kovagsco/reabrir-pacotes.log 2>&1'
+    # Teste de modelos na classificação (11/12/2026, autorizado pelo Diego no chat): Haiku, Sonnet e Opus 5.5 nos 8 cadernos
+    # com gabarito do Opus, em segundo plano, uma vez só. Log em acervo_avaliar_modelos.log (publicado em servidor_logs).
+    - >-
+      /bin/sh -c '
+      cd /home/kovagsco/public_html/api/diztudo || exit 1;
+      umask 077;
+      base=/home/kovagsco/avaliar-modelos-20261211;
+      if [ -d "$base-concluido" ]; then exit 0; fi;
+      /bin/mkdir -p "$base-concluido";
+      setsid nohup /bin/sh bin/avaliar-modelos.sh >> /home/kovagsco/public_html/api/diztudo/acervo_avaliar_modelos.log 2>&1 < /dev/null &'
     # Avaliação da IA da classificação (PD0021) contra os 3 cadernos classificados pelo Claude, quando o config tiver o bloco
     # ia.classificacao. Roda a cada deploy até dar certo (no máximo 3 vezes); resultado no log privado. Retirar depois.
     - >-
