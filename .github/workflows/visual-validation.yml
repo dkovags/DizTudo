@@ -1,7 +1,7 @@
 name: DizTudo visual validation
 on:
   push:
-    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, main]
+    branches: [integracao/visual-diztudo-2, integracao/mapa-dominio-diagonal, integracao/disciplinas-interativas, integracao/mapa-compacto-alternativas, integracao/mapa-separador-barra, integracao/questoes-formato, integracao/ia-taxonomia, integracao/taxonomia-ia-producao, integracao/meus-concursos-v2, integracao/resumo-concurso, integracao/perfis-usuario-admin, integracao/cards-indicadores, integracao/impressao-plano, integracao/mapa-mobile-compacto, main]
     paths: ['index.html','css/diztudo-v2.css','js/ui/**','.github/workflows/visual-validation.yml']
   workflow_dispatch:
 permissions:
@@ -36,8 +36,8 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('index.html').read_text()
-          s=s.replace('<script type="module" src="js/main.js?v=17"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=17"></script><script type="module">
-          import { desenhar, linhasRotulo } from './js/ui/linha.js?v=6';
+          s=s.replace('<script type="module" src="js/main.js?v=19"></script>', '''<script>window.claude={use:async()=>null};</script><script type="module" src="js/main.js?v=19"></script><script type="module">
+          import { desenhar, linhasRotulo } from './js/ui/linha.js?v=19';
           import { indicesPorFormato } from './js/ui/questoes.js?v=12';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
@@ -118,6 +118,11 @@ jobs:
             check(linhasRotulo('Língua Portuguesa e Língua Inglesa e Tecnologia da Informação').join('|')==='Português /|Inglês /|TI','múltiplas conjunções');
             check(linhasRotulo('Reconhecimento de Padrões Complexos').every(l=>!l.endsWith('/')),'quebra por largura sem barra');
             check(Number(labels[0].getAttribute('font-size'))<=11,'fonte compacta');
+            const mobile=innerWidth<=780, circ=est[0].querySelector('circle');
+            check(Number(circ.getAttribute('r'))===(mobile?17:24),'raio responsivo');
+            check(Number(circ.getAttribute('stroke-width'))===(mobile?4.5:6),'anel responsivo');
+            check(!mobile||Number(est[0].querySelector('rect').getAttribute('width'))===44,'alvo de toque 44px');
+            check(!mobile||Number(labels[0].getAttribute('font-size'))===9.5,'diagonal compacta no celular');
             go('questoes');
             const amostra=[{tipo:'ME'},{tipo:'CE'},{tipo:'ME'}];
             check(indicesPorFormato(amostra,'CE').map(x=>x.i).join(',')==='1','filtro CE mantém índices');
@@ -146,8 +151,8 @@ jobs:
           s=s.replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
           Path('test-ui-local.html').write_text(s)
           t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-          t=t.replace('<script type="module" src="js/main.js?v=17"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=17';
+          t=t.replace('<script type="module" src="js/main.js?v=19"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=19';
           const el=id=>document.getElementById(id);
           const ctx=iniciarApp({repo:{salvar:()=>true,flush:async()=>{}},modo:'prototipo',dados:null,provas:[]});
           el('gate').hidden=true;
@@ -162,8 +167,8 @@ jobs:
           for papel in ('estudante','administrador'):
               admin='true' if papel=='administrador' else 'false'
               t=Path('index.html').read_text().replace('<script src="https://kovags.com/portal/registro.js?v=1"></script>','')
-              t=t.replace('<script type="module" src="js/main.js?v=17"></script>', '''<script type="module">
-          import { iniciarApp } from './js/ui/app.js?v=17';
+              t=t.replace('<script type="module" src="js/main.js?v=19"></script>', '''<script type="module">
+          import { iniciarApp } from './js/ui/app.js?v=19';
           const el=id=>document.getElementById(id);
           const check=(ok,msg)=>{if(!ok)throw Error(msg)};
           try{

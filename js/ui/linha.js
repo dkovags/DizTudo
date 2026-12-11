@@ -2,7 +2,7 @@
 import { $, esc, pct, cor } from './util.js';
 import { dominioMedido } from '../dominio/proficiencia.js';
 
-const R = 24, Y = 34, PASSO = 74, ANGULO = 45;
+const ANGULO = 45;
 const PROJ = Math.SQRT1_2;
 
 // Abreviação apenas visual: não modifica os nomes nem identificadores do edital.
@@ -54,7 +54,10 @@ export function desenhar(ctx) {
   if (!disponivel || fig.hidden) return;
   const disc = ctx.S.disc, n = disc.length;
   if (!n) { svg.replaceChildren(); fig.style.width = ''; fig.style.height = ''; return; }
-  const TAM=disponivel<500?10:11, entre=TAM+3;
+  const mobile=window.matchMedia('(max-width: 780px)').matches;
+  const R=mobile?17:24, Y=mobile?26:34, PASSO=mobile?55:74;
+  const anel=mobile?4.5:6, trilho=mobile?5.5:8, valorTam=mobile?12:14;
+  const TAM=mobile?9.5:disponivel<500?10:11, entre=TAM+(mobile?2:3);
   const medida = document.createElement('canvas').getContext('2d');
   if (medida) medida.font = '600 '+TAM+'px Figtree, system-ui, sans-serif';
   const nomes = disc.map(d => String(d.nome || 'Disciplina'));
@@ -62,15 +65,15 @@ export function desenhar(ctx) {
   const medir = s => Math.ceil((medida ? medida.measureText(s).width : s.length*TAM)*1.12);
   const larguras=rotulos.map(ls=>Math.max(...ls.map(medir)));
   const linhas=Math.max(...rotulos.map(ls=>ls.length));
-  const passoMin=Math.max(PASSO,Math.ceil((linhas*entre+TAM)*Math.SQRT2+12));
+  const passoMin=Math.max(PASSO,Math.ceil((linhas*entre+TAM)*Math.SQRT2+(mobile?8:12)));
   // As linhas paralelas à diagonal crescem para a direita e para baixo.
   const esquerda=Math.ceil(Math.max(R+12,...larguras.map((w,i)=>w*PROJ-i*passoMin+12)));
   const direita=Math.ceil(Math.max(R+12,(linhas-1)*entre*PROJ+TAM+12));
   const largura=Math.max(disponivel,esquerda+direita+(n-1)*passoMin);
   const passo=n>1?(largura-esquerda-direita)/(n-1):0;
   const x0=n>1?esquerda:Math.max(esquerda,Math.min(largura-direita,Math.floor(largura/2)));
-  const yNome=Y+R+17;
-  const altura=Math.ceil(yNome+Math.max(...rotulos.map((ls,i)=>(larguras[i]+(ls.length-1)*entre)*PROJ))+TAM+10);
+  const yNome=Y+R+(mobile?13:17);
+  const altura=Math.ceil(yNome+Math.max(...rotulos.map((ls,i)=>(larguras[i]+(ls.length-1)*entre)*PROJ))+TAM+(mobile?6:10));
   fig.style.width = largura+'px';
   fig.style.height = altura+'px';
   svg.setAttribute('viewBox', '0 0 '+largura+' '+altura);
@@ -78,13 +81,14 @@ export function desenhar(ctx) {
   const tops = ctx.topicos();
   const x = i => x0+i*passo;
   let s = '';
-  for(let i=0;i<n-1;i++) s += '<line x1="'+x(i)+'" y1="'+Y+'" x2="'+x(i+1)+'" y2="'+Y+'" stroke="'+cor(i)+'" stroke-width="8" stroke-linecap="round"/>';
+  for(let i=0;i<n-1;i++) s += '<line x1="'+x(i)+'" y1="'+Y+'" x2="'+x(i+1)+'" y2="'+Y+'" stroke="'+cor(i)+'" stroke-width="'+trilho+'" stroke-linecap="round"/>';
   disc.forEach((d,i) => {
     const cx=x(i), m=dominioMedido(ctx.S,tops,d), valor=m==null?'–':pct(m);
     const descricao=nomes[i]+': '+(m==null?'ainda sem respostas':valor+' de domínio medido');
     s += '<g class="dt-estacao" role="button" tabindex="0" data-disciplina="'+i+'" aria-label="'+esc(descricao+' — abrir disciplina')+'"><title>'+esc(descricao+' — abrir disciplina')+'</title>'
-      + '<circle cx="'+cx+'" cy="'+Y+'" r="'+R+'" fill="var(--bg)" stroke="'+cor(i)+'" stroke-width="6"/>'
-      + '<text class="dt-estacao-valor" x="'+cx+'" y="'+Y+'" text-anchor="middle" dominant-baseline="central" font-family="Figtree, sans-serif" font-weight="800" font-size="14" fill="currentColor">'+valor+'</text>'
+      + (mobile?'<rect x="'+(cx-22)+'" y="'+(Y-22)+'" width="44" height="44" fill="transparent" pointer-events="all"/>':'')
+      + '<circle cx="'+cx+'" cy="'+Y+'" r="'+R+'" fill="var(--bg)" stroke="'+cor(i)+'" stroke-width="'+anel+'"/>'
+      + '<text class="dt-estacao-valor" x="'+cx+'" y="'+Y+'" text-anchor="middle" dominant-baseline="central" font-family="Figtree, sans-serif" font-weight="800" font-size="'+valorTam+'" fill="currentColor">'+valor+'</text>'
       + '<line x1="'+cx+'" y1="'+(Y+R+3)+'" x2="'+cx+'" y2="'+(yNome-6)+'" stroke="currentColor" stroke-opacity=".4" stroke-width="1.5"/>'
       + '<text class="dt-estacao-nome" x="'+cx+'" y="'+yNome+'" transform="rotate(-'+ANGULO+' '+cx+' '+yNome+')" text-anchor="end" dominant-baseline="central" font-family="Figtree, sans-serif" font-weight="600" font-size="'+TAM+'" fill="var(--mute)">'+rotulos[i].map((l,j)=>'<tspan x="'+cx+'" dy="'+(j?entre:0)+'">'+esc(l)+'</tspan>').join('')+'</text></g>';
   });

@@ -130,3 +130,6 @@ body:has(.dt-shell){--bg:var(--dt-bg);--card:var(--dt-panel);--ink:light-dark(#2
   #printTit .pr-table .pr-ord,#printTit .pr-table .pr-min,#printTit .pr-table .pr-check{text-align:center}
   #printTit .pr-square{display:inline-block;width:11pt;height:11pt;line-height:11pt;border:.75pt solid #555;text-align:center;color:#4b2a7b;font-size:10pt}
 }
+
+/* Estações compactas no celular, mantendo alvo de toque de 44px. */
+@media(max-width:780px){.dt-estacao:hover circle,.dt-estacao:focus-visible circle{stroke-width:6}}
