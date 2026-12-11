@@ -4,7 +4,7 @@ import { gerarPlano, congelar, semana, minutos, listarAtrasados, redistribuirAtr
 import { FORMULAS } from '../dominio/prioridade.js';
 import { BANCAS } from '../dominio/bancas.js';
 import { hoje, isoParaBR, deISO, ds } from '../dominio/datas.js';
-import { copiarAgenda, moverAtividade, ordenarAtividade } from '../dominio/ajuste-plano.js?v=24';
+import { copiarAgenda, moverAtividade, ordenarAtividade, trocarAtividades } from '../dominio/ajuste-plano.js?v=24';
 import { horasDoDia } from '../dominio/plano.js';
 import { proxAula } from '../dominio/material.js';
 
@@ -81,7 +81,8 @@ function renderEdicao(ctx){
   lista.innerHTML=a.blocos.map((b,i)=>{
     const t=ctx.achar(b.top),feito=!!ctx.S.done[b.id];
     const op=dias.filter(k=>k!==edicao.dia).map(k=>'<option value="'+esc(k)+'">'+esc(isoParaBR(k))+'</option>').join('');
-    return '<article class="plan-edit-item"><b>'+esc(t?.t.nome||b.top)+'</b><span class="small mute">'+esc(b.tipo)+' · '+b.dur+' min</span>'+(feito?'<span class="small">Concluída</span>':'<div class="plan-edit-controls"><button type="button" class="btn alt" data-ord="-1" data-id="'+esc(b.id)+'" aria-label="Subir atividade" '+(i===0||ctx.S.done[a.blocos[i-1]?.id]?'disabled':'')+'>↑</button><button type="button" class="btn alt" data-ord="1" data-id="'+esc(b.id)+'" aria-label="Descer atividade" '+(i===a.blocos.length-1||ctx.S.done[a.blocos[i+1]?.id]?'disabled':'')+'>↓</button><select aria-label="Dia de destino"><option value="">Mover para…</option>'+op+'</select><button class="btn alt" type="button" data-mover="'+esc(b.id)+'">Mover</button></div>')+'</article>';
+    const trocas=dias.filter(k=>k!==edicao.dia).map(k=>'<optgroup label="'+esc(isoParaBR(k))+'">'+edicao.agenda[k].blocos.filter(x=>!ctx.S.done[x.id]).map(x=>'<option value="'+esc(x.id)+'" data-dia="'+esc(k)+'">'+esc(ctx.achar(x.top)?.t.nome||x.top)+' · '+x.dur+' min</option>').join('')+'</optgroup>').join('');
+    return '<article class="plan-edit-item"><b>'+esc(t?.t.nome||b.top)+'</b><span class="small mute">'+esc(b.tipo)+' · '+b.dur+' min</span>'+(feito?'<span class="small">Concluída</span>':'<div class="plan-edit-controls"><button type="button" class="btn alt" data-ord="-1" data-id="'+esc(b.id)+'" aria-label="Subir atividade" '+(i===0||ctx.S.done[a.blocos[i-1]?.id]?'disabled':'')+'>↑</button><button type="button" class="btn alt" data-ord="1" data-id="'+esc(b.id)+'" aria-label="Descer atividade" '+(i===a.blocos.length-1||ctx.S.done[a.blocos[i+1]?.id]?'disabled':'')+'>↓</button><select aria-label="Dia de destino"><option value="">Mover para…</option>'+op+'</select><button class="btn alt" type="button" data-mover="'+esc(b.id)+'">Mover</button></div><div class="plan-swap"><select aria-label="Atividade para trocar"><option value="">Trocar com…</option>'+trocas+'</select><button class="btn alt" type="button" data-trocar="'+esc(b.id)+'">Trocar</button></div>')+'</article>';
   }).join('')||'<p class="small mute">Nenhuma atividade neste dia.</p>';
 }
 function abrirEdicao(ctx,dia){
@@ -107,6 +108,7 @@ export function montar(ctx) {
     let msg='';
     if(b.dataset.ord)ordenarAtividade(ctx.S,edicao.agenda,edicao.dia,b.dataset.id,Number(b.dataset.ord));
     if(b.dataset.mover){msg=moverAtividade(ctx.S,edicao.agenda,edicao.dia,b.dataset.mover,b.parentElement.querySelector('select').value);}
+    if(b.dataset.trocar){const sel=b.parentElement.querySelector('select'),op=sel.selectedOptions[0];msg=trocarAtividades(ctx.S,edicao.agenda,edicao.dia,b.dataset.trocar,op?.dataset.dia,sel.value);}
     if(!msg)renderEdicao(ctx);$('planDiaMsg').textContent=msg;
   });
   $('planDiaSalvar').addEventListener('click',()=>{if(!edicao)return;Object.assign(ctx.S.agenda,edicao.agenda);ctx.salvar();dlg.close();render(ctx);});

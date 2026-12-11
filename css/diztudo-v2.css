@@ -154,3 +154,5 @@ body:has(.dt-shell){--bg:var(--dt-bg);--card:var(--dt-panel);--ink:light-dark(#2
 #plano .plan-edit-day{display:block;margin:2px 0 6px;font-size:12px}
 #planDiaDialog{color:var(--ink);background:var(--dt-panel);border:1px solid var(--dt-line);border-radius:14px;padding:16px;width:min(560px,94vw);max-height:85dvh;overflow:auto;box-sizing:border-box}#planDiaDialog::backdrop{background:#0009}#planDiaDialog .dt-cardhead{margin-bottom:8px}#planDiaDialog .dt-cardhead h3{margin:0}.plan-edit-item{display:grid;gap:5px;padding:10px 0;border-bottom:1px solid var(--dt-line)}.plan-edit-controls{display:grid;grid-template-columns:36px 36px minmax(0,1fr) auto;gap:5px;align-items:center}.plan-edit-controls .btn{padding:6px;font-size:12px;min-height:36px}.plan-edit-controls select{margin:0;min-width:0;font-size:12px;padding:6px}#planDiaSalvar{width:100%;margin-top:12px}
 }
+
+@media screen{.plan-swap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}.plan-swap select{margin:0;min-width:0;font-size:12px}.plan-swap .btn{font-size:12px;min-height:36px;padding:6px 10px}}
