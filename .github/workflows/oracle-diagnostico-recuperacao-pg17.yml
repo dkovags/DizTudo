@@ -1,4 +1,4 @@
-# PD0031: diagnóstico autorizado da micro-2, sem instalação ou configuração remota.
+# PD0031: diagnóstico de recuperação v2; distingue TCP, banner e chave SSH, sem alterar a VM.
 name: Oracle – diagnóstico recuperação PostgreSQL 17
 on:
   workflow_dispatch:
