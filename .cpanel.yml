@@ -70,6 +70,21 @@ deployment:
       if [ -d "$base-concluido" ]; then exit 0; fi;
       "$php_cli" bin/acervo.php diag-portas >> "$base.log" 2>&1;
       /bin/mkdir -p "$base-concluido"'
+    # Aceite da F1 do PD0031 (11/12/2026, autorizado pelo Diego): testa do cPanel a conexão só leitura com o PostgreSQL da
+    # micro-2 na Oracle (sslmode=require) e confere que sem SSL é recusada. A senha vem de uma pasta privada preenchida pelo
+    # workflow oracle-teste-cpanel-micro2 e é apagada no fim. Não muda o config.php. Uma vez só; resultado no JSON privado.
+    - >-
+      /bin/sh -c '
+      cd /home/kovagsco/public_html/api/diztudo || exit 1;
+      php_cli=$(command -v php) || exit 1;
+      umask 077;
+      base=/home/kovagsco/diag-oracle-micro2;
+      cred=/home/kovagsco/.oracle-micro2/teste.ini;
+      if [ -d "$base-concluido" ] || [ ! -f "$cred" ]; then exit 0; fi;
+      /bin/chmod 600 "$cred";
+      "$php_cli" bin/diag-oracle-micro2.php "$cred" "$base.json" >> "$base.log" 2>&1;
+      /bin/rm -f "$cred";
+      /bin/mkdir -p "$base-concluido"'
     # Piloto autorizado do caderno 74687 (PD0021). Roda a cada deploy até dar certo, no máximo 5 tentativas no total;
     # cada tentativa acrescenta ao log privado a resposta detalhada da IA (HTTP, cota estourada, espera pedida).
     # Depois do sucesso, o marcador "concluido" impede repetição. Retirar esta etapa quando o piloto for conferido.
