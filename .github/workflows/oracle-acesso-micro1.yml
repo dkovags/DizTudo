@@ -1,3 +1,4 @@
+# 2ª execução (11/12/2026): confere a micro-1 recriada do zero e faz o inventário só de leitura.
 # PD0031 – micro-1, etapa 1: verificação de acesso e inventário, somente leitura. Aprovada pelo Diego no chat em
 # 11/12/2026 ("Rodar"). Lê na OCI chaves, plugins, imagem, rede e volume da micro-1 e tenta o SSH com a chave
 # versionada; se entrar, roda um inventário fixo de leitura. Não altera a micro-1, o agente, a rede, o Neon nem o cPanel.
@@ -14,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verificar:
-    if: github.ref == 'refs/heads/main' && github.run_number == 1 && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main' && github.run_number == 2 && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
