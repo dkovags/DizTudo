@@ -38,6 +38,7 @@ jobs:
         with:
           sparse-checkout: infra
       - name: Testar regras de provisionamento (sem acesso à OCI)
+        timeout-minutes: 3
         run: python3 -m unittest discover -s infra/oracle -p 'test_*.py' -v
       - name: Configurar a CLI da Oracle
         env:

@@ -5,6 +5,11 @@ from unittest.mock import patch
 import provisionar as p
 
 class TestProvisionamento(unittest.TestCase):
+    def setUp(self):
+        # Os testes não dependem do prazo configurado no workflow (PROVISIONAR_PRAZO_MIN).
+        for nome,valor in (("LONGA",False),("PRAZO_MIN",8)):
+            alvo=patch.object(p,nome,valor); alvo.start(); self.addCleanup(alvo.stop)
+        dorme=patch.object(p.time,"sleep",side_effect=AssertionError("espera real em teste")); dorme.start(); self.addCleanup(dorme.stop)
     def test_timeout_criacao(self):
         with patch.object(p.subprocess,"run") as run:
             run.return_value.returncode=0
