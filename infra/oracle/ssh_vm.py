@@ -5,7 +5,9 @@ digital esperada como parâmetros. Imprime só as linhas que passam no filtro da
 """
 import ipaddress
 import os
+import socket
 import subprocess
+import time
 import tempfile
 from pathlib import Path
 
@@ -35,6 +37,20 @@ def vm_e_vnic(cfg, compartment, nome):
     return vm, primary[0]
 
 
+def diagnostico_22(ip):
+    """Só para o log: a porta 22 aceita conexão e manda o banner do SSH?"""
+    try:
+        with socket.create_connection((ip, 22), timeout=10) as c:
+            c.settimeout(25)
+            try:
+                banner = c.recv(64)
+            except OSError:
+                return "tcp_ok_sem_banner"
+            return "banner_ok" if banner.startswith(b"SSH-") else "tcp_ok_banner_estranho"
+    except OSError:
+        return "tcp_falhou"
+
+
 def comando_ssh(ip, fp, known_dir):
     key = os.environ["ORACLE_SSH_KEY_FILE"]
     derived = subprocess.run(["ssh-keygen", "-y", "-P", "", "-f", key], capture_output=True, text=True, timeout=10)
@@ -42,9 +58,11 @@ def comando_ssh(ip, fp, known_dir):
     require(derived.returncode == 0 and derived.stdout.split()[:2] == expected[:2], "Chave SSH divergente.")
     known = Path(known_dir) / "known_hosts"
     match = None
-    for _ in range(3):
-        scan = subprocess.run(["ssh-keyscan", "-T", "15", "-t", "ed25519,ecdsa,rsa", ip],
-                              capture_output=True, text=True, timeout=60)
+    for tentativa in range(6):
+        if tentativa:
+            time.sleep(20)
+        scan = subprocess.run(["ssh-keyscan", "-T", "25", "-t", "ed25519,ecdsa,rsa", ip],
+                              capture_output=True, text=True, timeout=90)
         for line in scan.stdout.splitlines():
             parts = line.split()
             if len(parts) != 3 or parts[0] != ip:
@@ -55,6 +73,7 @@ def comando_ssh(ip, fp, known_dir):
                 match = line
         if match:
             break
+        print("ssh_keyscan_tentativa_" + str(tentativa + 1) + "=" + diagnostico_22(ip), flush=True)
     require(match is not None, "Chave de host esperada ausente; nenhum comando enviado.")
     known.write_text(match + "\n")
     return ["ssh", "-F", "/dev/null", "-i", key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",

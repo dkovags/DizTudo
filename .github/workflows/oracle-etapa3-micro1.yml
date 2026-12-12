@@ -3,6 +3,8 @@
 # reinício normal da micro-1, usuário de serviço sem login e acesso da micro-1 à micro-2 só pelo IP privado
 # (NSG próprio na VNIC da micro-2, firewalld e hostssl com SCRAM). Nada muda no Neon, no cPanel nem nos dados.
 # Uso único.
+# 2ª execução: a 1ª criou o NSG da micro-1 na micro-2 e parou porque a micro-2 não entregou a chave de host
+# ao ssh-keyscan; agora há mais tentativas e um diagnóstico da porta 22 no log.
 name: Oracle – etapa 3 da micro-1
 on:
   push:
@@ -15,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   etapa3:
-    if: github.ref == 'refs/heads/main' && github.run_number == 1 && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main' && github.run_number == 2 && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
