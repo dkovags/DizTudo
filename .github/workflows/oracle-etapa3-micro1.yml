@@ -9,6 +9,8 @@
 # (3 mortes por falta de memória); voltou sozinha, sem reinício. Nada mudou no script.
 # 4ª execução: a 3ª concluiu a micro-2 e os pacotes da micro-1, mas o useradd criou o usuário sem o diretório;
 # o diretório agora é criado à parte. As fases já feitas são repetidas sem efeito.
+# 5ª execução: a 4ª concluiu tudo antes do reinício, mas parou ao ver 2 encerramentos por falta de memória do
+# dnf-makecache automático (02h24 e 05h03 UTC), anteriores à etapa; a conferência agora conta só os da rodada.
 name: Oracle – etapa 3 da micro-1
 on:
   push:
@@ -21,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   etapa3:
-    if: github.ref == 'refs/heads/main' && github.run_number == 4 && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main' && github.run_number == 5 && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:

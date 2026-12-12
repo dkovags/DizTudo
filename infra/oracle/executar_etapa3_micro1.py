@@ -202,7 +202,7 @@ def main():
     esperado1 = {"grubby_crashkernel_restantes": "0", "kdump_enabled": "0", "php_faltando": "",
                  "micro2_tcp": "1", "micro2_tls": "TLSv1.3", "micro2_hba": "senha_exigida",
                  "micro2_sem_tls": "recusada", "usuario_sem_login": "1", "usuario_sudo": "0", "usuario_dir": "750:diztudo",
-                 "selinux": "Enforcing", "firewalld_ativo": "1", "kernel_oom": "0", "ETAPA3_REMOTO_OK": "1"}
+                 "selinux": "Enforcing", "firewalld_ativo": "1", "kernel_oom_rodada": "0", "ETAPA3_REMOTO_OK": "1"}
     falhas = [k for k, val in esperado1.items() if v1.get(k) != val]
     for k in ("pdftotext_versao", "git_versao", "psql_versao", "php_versao"):
         if not re.fullmatch(r"[0-9]+(\.[0-9]+)+", v1.get(k, "")):

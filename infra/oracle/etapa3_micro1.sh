@@ -17,6 +17,7 @@ fase() { out "PHASE=$1"; echo "== $1 $(date -u +%H:%M:%S)" >> "$LOG"; }
 falha() { out "erro_fase=$1"; exit 1; }
 trap 'out "ETAPA3_FIM=${rc:-1}"' EXIT
 rc=1
+INICIO=$(date +%s)
 
 [[ "${M2:-}" =~ ^10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || falha ip_micro2
 . /etc/os-release
@@ -120,5 +121,8 @@ if systemctl is-active --quiet firewalld; then out firewalld_ativo=1; else out f
 awk '/^MemTotal:/{printf "mem_total_mib=%d\n",$2/1024} /^MemAvailable:/{printf "ram_disponivel_mib=%d\n",$2/1024}' /proc/meminfo >> "$ST"
 df -Pm / | awk 'NR==2{print "raiz_livre_mib=" $4}' >> "$ST"
 journalctl -k -b --no-pager -q 2>/dev/null | awk 'tolower($0) ~ /out of memory|oom-kill|killed process/{n++} END{print "kernel_oom=" n+0}' >> "$ST"
+# Só os encerramentos por falta de memória desde o início desta rodada (antes dela, o dnf-makecache automático já
+# tinha sido encerrado duas vezes, sem relação com a etapa 3).
+journalctl -k -b --no-pager -q --since "@$INICIO" 2>/dev/null | grep -c 'Out of memory: Killed process' | sed 's/^/kernel_oom_rodada=/' >> "$ST"
 out ETAPA3_REMOTO_OK=1
 rc=0
