@@ -6,7 +6,7 @@ Complemento do `migracao-oracle-handoff.md` (11/12/2026). Escrito porque a insta
 
 - A execução 48711092331 (diagnóstico F1) falhou: o Oracle Cloud Agent não respondeu em nenhuma das duas AMD dentro de 3 minutos. Provável causa: o plugin *Compute Instance Run Command* não está habilitado, ou o agente ainda não o carregou.
 - Não existe a chave privada SSH correspondente a `infra/oracle/diztudo-bd.pub` no ambiente do Codex. O ambiente do Codex provavelmente também não abre conexões de saída na porta 22.
-- A micro-1 é a antiga *Systems* renomeada. Ela já tinha serviços e uma chave desconhecida. Não mexer nela agora.
+- A micro-1 antiga (a *Systems* renomeada) foi apagada e recriada do zero em 11 e 12/12/2026 (CT0270), por decisão do Diego. A nova aceita a chave `diztudo-bd` (usuário `opc`, sudo). Chaves do host: ed25519 `SHA256:Zs/wcM5Ce/KlG4VR7IO/4MkWcqpYB5t+L5azlka5rk4`, ecdsa `SHA256:If1Fk2Lm90f9Ia4KpWYZGa/Y6Wka5Ct+hic7N5DnkXE`, rsa `SHA256:9sO3wA2s/3lJ7vEGp9FSJa3yk3Rf+/yzeWL5Zo/F9Ck`. Instalar algo nela é a etapa 3, que depende de aprovação.
 - A micro-2 foi criada pelo nosso workflow, tem só o sistema operacional e a chave `diztudo-bd.pub`. É o destino do banco e a única onde se pode agir sem risco.
 
 Regra: não repetir o *Run Command* como está nem pedir senha ao Diego. Use os caminhos abaixo, na ordem, cada um com o "sim" dele no chat.
