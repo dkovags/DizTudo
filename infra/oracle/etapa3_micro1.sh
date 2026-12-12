@@ -82,9 +82,13 @@ dnf_s --releasever-minor="$minor" $OL --enablerepo=pgdg-common --enablerepo=pgdg
 
 fase usuario
 if ! id diztudo >/dev/null 2>&1; then
-  useradd --system --create-home --home-dir /srv/diztudo --shell /sbin/nologin --comment "DizTudo operarios" diztudo || falha usuario
+  # Na 3ª rodada o useradd criou usuário e grupo mas não o diretório; o diretório é criado à parte abaixo.
+  useradd --system --no-create-home --home-dir /srv/diztudo --shell /sbin/nologin --comment "DizTudo operarios" diztudo || falha usuario
 fi
-chmod 750 /srv/diztudo
+[[ "$(getent passwd diztudo | awk -F: '{print $6}')" == /srv/diztudo ]] || falha usuario_home
+install -d -m 750 -o diztudo -g diztudo /srv/diztudo || falha usuario_dir
+restorecon -R /srv/diztudo >/dev/null 2>&1 || true
+out "usuario_dir=$(stat -c %a:%U /srv/diztudo 2>/dev/null)"
 if [[ "$(getent passwd diztudo | awk -F: '{print $7}')" == /sbin/nologin ]]; then out usuario_sem_login=1; else out usuario_sem_login=0; fi
 out "usuario_sudo=$(sudo -l -U diztudo 2>/dev/null | grep -c NOPASSWD)"
 
