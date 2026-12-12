@@ -5,6 +5,8 @@
 # Uso único.
 # 2ª execução: a 1ª criou o NSG da micro-1 na micro-2 e parou porque a micro-2 não entregou a chave de host
 # ao ssh-keyscan; agora há mais tentativas e um diagnóstico da porta 22 no log.
+# 3ª execução: a micro-2 ficou sem responder de 11/12 20h35 a 12/12 ~02h (Brasília) porque o dnf esgotou a memória
+# (3 mortes por falta de memória); voltou sozinha, sem reinício. Nada mudou no script.
 name: Oracle – etapa 3 da micro-1
 on:
   push:
@@ -17,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   etapa3:
-    if: github.ref == 'refs/heads/main' && github.run_number == 2 && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main' && github.run_number == 3 && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
