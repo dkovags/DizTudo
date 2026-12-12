@@ -1,0 +1,47 @@
+# PD0031, etapa 3: diagnóstico somente leitura da rede e do estado da micro-2 (porta 22 sem resposta).
+# Não altera VMs, rede nem banco. Uso único.
+name: Oracle – diagnóstico de rede da micro-2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/oracle-rede-micro2.yml']
+permissions:
+  contents: read
+concurrency:
+  group: oracle-ssh-micro2
+  cancel-in-progress: false
+jobs:
+  diagnostico:
+    if: github.ref == 'refs/heads/main' && github.run_number == 1 && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TENANCY: ocid1.tenancy.oc1..aaaaaaaabv3tzwefjazll6infl44qod2qnicngau72q6xrigyzbmfbdjvxea
+      USUARIO: ocid1.user.oc1..aaaaaaaa5my6or364hvvqd2f54ilcxyi7za4jj3prcej656svfbqvkuufs5a
+      DIGITAL: 9d:25:92:d0:c9:b4:35:8e:54:16:f4:d2:93:11:98:85
+      REGIAO: sa-saopaulo-1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: infra
+      - name: Preparar SDK
+        run: |
+          python3 -m py_compile infra/oracle/diagnostico_rede_micro2.py
+          python3 -m pip install --quiet oci
+      - name: Preparar credencial OCI temporária
+        env:
+          OCI_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+        run: |
+          test -n "$OCI_KEY" || { echo "::error::Segredo OCI_PRIVATE_KEY ausente"; exit 1; }
+          umask 077
+          mkdir -p "$HOME/.oci"
+          printf '%s\n' "$OCI_KEY" > "$HOME/.oci/chave.pem"
+          chmod 600 "$HOME/.oci/chave.pem"
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=%s\n' "$USUARIO" "$DIGITAL" "$TENANCY" "$REGIAO" "$HOME/.oci/chave.pem" > "$HOME/.oci/config"
+      - name: Diagnóstico
+        working-directory: infra/oracle
+        run: python3 -u diagnostico_rede_micro2.py
+      - name: Remover credencial temporária
+        if: always()
+        run: rm -f "$HOME/.oci/chave.pem" "$HOME/.oci/config"
